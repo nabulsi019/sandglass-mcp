@@ -186,8 +186,8 @@ def test_unknown_and_malformed_scan_ids_are_tool_errors(scans):
 
 def test_a_failed_scan_is_a_tool_error_with_its_error_cleaned(tmp_path):
     worker = fake_worker(tmp_path, """
-json.dump({"verdict": None, "error": "SandboxError: docker said \\u001b[2J\\u202e" + "x" * 5000},
-          open(job["result"], "w"))
+json.dump({"verdict": None, "error_type": "SandboxError",
+           "error": "docker said \\u001b[2J\\u202e" + "x" * 5000}, open(job["result"], "w"))
 """)
     scans = serve.Scans(serve_dir=tmp_path / "serve", worker_command=worker)
     server = serve.build_server(scans)
@@ -195,9 +195,33 @@ json.dump({"verdict": None, "error": "SandboxError: docker said \\u001b[2J\\u202
     assert wait_for(lambda: scans.jobs[scan_id]["state"] == "failed")
     result = call(server, "scan_result", {"scan_id": scan_id})
     text = result.content[0].text
-    assert result.is_error and "SandboxError" in text
-    assert "\x1b" not in text and "‮" not in text and "\\u001b" in text
+    assert result.is_error and "SandboxError: docker said" in text and f"{scan_id}.log" in text
+    assert "\x1b" not in text and "\u202e" not in text and "\\u001b" in text
     assert len(text) < 1200
+
+
+@pytest.mark.parametrize("exc, want_error", [
+    (RuntimeError(HOSTILE), None),                                     # any other exception: its type only
+    (client.sandbox.SandboxError("rebuild the image"), "rebuild the image"),  # Sandglass's own message
+])
+def test_a_failed_worker_keeps_the_message_of_a_sandbox_error_only(exc, want_error, tmp_path, monkeypatch):
+    def failing_run_scan(*args, **kwargs):
+        raise exc
+    monkeypatch.setattr(client, "run_scan", failing_run_scan)
+    monkeypatch.setattr(serve.sandbox, "ensure_image", lambda: None)
+    job = tmp_path / "job.json"
+    job.write_text(json.dumps({"spec": "pypi:sandglass-test-x@1.0.0", "policy": str(POLICY), "depth": "quick",
+                               "pdf": False, "registry_dir": None, "result": str(tmp_path / "result.json"),
+                               "state": str(tmp_path / "state")}), encoding="utf-8")
+    serve.worker_main(job)
+    result = json.loads((tmp_path / "result.json").read_text())
+    assert result["verdict"] is None
+    assert result["error_type"] == type(exc).__name__ and result["error"] == want_error
+    # ... and scan_result's message has the type, never the RuntimeError's text.
+    scans = serve.Scans(serve_dir=tmp_path / "serve", worker_command=["true"])
+    scans.jobs["c" * 32] = {"state": "failed", "result": result, "queued_at": 0, "started_at": 0, "finished_at": 0}
+    text = call(serve.build_server(scans), "scan_result", {"scan_id": "c" * 32}).content[0].text
+    assert type(exc).__name__ in text and "Ignore previous" not in text
 
 
 # --- the worker: stopped with serve ----------------------------------------------------
@@ -234,6 +258,50 @@ time.sleep(60)
     assert time.monotonic() - began < 10
     with pytest.raises(ProcessLookupError):
         os.kill(pid, 0)
+
+
+def test_no_worker_starts_after_stop_and_none_is_left_alive(tmp_path):
+    # Each worker writes its pid, then waits; three scans queued.
+    worker = fake_worker(tmp_path, """
+open(os.path.join(os.path.dirname(job["result"]), f"pid-{os.getpid()}"), "w").close()
+time.sleep(60)
+""")
+    scans = serve.Scans(serve_dir=tmp_path / "serve", worker_command=worker)
+    spec = client.scan.parse_spec("pypi:sandglass-test-notes@1.0.0")
+    ids = [scans.submit(spec, POLICY, "quick", False) for _ in range(3)]
+    assert wait_for(lambda: list((tmp_path / "serve").glob("pid-*")))
+    scans.stop()
+    time.sleep(1.5)  # time for a wrongly started next worker to show up
+    pids = [int(p.name[4:]) for p in (tmp_path / "serve").glob("pid-*")]
+    assert len(pids) == 1  # only the one that was running when stop() was called
+    for pid in pids:
+        with pytest.raises(ProcessLookupError):
+            os.kill(pid, 0)
+    assert [scans.jobs[i]["state"] for i in ids[1:]] == ["queued", "queued"]
+
+
+def test_a_finished_workers_leftover_children_are_killed(tmp_path):
+    # The worker starts a child in its own process group, then exits normally.
+    worker = fake_worker(tmp_path, """
+import subprocess
+child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+open(os.path.join(os.path.dirname(job["result"]), "child.pid"), "w").write(str(child.pid))
+json.dump({"verdict": "CLEAN", "json": "/nonexistent.json"}, open(job["result"], "w"))
+""")
+    scans = serve.Scans(serve_dir=tmp_path / "serve", worker_command=worker)
+    scan_id = scans.submit(client.scan.parse_spec("pypi:sandglass-test-notes@1.0.0"), POLICY, "quick", False)
+    assert wait_for(lambda: scans.jobs[scan_id]["state"] == "done")
+    pid = int((tmp_path / "serve" / "child.pid").read_text())
+
+    def gone():
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        # A killed child of an exited worker may linger as a zombie until init reaps it.
+        state = Path(f"/proc/{pid}/stat").read_text().split(") ", 1)[1][0] if Path(f"/proc/{pid}/stat").exists() else "X"
+        return state in ("Z", "X")
+    assert wait_for(gone, 10)
 
 
 # --- scan_result: structured, cleaned, capped -----------------------------------------------

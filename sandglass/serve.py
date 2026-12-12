@@ -27,6 +27,7 @@ Jobs live in memory: restarting `sandglass serve` forgets the scan ids
 """
 
 import argparse
+import contextlib
 import json
 import os
 import queue
@@ -428,6 +429,7 @@ class Scans:
         self.lock = threading.Lock()
         self.queue: queue.Queue = queue.Queue()
         self.process: subprocess.Popen | None = None  # the running worker, if any
+        self.stopping = False  # set by stop(): no new worker starts after it
         self.stop_seconds = WORKER_STOP_SECONDS
         threading.Thread(target=self._work, daemon=True).start()
 
@@ -472,7 +474,7 @@ class Scans:
     def _work(self) -> None:
         while True:
             scan_id = self.queue.get()
-            if scan_id is None:
+            if scan_id is None or self.stopping:
                 return
             self._run(scan_id)
 
@@ -487,15 +489,24 @@ class Scans:
             "result": str(paths["result"]), "state": str(paths["state"]),
         }), encoding="utf-8")
         try:
-            with open(paths["log"], "wb") as log:
+            with open(paths["log"], "wb") as log, self.lock:
+                # Checked and started under the lock: once stop() has set
+                # `stopping`, no worker starts, and stop() sees any that did.
+                if self.stopping:
+                    raise OSError("sandglass serve was closed before the scan started")
                 # Its own session (process group), so stop() reaches docker and every child.
-                self.process = subprocess.Popen(self.worker_command + [str(paths["job"])],
-                                                stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                                                cwd=Path.cwd(), start_new_session=True)
-            self.process.wait()
+                process = self.process = subprocess.Popen(
+                    self.worker_command + [str(paths["job"])], stdin=subprocess.DEVNULL, stdout=log,
+                    stderr=subprocess.STDOUT, cwd=Path.cwd(), start_new_session=True)
+            process.wait()
+            # Anything the worker left running in its group (e.g. a docker
+            # client) goes with it.
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(process.pid, signal.SIGKILL)
             result = json.loads(paths["result"].read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:
-            result = {"verdict": None, "error": f"the worker left no result ({type(exc).__name__})"}
+            result = {"verdict": None, "error_type": f"no result from the worker ({type(exc).__name__})",
+                      "error": None}
         finally:
             self.process = None
         with self.lock:
@@ -506,8 +517,10 @@ class Scans:
         """On exit: SIGINT to the running worker's process group (run_scan's
         cleanup removes its Docker volume), SIGKILL if it is still there
         after stop_seconds."""
-        self.queue.put(None)
-        process = self.process
+        with self.lock:
+            self.stopping = True
+            process = self.process
+        self.queue.put(None)  # wakes the worker thread if it waits for a job
         if process is None or process.poll() is not None:
             return
         try:
@@ -643,8 +656,12 @@ def build_server(scans: Scans) -> MCPServer:
             raise tool_error(f"the scan is {job['state']}; poll scan_status until it is done")
         result = job["result"] or {}
         if job["state"] == "failed":
+            # The exception's type only: its message can quote anything. A
+            # SandboxError's message is Sandglass's (e.g. "rebuild the image"), cleaned.
+            message = f": {clean(result['error'], 500)}" if result.get("error") else ""
             raise tool_error(f"the scan did not finish (the CLI would exit 3, INCOMPLETE): "
-                             f"{result.get('error')}; its log: {scans.paths(scan_id)['log']}")
+                             f"{clean(result.get('error_type'), 100)}{message}; "
+                             f"its log: {scans.paths(scan_id)['log']}")
         json_path = Path(result["json"])
         try:
             report = json.loads(json_path.read_text(encoding="utf-8"))
@@ -717,12 +734,14 @@ def write_json(path: Path, data: dict) -> None:
 
 def worker_main(job_file: Path) -> None:
     """One scan, in its own process: run_scan() like `sandglass scan`, then
-    the result file {verdict, exit_code, json, md, html, pdf, error}. Its
+    the result file {verdict, exit_code, json, md, html, pdf, error_type,
+    error}: error_type names the exception of a failed scan, error is its
+    message for a SandboxError only (the log has the rest). Its
     prints go to the job's log (its stdout), never to serve's stdout."""
     job = json.loads(job_file.read_text(encoding="utf-8"))
     result_path, state_path = Path(job["result"]), Path(job["state"])
     result = {"verdict": None, "exit_code": None, "json": None, "md": None, "html": None, "pdf": None,
-              "error": None}
+              "error_type": None, "error": None}
     try:
         state_path.write_text(PREPARING_IMAGE, encoding="utf-8")
         sandbox.ensure_image()  # may pull the published image (#189): scan_status says so
@@ -734,9 +753,11 @@ def worker_main(job_file: Path) -> None:
         result.update(verdict=report["verdict"], exit_code=client.EXIT_CODES[report["verdict"]],
                       **report_files(json_path))
     except KeyboardInterrupt:
-        result["error"] = "stopped: sandglass serve was closed while the scan ran"
-    except Exception as exc:  # SandboxError, PolicyError, anything: the scan failed, say why
-        result["error"] = f"{type(exc).__name__}: {exc}"
+        result["error_type"] = "stopped: sandglass serve was closed while the scan ran"
+    except Exception as exc:  # SandboxError, PolicyError, anything: the scan failed
+        result["error_type"] = type(exc).__name__
+        if isinstance(exc, sandbox.SandboxError):
+            result["error"] = str(exc)
     write_json(result_path, result)
     print(f"Result: {result}")
 
