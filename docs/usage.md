@@ -30,6 +30,11 @@ docker build -t sandglass-sandbox .   # rebuild only when dependencies change
 The image installs the project's locked dependencies (`uv.lock`) into
 `/opt/venv` **inside the image**. Your macOS `.venv` is never mounted.
 
+Without a local `sandglass-sandbox` image, Sandglass pulls the published
+image for its version by digest when one is recorded, else prints the build
+command (#189, [release.md](release.md#how-sandglass-finds-its-image)).
+`sandglass --version` prints the version.
+
 ## Running a server in the sandbox
 
 ```bash

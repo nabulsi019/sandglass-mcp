@@ -39,7 +39,7 @@ from mcp import ClientSession, StdioServerParameters, stdio_client
 from mcp.shared.exceptions import MCPError
 from mcp.types import REQUEST_TIMEOUT, CallToolResult, TextContent, Tool
 
-from sandglass import PROJECT_ROOT, diff, html_report, sandbox, scan
+from sandglass import PROJECT_ROOT, __version__, diff, html_report, sandbox, scan
 from sandglass.compare import (build_report, compare, compare_install, not_run, setup_line, summary_lines,
                                with_install, with_second_run, write_reports)
 from sandglass.inputs import (DEFAULT_MODE, MAX_VARIANTS, MODES, InputError, arguments_of, build_arguments,
@@ -1013,6 +1013,8 @@ def main() -> None:
                                                  "to compare two versions: sandglass diff -h) "
                                                  "With --sandbox, exit code: 0 CLEAN, 1 VIOLATIONS, "
                                                  "2 usage error, 3 INCOMPLETE.")
+    # (#189) Before the required `server`: `sandglass --version` works alone.
+    parser.add_argument("--version", action="version", version=f"sandglass {__version__}")
     parser.add_argument("server", type=Path, help="path to the server (.py, or .js for Node.js)")
     parser.add_argument("--policy", type=Path, help="policy YAML to load (required with --sandbox)")
     parser.add_argument("--sandbox", action="store_true",

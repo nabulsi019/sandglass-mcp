@@ -83,10 +83,10 @@ Done when:
 - [ ] The PR is left open and listed in the Owner queue; only the owner merges it.
 
 **#189 One version number, image on GHCR, digest checked.** Done when:
-- [ ] `sandglass --version` prints the version from the package metadata, which equals `pyproject.toml`; a test (and the release workflow) fails if the tag and the version differ.
-- [ ] A release workflow builds the sandbox image on a `v*` tag; its push job (`ghcr.io/nabulsi019/sandglass-sandbox:<version>`, digest recorded in the release) runs only when the owner starts or approves it (see "Publishing is the owner's step").
-- [ ] On first run Sandglass uses the local `sandglass-sandbox` image if present, else pulls the version's image by digest, else tells the user the exact `docker build` command; a pulled image whose digest doesn't match is refused (INCOMPLETE, with both digests).
-- [ ] The existing image freshness check (helpers' sha256) is unchanged.
+- [x] `sandglass --version` prints the version from the package metadata, which equals `pyproject.toml`; a test (and the release workflow) fails if the tag and the version differ.
+- [x] A release workflow builds the sandbox image on a `v*` tag; its push job (`ghcr.io/nabulsi019/sandglass-sandbox:<version>`, digest recorded in the release) runs only when the owner starts or approves it (see "Publishing is the owner's step").
+- [x] On first run Sandglass uses the local `sandglass-sandbox` image if present, else pulls the version's image by digest, else tells the user the exact `docker build` command; a pulled image whose digest doesn't match is refused (INCOMPLETE, with both digests).
+- [x] The existing image freshness check (helpers' sha256) is unchanged.
 
 **#51 PyPI release workflow.** Done when:
 - [ ] A workflow builds the sdist and wheel on a `v*` tag; its publish job uses PyPI trusted publishing (no token in the repo) and runs only when the owner starts or approves it.

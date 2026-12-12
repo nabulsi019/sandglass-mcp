@@ -26,13 +26,24 @@ read, change or delete it. There is no trace file in the container at all:
 """
 
 import hashlib
+import json
 import shutil
 import subprocess
+import sys
 from pathlib import Path, PurePosixPath
 
-from sandglass import PROJECT_ROOT, launcher
+from sandglass import PROJECT_ROOT, __version__, launcher
 
 IMAGE = "sandglass-sandbox"
+
+# (#189) The published image, one per version, pulled by digest only. The
+# digests come from image_digests.json (version -> "sha256:<64 hex>", the
+# multi-arch index digest), which only the owner fills in, by PR, after he
+# publishes an image (docs/release.md).
+PUBLISHED_IMAGE = "ghcr.io/nabulsi019/sandglass-sandbox"
+IMAGE_DIGESTS = Path(__file__).resolve().parent / "image_digests.json"
+REPOSITORY_URL = "https://github.com/nabulsi019/sandglass-mcp.git"
+PULL_TIMEOUT_SECONDS = 1800  # a first pull downloads a few hundred MB
 
 CONTAINER_PROJECT = PurePosixPath("/project")
 CONTAINER_REPORTS = CONTAINER_PROJECT / "reports"   # hidden from the server
@@ -129,7 +140,11 @@ def detect_multiarch() -> str:
     (#159) The same run also hashes the image's copies of the launcher, sink
     and relay: an image built from older code would run older helpers, so a
     mismatch stops here (SandboxError: rebuild the image).
+
+    (#189) First, ensure_image(): the local image, else the version's
+    published image pulled by digest, else the build command.
     """
+    ensure_image()
     docker = shutil.which("docker") or "docker"
     paths = [str(path) for path in IMAGE_HELPERS.values()]
     query = ("import hashlib, sys, sysconfig; print(sysconfig.get_config_var('MULTIARCH') or '')\n"
@@ -157,6 +172,86 @@ def detect_multiarch() -> str:
         raise SandboxError(f"the image '{IMAGE}' has older copies of {', '.join(stale)} than this "
                            f"checkout; rebuild it: `docker build -t {IMAGE} .`")
     return multiarch
+
+
+def image_digests() -> dict[str, str]:
+    """(#189) version -> recorded digest of its published image ({} if none)."""
+    return json.loads(IMAGE_DIGESTS.read_text(encoding="utf-8"))
+
+
+def build_command() -> str:
+    """(#189) The exact command that builds the image for this version, in
+    backticks: from this checkout when there is one, else from the version's
+    git tag."""
+    if (PROJECT_ROOT / "Dockerfile").is_file():
+        return f"`docker build -t {IMAGE} .` in {PROJECT_ROOT}"
+    return f"`docker build -t {IMAGE} {REPOSITORY_URL}#v{__version__}`"
+
+
+def ensure_image() -> None:
+    """(#189) Make sure the image `IMAGE` exists before anything runs in it.
+
+    1. A local `sandglass-sandbox` image is used as it is: nothing is pulled
+       (the helper-hash check in detect_multiarch still runs after this).
+    2. Else, if image_digests.json records a digest for this version, pull
+       ghcr.io/nabulsi019/sandglass-sandbox@<digest> and tag it `IMAGE`.
+       A pull by digest only downloads layers, and Docker itself checks the
+       content against the digest. As a second check, the pulled image's
+       RepoDigests must contain the recorded digest, else SandboxError with
+       both digests (INCOMPLETE, exit 3) and the image is not tagged, so
+       nothing ever runs in it.
+    3. Else (no digest, or the pull failed: no network, private package, no
+       login, ...) SandboxError with the exact build command.
+    """
+    docker = shutil.which("docker") or "docker"
+    build = build_command()
+    try:
+        local = subprocess.run([docker, "image", "inspect", IMAGE],
+                               capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise SandboxError(f"could not run docker: {exc}") from None
+    if local.returncode == 0:
+        return  # 1. the local image, as before #189
+
+    digest = image_digests().get(__version__)
+    if not digest:
+        raise SandboxError(f"no image '{IMAGE}' here and no published image recorded for "
+                           f"version {__version__}; build it: {build}")
+
+    # 2. Pull by digest. Nothing runs in the image until the digest matches.
+    reference = f"{PUBLISHED_IMAGE}@{digest}"
+    print(f"No local image '{IMAGE}': pulling {reference}", file=sys.stderr)
+    try:
+        pulled = subprocess.run([docker, "pull", reference],
+                                capture_output=True, text=True, timeout=PULL_TIMEOUT_SECONDS)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise SandboxError(f"could not pull {reference} ({exc}); build it instead: {build}") from None
+    if pulled.returncode != 0:
+        raise SandboxError(f"could not pull {reference} ({pulled.stderr.strip()[:200]}); "
+                           f"build it instead: {build}")
+
+    # The second check: the pulled image's own record of its digests.
+    try:
+        inspected = subprocess.run([docker, "image", "inspect", "--format", "{{json .RepoDigests}}", reference],
+                                   capture_output=True, text=True, timeout=60)
+        repo_digests = json.loads(inspected.stdout) if inspected.returncode == 0 else []
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        repo_digests = []
+    found = [entry.split("@", 1)[1] for entry in repo_digests or []
+             if entry.startswith(f"{PUBLISHED_IMAGE}@")]
+    if digest not in found:
+        raise SandboxError(f"the pulled image's digest ({', '.join(found) or 'none'}) doesn't match "
+                           f"the one recorded for version {__version__} ({digest}); refusing to use it. "
+                           f"Build it instead: {build}")
+
+    try:
+        tagged = subprocess.run([docker, "tag", reference, IMAGE], capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise SandboxError(f"could not tag {reference} as '{IMAGE}': {exc}") from None
+    if tagged.returncode != 0:
+        raise SandboxError(f"could not tag {reference} as '{IMAGE}': {tagged.stderr.strip()[:200]}")
+    print(f"Using {reference} as '{IMAGE}' (to replace it with a newer image later: "
+          f"`docker rmi {IMAGE}`, then run again)", file=sys.stderr)
 
 
 def stale_helpers(image_hashes: list[str]) -> list[str]:

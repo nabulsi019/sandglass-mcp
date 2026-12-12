@@ -1,0 +1,88 @@
+# Release (#189). Two jobs, see docs/release.md:
+#   verify         on every `v*` tag: the tag must equal pyproject.toml's
+#                  version, and the sandbox image must build. Nothing is pushed.
+#   publish-image  ONLY when the owner starts it by hand (workflow_dispatch)
+#                  on a commit of main, in the `release` environment he
+#                  approves: builds the image for amd64 and arm64, pushes it
+#                  to GHCR and records its digest. A tag never publishes.
+# Not a required check: ci.yml and sandbox.yml are unchanged.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: The tag equals the package version
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          version="$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+          echo "tag: $tag, pyproject.toml: $version"
+          if [ "$tag" != "$version" ]; then
+            echo "::error::tag v$tag doesn't match pyproject.toml's version $version"
+            exit 1
+          fi
+      - name: Build the sandbox image (no push)
+        run: docker build -t sandglass-sandbox .
+
+  publish-image:
+    # Only the owner, only by hand, only in this repository (never a fork),
+    # and only after he approves the `release` environment.
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'nabulsi019/sandglass-mcp' &&
+      github.actor == 'nabulsi019'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    environment: release
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0   # full history, so the next step can see origin/main
+      - name: Refuse unless the commit is on main
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      - name: Read the version
+        id: version
+        run: |
+          version="$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-qemu-action@v3   # arm64 is built under emulation (slow)
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push the image (amd64 and arm64)
+        env:
+          IMAGE: ghcr.io/nabulsi019/sandglass-sandbox:${{ steps.version.outputs.version }}
+        run: |
+          docker buildx build --platform linux/amd64,linux/arm64 --push \
+            --metadata-file metadata.json -t "$IMAGE" .
+          # The multi-arch index digest: what image_digests.json records.
+          digest="$(jq -r '."containerimage.digest"' metadata.json)"
+          echo "$digest" > image-digest.txt
+          {
+            echo "### Published $IMAGE"
+            echo
+            echo "Digest: \`$digest\`"
+            echo
+            echo "Next (docs/release.md): add \`\"${{ steps.version.outputs.version }}\": \"$digest\"\` to sandglass/image_digests.json by PR."
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: image-digest
+          path: image-digest.txt
