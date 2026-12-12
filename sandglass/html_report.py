@@ -366,7 +366,12 @@ def _package(r: dict) -> list[str]:
     lines.append(f"Entry point: {code(entry['name'])} = {code(entry['path'])}" if entry
                  else "Entry point: none (not reached)")
     h = p.get("hash")
-    if h:
+    if h and h["algorithm"] == "git commit":  # (#190) a git repository: no registry hash
+        lines.append(f"Commit check (#190): the fetched commit {code(h['ours'])} "
+                     + ("equals the requested one" if h["match"]
+                        else f"<strong>IS NOT</strong> the requested {code(h['published'])}")
+                     + f" ({e(h['source'])})")
+    elif h:
         lines.append(f"Hash (#21): {code(h['file'])} {e(h['algorithm'])} {code(h['ours'])} "
                      + ("matches" if h["match"] else "<strong>DOES NOT MATCH</strong>")
                      + f" the value published by {e(h['source'])}"

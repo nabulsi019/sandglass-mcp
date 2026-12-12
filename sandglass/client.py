@@ -735,7 +735,10 @@ def run_scan(spec: scan.PackageSpec, policy_path: Path, registry_dir: Path | Non
     package = {
         "spec": str(spec), "ecosystem": spec.ecosystem, "name": spec.name, "version": spec.version,
         "source": (f"local test registry {registry_dir}" if registry_dir else
-                   "PyPI" if spec.ecosystem == "pypi" else "the npm registry"),
+                   "PyPI" if spec.ecosystem == "pypi" else
+                   # (#190) a commit of a git repository
+                   f"the git repository {scan.GITHUB_URL.format(name=spec.name)}" if spec.ecosystem == "github"
+                   else "the npm registry"),
         "files": [], "entry": None,
         "hash": None,     # the package hash vs the registry's (#21)
         "install": None,  # filled in once the install has run (#16)
@@ -758,6 +761,9 @@ def run_scan(spec: scan.PackageSpec, policy_path: Path, registry_dir: Path | Non
                 h = package["hash"]
                 print(f"Hash of {h['file']}: {h['ours']} ({'matches' if h['match'] else 'DOES NOT MATCH'}"
                       f" {h['source']})")
+                if not h["match"] and h["algorithm"] == "git commit":  # (#190)
+                    raise scan.ScanError(f"commit check failed: the clone container fetched {h['ours']}, "
+                                         f"not {h['published']}; not installed")
                 if not h["match"]:
                     raise scan.ScanError(f"package hash mismatch: {h['file']} has {h['algorithm']} {h['ours']}, "
                                          f"but {h['source']} publishes {h['published']}; not installed")
@@ -860,14 +866,17 @@ def checked_env(parser: argparse.ArgumentParser, args: argparse.Namespace) -> di
 
 
 def scan_main(argv: list[str]) -> None:
-    """`sandglass scan <pypi|npm>:<package>@<exact-version> --policy <file>`."""
+    """`sandglass scan <pypi|npm>:<package>@<exact-version> --policy <file>`
+    (or github:<owner>/<repo>@<40-hex commit>, #190)."""
     parser = argparse.ArgumentParser(
         prog="sandglass scan",
         description="Download a package on the host, install it in the sandbox (offline), "
                     "run its MCP server under strace and compare with a policy. "
                     "Exit code: 0 CLEAN, 1 VIOLATIONS, 2 usage error, 3 INCOMPLETE.")
     parser.add_argument("package", help="<pypi|npm>:<package>@<exact-version>, "
-                                        "e.g. pypi:mcp-server-fetch@2025.4.7")
+                                        "e.g. pypi:mcp-server-fetch@2025.4.7, or "
+                                        "github:<owner>/<repo>@<40-hex commit> (a Python "
+                                        "repository with pyproject.toml at its root)")
     parser.add_argument("--policy", type=Path, required=True, help="policy YAML to compare against")
     parser.add_argument("--entry", help="which console script / npm bin starts the server, "
                                         "if the package has several")
@@ -983,6 +992,8 @@ def diff_main(argv: list[str]) -> None:
         spec_a, spec_b = (scan.parse_spec(text) for text in args.packages)
     except scan.SpecError as exc:
         parser.error(str(exc))
+    if "github" in (spec_a.ecosystem, spec_b.ecosystem):  # (#190) v1
+        parser.error("sandglass diff doesn't take github: specs yet; scan each commit with sandglass scan")
     if (spec_a.ecosystem, spec_a.name) != (spec_b.ecosystem, spec_b.name):
         parser.error(f"both specs must be the same package: {spec_a} and {spec_b}")
     if not args.policy:

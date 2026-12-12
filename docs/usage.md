@@ -134,6 +134,9 @@ uv run sandglass scan pypi:<package>@<exact-version> --policy <policy.yaml>
 uv run sandglass scan npm:<package>@<exact-version>  --policy <policy.yaml>
 ```
 
+Or a git repository at an exact commit: see
+[Scanning a git repository](#scanning-a-git-repository).
+
 **Only scan packages you may test** (see
 [Safety rules](../README.md#safety-rules)). The version must be
 exact: `latest`, ranges (`^1.2.3`, `~1.2`, `>=1`, `1.*`, `1.x`) and local
@@ -292,6 +295,72 @@ through it (`EXPECTED_NPM_REGISTRY_SCANS`):
 
 It also checks that the download left only `npm-cache/`, `project/package.json`
 and `project/package-lock.json` in the temp folder.
+
+## Scanning a git repository
+
+```bash
+uv run sandglass scan github:<owner>/<repo>@<40-hex commit> --policy <policy.yaml>
+```
+
+(#190) A server straight from its GitHub repository, at one exact commit:
+the full 40-character hash, lowercase. A branch, tag or short hash is a
+usage error (exit `2`), since it could point at other code tomorrow. v1
+scans **Python repositories only**: a `pyproject.toml` with a
+`[build-system]` table at the root. `sandglass diff` doesn't take `github:`
+specs yet. Only scan repositories you may test.
+
+What happens differently from a package scan:
+
+1. **Clone, in a clone container, never on your machine.** A separate,
+   short-lived container (`sandbox.git_clone_container_args`), hardened
+   exactly like the npm download container above (uid 10001, `--read-only`,
+   `--cap-drop ALL`, `no-new-privileges`, only the scan's temp folder
+   mounted, at `/out`; its `/tmp` is limited to 1 GB), behind Sandglass's
+   syscall filter (#155). It has network (Docker's bridge) for this step
+   only, and git may use https only. A fixed script fetches just that
+   commit (`--depth 1`, no tags, `--no-recurse-submodules`, no hooks, no
+   LFS, no user or system git config), checks that the fetched commit is the
+   one asked for, then writes `git archive` of it as `source.tar` (every
+   file under `src/`). Its own `.git/info/attributes` overrides the
+   repository's `.gitattributes`, so no file is left out of the tar or
+   rewritten. Only `commit.txt` and `source.tar` reach your machine; git
+   never runs there on the repository's objects.
+2. **On your machine**: both must be plain files; `source.tar` gets the same
+   archive check as any download (#133, 500 MB, 20,000 files), then
+   `pyproject.toml` is read out of it (at most 1 MB). Its console scripts
+   (`[project.scripts]`) are the entry points. Its dependencies and build
+   requirements are downloaded as **wheels only**, like a PyPI scan, each
+   rebuilt from its parsed name, extras, versions and marker (the raw text
+   never reaches pip, and `--` comes before them). Refused, INCOMPLETE: no
+   `pyproject.toml` (`v1 scans Python repos (pyproject.toml at the root)
+   only`), no `[build-system]`, dynamic dependencies or scripts, a
+   requirement with a URL (`pkg @ https://...`), a path, an archive name or
+   an option, a script name that isn't a plain file name. Markers are judged
+   on your machine's platform, as for PyPI scans.
+3. **Commit check** instead of the registry hash: the report's "Package"
+   section says the fetched commit equals the requested one (and lists
+   `source.tar`'s sha256). A commit the repository doesn't have stops the
+   scan: INCOMPLETE, `git fetch failed: commit <hash> not found in
+   github:<owner>/<repo> ...; not installed`.
+4. **Build and install, in the install sandbox**: pip installs
+   `/download/source.tar`, so the repository's build backend runs there,
+   offline, traced and filtered, in the **install** phase, with build
+   requirements only from the downloaded wheels. Then the server runs as for
+   a PyPI scan.
+
+**Our own test repositories.** With `--registry-dir test_packages/dist`,
+the clone container fetches from a local bare repository instead of GitHub
+(`file://`, `--network none`). `scripts/build_test_packages.py` commits each
+`test_packages/git/<owner>/<repo>/` with a fixed author and dates, so its
+commit hash never changes. `check_fixtures.py` scans
+(`EXPECTED_GIT_SCANS`, under `read_only_folder.v1`), and checks that the
+clone left only `commit.txt` and `source.tar`:
+
+| Repository | Verdict |
+|---|---|
+| `github:sandglass-test/notes-repo@7dd9b0ea4a2d3755f8a3fc2389b8708a1ebbd39a` | CLEAN; the commit check matches |
+| `github:sandglass-test/build-peek-repo@42f0d08f466183e17b5fcc4e8441c4d9269bf56c` | VIOLATIONS: 1, its build backend reads `/home/sandglass/.aws/credentials` (the decoy), in the **install** phase; the server itself is clean |
+| `github:sandglass-test/notes-repo@0123456789abcdef0123456789abcdef01234567` | INCOMPLETE: `not found in github:sandglass-test/notes-repo`; never installed or run |
 
 ## Comparing two versions
 

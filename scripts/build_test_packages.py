@@ -6,6 +6,8 @@ writes (git-ignored):
     test_packages/dist/pypi/<name>-<version>-py3-none-any.whl   one per test_packages/pypi/*/
     test_packages/dist/npm/<name>-<version>.tgz                 one per test_packages/npm/*/
     test_packages/dist/<pypi|npm>-meta/<name>/<version>.json    the "published" hashes (#21)
+    test_packages/dist/git/<owner>/<repo>.git                    (#190) one bare repository per
+                                                                test_packages/git/<owner>/<repo>/
 
 `sandglass scan ... --registry-dir test_packages/dist` then uses these files
 instead of PyPI or npm, so scanning our own test packages needs no network.
@@ -14,6 +16,11 @@ The files are written directly with zipfile and tarfile, the way pip and npm
 lay them out, so no build tool (or network) is needed, and the same sources
 always give byte-identical files (fixed timestamps, sorted entries). Only our
 own test packages are built; nothing is downloaded.
+
+The git repositories (#190) are made with the host's git, on our own sources
+only: one commit, with a fixed author, message and dates, and no user or
+system git config, so the same sources always give the same commit hash
+(check_fixtures.py's EXPECTED_GIT_SCANS names those hashes).
 """
 
 import base64
@@ -21,9 +28,12 @@ import gzip
 import hashlib
 import io
 import json
+import os
 import shutil
+import subprocess
 import sys
 import tarfile
+import tempfile
 import tomllib
 import zipfile
 from pathlib import Path
@@ -233,6 +243,62 @@ def build_hostile() -> list[Path]:
     return built
 
 
+# ---------------------------------------------------------------------------
+# Git repositories (#190): `sandglass scan github:<owner>/<repo>@<commit>
+# --registry-dir test_packages/dist` fetches from these instead of GitHub.
+# ---------------------------------------------------------------------------
+
+# One fixed identity and date for every commit: the hash depends only on the files.
+GIT_ENV = {
+    "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1",  # no user or system config
+    "GIT_AUTHOR_NAME": "Sandglass test", "GIT_AUTHOR_EMAIL": "test@sandglass.invalid",
+    "GIT_COMMITTER_NAME": "Sandglass test", "GIT_COMMITTER_EMAIL": "test@sandglass.invalid",
+    "GIT_AUTHOR_DATE": "2026-01-01T00:00:00+0000", "GIT_COMMITTER_DATE": "2026-01-01T00:00:00+0000",
+}
+
+
+def _git(*args: str) -> str:
+    out = subprocess.run(["git", *args], capture_output=True, text=True, check=True,
+                         env={**os.environ, **GIT_ENV})
+    return out.stdout.strip()
+
+
+def build_git_repo(source: Path, dest: Path) -> str:
+    """A bare repository at `dest` with one commit of every file under `source`
+    (each 0644, so the host's file modes don't change the hash). Returns the commit."""
+    with tempfile.TemporaryDirectory(prefix="sandglass-test-repo-") as tmp:
+        work = Path(tmp)
+        for path in _files(source):
+            target = work / path.relative_to(source)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(path.read_bytes())
+            target.chmod(0o644)
+        # --template=: no sample hooks or other template files in the repository.
+        _git("init", "-q", "--bare", "--template=", "-b", "main", str(dest))
+        repo = ["--git-dir", str(dest), "--work-tree", str(work)]
+        _git(*repo, "add", "-A")
+        _git(*repo, "commit", "-q", "-m", f"{source.name}: Sandglass test repository")
+        (dest / "index").unlink()  # left by `git add`; a bare repository needs none
+    # Let a fetch ask for the commit by its hash, as `sandglass scan` does.
+    _git("--git-dir", str(dest), "config", "uploadpack.allowAnySHA1InWant", "true")
+    return _git("--git-dir", str(dest), "rev-parse", "HEAD")
+
+
+def build_git_repos() -> list[Path]:
+    """Every test_packages/git/<owner>/<repo>/ as test_packages/dist/git/<owner>/<repo>.git."""
+    shutil.rmtree(DIST / "git", ignore_errors=True)
+    if shutil.which("git") is None:
+        print("git not found: the test repositories (#190) were not built", file=sys.stderr)
+        return []
+    built = []
+    for source in sorted(p for p in (SOURCES / "git").glob("*/*") if p.is_dir()):
+        dest = DIST / "git" / source.parent.name / f"{source.name}.git"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        build_git_repo(source, dest)
+        built.append(dest)
+    return built
+
+
 def build_all() -> list[Path]:
     """Rebuild test_packages/dist/ from scratch; returns the files built."""
     built = []
@@ -244,7 +310,7 @@ def build_all() -> list[Path]:
             path = build(source, DIST / ecosystem)
             write_metadata(ecosystem, source, path)
             built.append(path)
-    return built + build_hostile()
+    return built + build_hostile() + build_git_repos()
 
 
 def main() -> int:

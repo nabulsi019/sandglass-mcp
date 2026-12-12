@@ -128,6 +128,18 @@ got.
   bigger than 500 MB unpacked, or with more than 20,000 files, can't be
   scanned.
 
+- **Git repositories, v1** (#190): Python repositories only (a
+  `pyproject.toml` with a `[build-system]` at the root), from GitHub, at a
+  full commit hash. A repository whose build needs `.git` (setuptools-scm,
+  hatch-vcs) fails to build (INCOMPLETE): the tar has no `.git`. GitHub
+  serves only commits reachable from one of its branches or tags. Dynamic
+  dependencies or scripts, and requirements with a URL, a path or an option,
+  are refused. The clone container has network access, like the npm
+  download container. Dependency markers (`; python_version < "3.12"`) are
+  judged on your machine's platform by pip, as for PyPI scans. npm
+  repositories come later (#215); `sandglass diff` doesn't take `github:`
+  specs yet.
+
 - **Fixture runs mount the whole project read-only**, so a fixture server
   can read `sandglass/`, `policies/` and the other fixtures. That is acceptable for
   our own fixtures. `sandglass scan` mounts **only the installed package**

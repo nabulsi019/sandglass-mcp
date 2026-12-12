@@ -830,6 +830,7 @@ version = "0.6.0"
 source = { editable = "." }
 dependencies = [
     { name = "mcp" },
+    { name = "packaging" },
     { name = "pip" },
     { name = "pyyaml" },
 ]
@@ -842,6 +843,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "mcp", specifier = ">=2.3.0" },
+    { name = "packaging", specifier = ">=24.0" },
     { name = "pip", specifier = ">=25.0" },
     { name = "pyyaml", specifier = ">=6.0.3" },
 ]
