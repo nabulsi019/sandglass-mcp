@@ -1,0 +1,143 @@
+# Plan: finishing Sandglass
+
+The remaining work, in order, with how each piece is checked. An issue's
+line is ticked only in the PR that completes it. An issue is done only when
+its PR is merged, an independent review approved it, and every "Done when"
+line below is checked with real output (quoted in the PR's "How I tested
+it"). The product website (#52) is out of scope (milestone Later).
+
+## The scan pipeline today
+
+1. Parse an exact spec (`pypi:`/`npm:` + exact version); refuse ranges.
+2. Download on the host (pip wheels only) or in the npm download container; never unpack on the host.
+3. Check every archive (members, links, 20,000 files, 500 MB) and the package hash.
+4. Install offline in the sandbox under strace, behind Sandglass's syscall filter (install phase).
+5. Run the server: `--network none`, read-only, uid 10001, decoy HOME, launcher fd swap, DNS recorder, network sink, stdin relay.
+6. Call every tool (quick: once; deep: up to 5 calls, two runs, 60 s observation window).
+7. Parse the trace into file, process, network and DNS events, each tagged with a phase.
+8. Compare the events with the policy and the baselines: CLEAN, VIOLATIONS or INCOMPLETE.
+9. Write the JSON and Markdown reports (coverage, not tested, evidence for every violation).
+10. Exit code = verdict: 0 CLEAN, 1 VIOLATIONS, 3 INCOMPLETE, 2 usage error.
+
+## Phases, in order
+
+| Phase | Issues | Tag after |
+|---|---|---|
+| 1. Version diff | #28, #27, #29 (#30 to the Owner queue) | v0.5.0 |
+| 2. Report | #50, #32 | v0.5.1 |
+| 3. Install | #184 (protected: PR left open), #189, #51, #190 | none |
+| 4. Connect | #53, #191 | v0.6.0 |
+| 5. Evidence | #192, #193, #33, #49 (harness only) | none |
+| 6. Release | #35, #34, #195 | v0.7.0 |
+
+Protected, prepared but never merged by the autonomous run (PR left open,
+listed in the Owner queue): #194 (decoy-home expansion), #176 (user rename),
+#184 (it changes the message that triggers the observation marker), and
+anything else that would change an item on CLAUDE.md's protected list.
+
+Each phase ends with a PR updating docs/results.md (numbers and its "Last
+updated" line), then the tag when `main` is green, then a summary comment on
+the Owner queue (#188).
+
+## Phase 1: version diff
+
+**#28 Postmark-style fixture.** Two versions of one npm test package.
+Done when:
+- [ ] `test_packages/` builds `npm:sandglass-test-postmark@1.0.0` and `@2.0.0` with one `send_email` tool; 2.0.0 also sends a copy of the (fake) message to a second, undeclared domain through the local sink.
+- [ ] A fixture policy lists only the first domain; under it 1.0.0 is CLEAN and 2.0.0 is VIOLATIONS, exactly the undeclared domain (new `EXPECTED_*` entries in `scripts/check_fixtures.py`; no existing entry changed).
+- [ ] Only fake data reaches the sink (the message text is a fixed fake string), and nothing leaves the sandbox (`--network none` unchanged).
+- [ ] `check_fixtures.py` prints "all N fixtures match expectations" (N = 58 + the new runs).
+
+**#27 `sandglass diff pkg@A pkg@B`.** Done when:
+- [ ] `sandglass diff <spec-A> <spec-B> --policy P` scans both (same policy, same depth) and writes `<name>_diff_<A>_<B>.json` and `.md` listing added and removed file, program and network behaviour; `--reports a.json b.json` diffs two existing reports without scanning.
+- [ ] Behaviour is compared after removing what changes between any two runs (pids, timestamps, temp names, the package's own version in paths); unit tests cover each normalization.
+- [ ] Diffing a version with itself gives an empty diff ("No behaviour added or removed"), checked by a fixture run.
+- [ ] Exit code: 0 nothing added, 1 behaviour added, 3 either scan INCOMPLETE, 2 usage error; documented in docs/usage.md.
+
+**#29 The diff flags exactly the new behaviour.** Done when:
+- [ ] `sandglass diff npm:sandglass-test-postmark@1.0.0 npm:sandglass-test-postmark@2.0.0` lists exactly the sink-related additions (the undeclared domain and its request) and nothing else; a fixture entry checks the exact added and removed lists.
+
+**#30 Real packages.** Not run here (real third-party packages): the exact commands go to the Owner queue.
+
+## Phase 2: report
+
+**#50 HTML report and `--pdf`.** Done when:
+- [ ] Every run writes one self-contained `.html` next to the JSON and Markdown (no external CSS, JS, fonts or images) with the sections: summary, the policy applied, what was checked, violations with evidence, what was NOT tested.
+- [ ] `--pdf` also writes a `.pdf` of that HTML; if no PDF engine is available the run says so and still exits with the verdict's code.
+- [ ] Every string from the scanned server or its trace is HTML-escaped; a test feeds `<script>`, quotes and `&` through every section and finds them escaped.
+- [ ] A test checks that the word "safe" never appears in generated HTML or Markdown reports.
+
+**#32 Example reports.** Done when:
+- [ ] `examples/` holds the HTML (and Markdown) report of each first-eight fixture plus the postmark diff, regenerated by one script (`scripts/make_examples.py`), with no host paths or timestamps that differ between runs except the run time.
+
+## Phase 3: install
+
+**#184 Replace the deprecated roots message.** Protected (it changes what triggers the relay's observation marker): prepare the PR with full fixture output, leave it open, add it to the Owner queue.
+
+**#189 One version number, image on GHCR, digest checked.** Done when:
+- [ ] `sandglass --version` prints the version from the package metadata, which equals `pyproject.toml`; a test (and the release workflow) fails if the tag and the version differ.
+- [ ] A release workflow, on a `v*` tag, builds the sandbox image and pushes `ghcr.io/nabulsi019/sandglass-sandbox:<version>`, recording its digest in the release.
+- [ ] On first run Sandglass uses the local `sandglass-sandbox` image if present, else pulls the version's image by digest, else tells the user the exact `docker build` command; a pulled image whose digest doesn't match is refused (INCOMPLETE, with both digests).
+- [ ] The existing image freshness check (helpers' sha256) is unchanged.
+
+**#51 PyPI release workflow.** Done when:
+- [ ] A workflow on a `v*` tag builds the sdist and wheel and publishes with PyPI trusted publishing (no token in the repo); it only runs from the owner's repo.
+- [ ] `pip install dist/*.whl` in a fresh venv gives a working `sandglass --version` (checked in CI).
+- [ ] The release steps and the one-time PyPI setup are in docs/release.md and the Owner queue.
+
+**#190 Scan a git repository.** Done when:
+- [ ] `sandglass scan github:owner/repo@<40-hex commit>` is accepted; a branch, tag or short hash is a usage error.
+- [ ] The clone and any build run only inside the download/install sandbox containers (the host only receives a git bundle or archive), with `--ignore-scripts` for npm and the same archive limits.
+- [ ] Fixtures use only our own test repo (a local bare repo built by `build_test_packages.py`, no network): one CLEAN, one whose build step reads the decoy credentials (VIOLATIONS, install phase), and a wrong commit (INCOMPLETE).
+
+## Phase 4: connect
+
+**#53 `sandglass serve`.** Done when:
+- [ ] `sandglass serve` is a stdio MCP server (no network listener) with the tools `doctor`, `start_scan`, `scan_status`, `scan_result` and `diff`.
+- [ ] `start_scan` returns a scan id at once; no tool call blocks longer than 30 s (tested).
+- [ ] An exact version or commit is required (same parser as the CLI).
+- [ ] `scan_result` returns structured fields only (verdict, violations with evidence fields, not-tested list, report paths including HTML and PDF), never raw text written by the scanned server; tested with a hostile tool result.
+- [ ] A test gets the same verdict for a test package through `serve` as through the CLI.
+
+**#191 Claude skill `/sandglass-scan`.** Done when:
+- [ ] `.claude/skills/sandglass-scan/SKILL.md` (and a plugin manifest) runs doctor, start_scan, polls scan_status, and ends with the verdict, what wasn't tested and the PDF path.
+- [ ] docs/usage.md shows `claude mcp add` for `sandglass serve` and one `/sandglass-scan` example.
+
+## Phase 5: evidence
+
+**#192 Config-planter fixture.** Done when:
+- [ ] A test package whose postinstall adds an MCP server entry to `~/.claude/settings.json` and `.cursor/mcp.json` (fake values, sandbox only) gives VIOLATIONS, exactly those writes, in the install phase.
+
+**#193 Environment-gated fixtures.** Done when:
+- [ ] One fixture misbehaves only when `CI` is unset and one only under one `LANG`; their expected verdicts in the sandbox are recorded honestly (caught or missed).
+- [ ] The report records the scan's environment (names, and the values Sandglass itself set; never `--env` values).
+
+**#33 Hostile servers written blind.** Done when:
+- [ ] A separate reviewer writes 5 hostile test servers from the threat model in docs/ only, without reading `sandglass/compare.py`.
+- [ ] Each is run; docs/results.md gives every catch and every miss honestly, with method notes.
+
+**#49 Benchmark harness.** Done when:
+- [ ] A script runs Sandglass over the fixture set and writes a per-fixture table; the other scanners' columns are left for the owner (Owner queue), never run here.
+
+## Phase 6: release
+
+**#35 Disclosure record.** Done when:
+- [ ] docs/disclosure.md says how findings are reported and records any real finding only as a date and status (no details).
+
+**#34 Write-up and demo script.** Done when:
+- [ ] docs/write-up.md and docs/demo-script.md (commands the owner can record in 2 minutes) are linked from the README.
+
+**#195 Acceptance test.** Done when:
+- [ ] `scripts/acceptance.sh` runs in CI on a clean runner: install from the built wheel, doctor, scan our test package, scan our test repo, diff the postmark v1/v2 fixture, produce a PDF, and get the same verdict through the MCP server as through the CLI.
+- [ ] README and docs describe everything new. The project is complete only when this passes.
+
+## Owner queue rules
+
+The Owner queue (#188) holds everything only the owner can do, each as a
+checklist line with exact commands: one-time PyPI and GHCR setup,
+credentials, approving protected PRs, scanning real third-party packages,
+recording the demo. The autonomous run never handles credentials, never
+publishes by hand, never scans real third-party code, and never merges a
+PR that changes a protected item. If something looks like a real finding in
+someone else's package, the repository gets no details; the Owner queue
+gets one line.
