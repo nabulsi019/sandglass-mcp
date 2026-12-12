@@ -13,6 +13,7 @@ engines are replaced by fakes (a real engine is tried by hand, see the PR).
    --pdf without --sandbox is a usage error.
 """
 
+import ast
 import re
 import subprocess
 import sys
@@ -21,7 +22,7 @@ from pathlib import Path
 
 import pytest
 
-from sandglass import PROJECT_ROOT, client, html_report
+from sandglass import PROJECT_ROOT, client, compare, html_report
 from sandglass.compare import (DEPENDENCY_HASH_NOTE, EVADED_INCOMPLETE, FILTER_INACTIVE, SERVER_STOPPED_NOTE,
                                TRACING_NOTE, _markdown, coverage_summary, group_violations)
 
@@ -168,6 +169,52 @@ def test_sandglass_never_writes_safe(verdict, depth):
         assert not SAFE.search(text), SAFE.search(text)
 
 
+def fixed_texts(module) -> list[str]:
+    """Every fixed text a module defines as a constant (an UPPER_CASE str,
+    or the strs in an UPPER_CASE tuple, list or dict): reasons, notes, labels."""
+    texts = []
+    for name, value in vars(module).items():
+        if not name.isupper():
+            continue
+        if isinstance(value, str):
+            texts.append(value)
+        elif isinstance(value, (tuple, list)):
+            texts += [v for v in value if isinstance(v, str)]
+        elif isinstance(value, dict):
+            texts += [v for kv in value.items() for v in kv if isinstance(v, str)]
+    return texts
+
+
+def string_literals(path: Path) -> list[str]:
+    """Every string literal in a source file except docstrings: the inline
+    INCOMPLETE reasons and report text too, not only the constants."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    docstrings = {id(node.body[0].value) for node in ast.walk(tree)
+                  if isinstance(node, (ast.Module, ast.FunctionDef, ast.ClassDef)) and node.body
+                  and isinstance(node.body[0], ast.Expr) and isinstance(node.body[0].value, ast.Constant)}
+    return [node.value for node in ast.walk(tree)
+            if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docstrings]
+
+
+@pytest.mark.parametrize("module", [compare, html_report])
+def test_no_fixed_text_says_safe(module):
+    texts = fixed_texts(module) + string_literals(Path(module.__file__))
+    assert len(texts) > 50
+    assert not [t for t in texts if SAFE.search(t)]
+
+
+@pytest.mark.parametrize("depth", ["quick", "deep"])
+def test_every_fixed_reason_and_note_in_a_report_still_never_says_safe(depth):
+    # Every constant of compare.py as an INCOMPLETE reason and as each note, rendered.
+    texts = fixed_texts(compare)
+    r = full_report("tok", "INCOMPLETE", depth)
+    r.update(incomplete_reasons=texts, not_tested=texts, phase_note=texts[0],
+             server_stopped_note=texts[-1])
+    page, markdown = html_report.render(r), _markdown(r)
+    assert html_report.e(compare.FILTER_INACTIVE) in page and compare.FILTER_INACTIVE in markdown
+    assert not SAFE.search(page) and not SAFE.search(markdown)
+
+
 def test_a_server_that_never_ran_says_nothing_was_checked():
     r = full_report("tok", "INCOMPLETE", "quick")
     r.update(trace_file=None, package=None, exercised=[], coverage=None, violations=[],
@@ -177,6 +224,20 @@ def test_a_server_that_never_ran_says_nothing_was_checked():
     assert "<table>" not in found["What was checked"]
     assert "The server never ran, so none of its tools were tested." in found["What was NOT tested"]
     assert not SAFE.search(html_report.render(r))
+
+
+def test_an_install_only_run_says_only_the_install_was_checked():
+    # A scan whose install ran (traced) but whose server never started.
+    r = full_report("tok", "INCOMPLETE", "quick")
+    r.update(trace_file=None, exercised=[], coverage=None, attempted=[], probes=[], programs=[])
+    found = sections(html_report.render(r))
+    checked = found["What was checked"]
+    assert "The server never ran: only its install was checked (see Package below)." in checked
+    assert "nothing was checked" not in checked
+    assert "<h3>Package</h3>" in checked and "Install trace: <code>/r/tok</code>" in checked
+    assert "<h3>Tool calls</h3>" not in checked
+    assert "<h3>Install</h3>" in found["Violations with evidence"]
+    assert "The server never ran, so none of its tools were tested." in found["What was NOT tested"]
 
 
 def test_what_was_not_tested_lists_the_tools_that_did_not_run():
@@ -317,6 +378,29 @@ def test_scan_passes_pdf_only_when_asked(monkeypatch):
         with pytest.raises(SystemExit):
             client.scan_main(["pypi:pkg@1.0.0", "--policy", policy, *extra])
     assert seen == [{}, {"pdf": True}]
+
+
+@pytest.mark.parametrize("verdict, code", [("CLEAN", 0), ("VIOLATIONS", 1), ("INCOMPLETE", 3)])
+def test_a_failed_html_write_is_reported_and_the_exit_code_unchanged(verdict, code, monkeypatch, tmp_path,
+                                                                      capsys):
+    monkeypatch.setattr(client, "REPORTS_DIR", tmp_path)
+
+    def broken(report, reports_dir):
+        raise OSError("disk full")
+    monkeypatch.setattr(html_report, "write_html", broken)
+    monkeypatch.setattr(html_report, "write_pdf", lambda path: pytest.fail("no HTML, so no PDF"))
+    monkeypatch.setattr(client, "run_sandboxed", lambda *a, **k: client._write_and_print(
+        full_report("tok", verdict, "quick"), client.Durations(), k.get("pdf", False)))
+    monkeypatch.setattr("sys.argv", ["sandglass", "test_servers/good_notes_server.py",
+                                     "--policy", "policies/notes_readonly.yaml", "--sandbox", "--pdf"])
+    monkeypatch.chdir(PROJECT_ROOT)
+    with pytest.raises(SystemExit) as exit_info:
+        client.main()
+    assert exit_info.value.code == code
+    out = capsys.readouterr().out
+    assert "HTML not written: OSError: disk full" in out
+    assert "PDF not written: there is no HTML report to print" in out
+    assert sorted(p.suffix for p in tmp_path.iterdir()) == [".json", ".md"]
 
 
 def test_without_pdf_the_run_writes_html_and_no_pdf(no_engines, monkeypatch, tmp_path, capsys):

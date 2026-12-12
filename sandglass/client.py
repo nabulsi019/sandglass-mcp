@@ -657,15 +657,22 @@ def _write_and_print(report: dict, durations: Durations, pdf: bool = False) -> d
     why, and the verdict and exit code stay the same."""
     report["durations"] = durations.record()
     json_path, md_path = write_reports(report, REPORTS_DIR)
-    html_path = html_report.write_html(report, REPORTS_DIR)
+    try:
+        html_path = html_report.write_html(report, REPORTS_DIR)
+    except Exception as exc:  # like the PDF: a missing HTML never changes the verdict or exit code
+        html_path, html_error = None, f"{type(exc).__name__}: {exc}"
     print()
     # Network events grouped per domain / lookup / address (#141), like the Markdown.
     for line in summary_lines(report):
         print(line)
-    shown = [_shown(p) for p in (json_path, md_path, html_path)]
-    print(f"Report: {shown[0]}")
-    print(f"        {shown[1]}")
-    print(f"        {shown[2]}")
+    print(f"Report: {_shown(json_path)}")
+    print(f"        {_shown(md_path)}")
+    if html_path is None:
+        print(f"HTML not written: {html_error}")
+        if pdf:
+            print("PDF not written: there is no HTML report to print")
+        return report
+    print(f"        {_shown(html_path)}")
     if pdf:
         try:
             pdf_path, message = html_report.write_pdf(html_path)

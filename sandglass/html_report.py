@@ -46,7 +46,7 @@ FIXED_NOT_TESTED = [
     "server do other things.",
     "The network is a local sink and every DNS lookup is answered NXDOMAIN, so nothing the "
     "server would do after a real server's answer was seen.",
-    "Only what the server did while traced is covered: " + TRACING_NOTE,
+    "Anything the server did only when it was not traced (it can tell it is) is not covered.",
     "Probes (stat/access) and sample-file reads are listed but not judged.",
     "Only this version of the server was run; other versions are not covered.",
     "This report lists what was observed. A person makes the decision to approve the server.",
