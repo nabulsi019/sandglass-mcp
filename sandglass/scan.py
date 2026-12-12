@@ -705,7 +705,7 @@ def _run_clone_container(spec: PackageSpec, docker: str, args: list[str]) -> Non
         raise ScanError(f"git clone container took longer than {HOST_TIMEOUT_SECONDS} s; not installed") from None
     except OSError as exc:
         raise ScanError(f"could not start the git clone container: {exc}") from None
-    log = (out.stdout + out.stderr).strip()[-INSTALL_LOG_CHARS:]
+    log = git_log_tail(out.stdout + out.stderr)
     if out.returncode == 2:
         raise ScanError(f"git fetch failed: commit {spec.version} not found in {spec.ecosystem}:{spec.name}, "
                         f"or the repository can't be reached: {log}; not installed")
@@ -713,6 +713,18 @@ def _run_clone_container(spec: PackageSpec, docker: str, args: list[str]) -> Non
         raise ScanError(f"git fetch of {spec.version} gave another commit; not installed")
     if out.returncode != 0:
         raise ScanError(f"git clone container failed (exit {out.returncode}): {log}; not installed")
+
+
+# How much of git's output an INCOMPLETE reason keeps.
+GIT_LOG_CHARS = 500
+
+
+def git_log_tail(text: str) -> str:
+    """The end of git's output, short, for an INCOMPLETE reason. It can hold
+    text the remote sent ("remote: ..."), so every control character but a
+    newline (escape sequences, carriage returns) becomes "?"."""
+    text = re.sub(r"[\x00-\x09\x0b-\x1f\x7f-\x9f]", "?", text.strip())
+    return text[-GIT_LOG_CHARS:]
 
 
 def _download_github(spec, folder, multiarch, registry_dir) -> Prepared:
@@ -815,8 +827,18 @@ def python_requirements(pyproject: dict) -> list[str]:
                 or req.name.lower().endswith(ARCHIVE_SUFFIXES)):
             raise ScanError(f"requirement {text!r} in pyproject.toml is not a package from the index "
                             "(a URL, a path or a file); not installed")
+        # "===" compares any text ("foo===x.whl"), and a local version can end
+        # like a file name ("foo==1.0+x.tar"): pip would read either whole
+        # requirement as a path to a file.
+        if any(item.operator == "===" for item in req.specifier):
+            raise ScanError(f"requirement {text!r} in pyproject.toml uses '===' (arbitrary equality); "
+                            "not installed")
         extras = f"[{','.join(sorted(req.extras))}]" if req.extras else ""
-        rebuilt.append(f"{req.name}{extras}{req.specifier}" + (f"; {req.marker}" if req.marker else ""))
+        line = f"{req.name}{extras}{req.specifier}" + (f"; {req.marker}" if req.marker else "")
+        if "/" in line or "\\" in line or line.lower().endswith(ARCHIVE_SUFFIXES):
+            raise ScanError(f"requirement {text!r} in pyproject.toml looks like a path or a file name "
+                            "to pip; not installed")
+        rebuilt.append(line)
     return rebuilt
 
 

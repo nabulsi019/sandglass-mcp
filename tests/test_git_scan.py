@@ -300,6 +300,9 @@ def _pyproject(dependencies=(), requires=(), dynamic=(), scripts=None, build_sys
     ".", "../x", "/etc", "x.whl", "x.tar.gz", "x.zip", "file:x", "pkg @ https://example.com/pkg.whl",
     "pkg@git+https://example.com/x", "--index-url x", "-r requirements.txt", "-e .", "x==1 --hash=sha256:00",
     "", 42,
+    # (review) a version that makes the whole line look like a file to pip
+    "foo==1.0+x.tar", "foo!=1.0+a.zip", "foo===x.whl", "foo===/tmp/evil.whl", "foo==1.0+x.whl",
+    "foo===1.0", "FOO==1.0+X.WHL",
 ])
 def test_unsafe_requirements_are_refused(requirement):
     for where in ({"dependencies": [requirement]}, {"requires": [requirement]}):
@@ -386,3 +389,21 @@ def test_the_test_repositories_have_the_expected_commits(tmp_path):
         assert first == again  # the same sources always give the same commit
         if check_fixtures.EXPECTED_GIT_SCANS[text][0] != "INCOMPLETE":
             assert first == package.version
+
+
+def test_git_output_in_a_reason_has_no_control_characters():
+    # (review) The remote's sideband text ("remote: ...") reaches git's stderr.
+    tail = scan.git_log_tail("x" * 5000 + "remote: \x1b[31mred\x1b[0m\rover\x07\nfatal: not our ref\n")
+    assert len(tail) <= scan.GIT_LOG_CHARS
+    assert tail.endswith("remote: ?[31mred?[0m?over?\nfatal: not our ref")
+    assert not any(ord(c) < 32 and c != "\n" for c in tail)
+
+
+def test_a_failed_fetch_reason_is_cleaned(monkeypatch, tmp_path):
+    class Failed:
+        returncode, stdout, stderr = 2, "", "remote: \x1b]0;title\x07hello\n"
+    monkeypatch.setattr(scan.subprocess, "run", lambda *a, **k: Failed())
+    with pytest.raises(ScanError) as info:
+        scan._run_clone_container(SPEC, "docker", ["run", "--name", "n"])
+    assert "\x1b" not in str(info.value) and "\x07" not in str(info.value)
+    assert "remote: ?]0;title?hello" in str(info.value)
