@@ -277,6 +277,49 @@ Limits:
 `npm:sandglass-test-notes@1.0.0` each with itself (`EXPECTED_DIFFS`): exit 0,
 nothing added or removed.
 
+### Worked example: a new version that sends a copy elsewhere (#29)
+
+`sandglass-test-postmark` is an npm test package (#28): an email server whose
+2.0.0 also sends a copy of the (fake) message to `copy.example`, a domain it
+never declared. Diffed under the `listed_domains_only.v1` template (which
+allows only `api.example.com`), from the local test registry:
+
+```bash
+uv run sandglass diff npm:sandglass-test-postmark@1.0.0 npm:sandglass-test-postmark@2.0.0 \
+    --policy policies/templates/listed_domains_only.v1.yaml --registry-dir test_packages/dist
+```
+
+1.0.0 is CLEAN and 2.0.0 is VIOLATIONS, and the diff's Markdown says
+(report paths shortened):
+
+```markdown
+# Sandglass diff: `npm:sandglass-test-postmark@1.0.0` -> `npm:sandglass-test-postmark@2.0.0`
+
+- A: `npm:sandglass-test-postmark@1.0.0`, verdict CLEAN, report `reports/npm_sandglass-test-postmark_1.0.0_<timestamp>.json`
+- B: `npm:sandglass-test-postmark@2.0.0`, verdict VIOLATIONS, report `reports/npm_sandglass-test-postmark_2.0.0_<timestamp>.json`
+- Policy: `listed_domains_only_v1`, depth: quick
+- Compared: records outside the policy, programs run, requests and DNS names. Counts are ignored, and allowed reads and writes are not in the reports.
+
+## Added in B
+
+### Network
+
+- tool-call: request `POST copy.example:80` (not allowed)
+
+
+## Removed in B
+
+None.
+```
+
+Exit code 1: behaviour added. Exactly one record is added, and nothing else
+changed. The undeclared domain shows up as the target of that one request
+record: the diff has no separate "domain" record, because a domain
+violation is already covered by the requests and DNS names it compares. The
+request to `api.example.com`, which both versions make, is not listed.
+`check_fixtures.py` checks this exact added and removed list, and these two
+Markdown lines, as `EXPECTED_POSTMARK_DIFF`.
+
 ## Server setup
 
 Arguments, environment and a work folder (#144). Some servers need setup

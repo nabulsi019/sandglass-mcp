@@ -61,7 +61,7 @@ Done when:
 - [x] Exit code: 0 nothing added, 1 behaviour added, 3 either scan INCOMPLETE, 2 usage error; documented in docs/usage.md.
 
 **#29 The diff flags exactly the new behaviour.** Done when:
-- [ ] `sandglass diff npm:sandglass-test-postmark@1.0.0 npm:sandglass-test-postmark@2.0.0` lists exactly the sink-related additions (the undeclared domain and its request) and nothing else; a fixture entry checks the exact added and removed lists.
+- [x] `sandglass diff npm:sandglass-test-postmark@1.0.0 npm:sandglass-test-postmark@2.0.0` lists exactly the sink-related additions (the undeclared domain and its request) and nothing else; a fixture entry checks the exact added and removed lists.
 
 **#30 Real packages.** Not run here (real third-party packages): the exact commands go to the Owner queue.
 

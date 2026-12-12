@@ -544,14 +544,41 @@ EXPECTED_DIFFS = {
     ("npm:sandglass-test-notes@1.0.0", "npm:sandglass-test-notes@1.0.0"): (0, set(), set()),
 }
 
+# The postmark-style versions (#28) diffed (#29), under POSTMARK_POLICY like
+# EXPECTED_POSTMARK_SCANS: 2.0.0 adds exactly its request to the undeclared
+# domain, and nothing is removed. The domain itself is the target of that one
+# request record (domain violations are covered by requests and DNS names).
+# Same shape as EXPECTED_DIFFS.
+EXPECTED_POSTMARK_DIFF = {
+    ("npm:sandglass-test-postmark@1.0.0", "npm:sandglass-test-postmark@2.0.0"): (
+        1, {("network", "tool-call", "request", "POST copy.example:80", "not allowed")}, set()),
+}
+# The exact lines the diff's Markdown must hold under each "## <heading>".
+POSTMARK_DIFF_MARKDOWN = {
+    "Added in B": ["- tool-call: request `POST copy.example:80` (not allowed)"],
+    "Removed in B": ["None."],
+}
+
+
+def markdown_section(text: str, heading: str) -> list[str]:
+    """The lines under "## <heading>" up to the next "## " heading ([] if missing)."""
+    lines = text.splitlines()
+    if f"## {heading}" not in lines:
+        return []
+    rest = lines[lines.index(f"## {heading}") + 1:]
+    end = next((i for i, line in enumerate(rest) if line.startswith("## ")), len(rest))
+    return rest[:end]
+
 
 def diff_failures(label: str, spec_a: str, spec_b: str, want_exit: int, want_added: set,
-                  want_removed: set) -> list[str]:
+                  want_removed: set, policy: Path = SCAN_POLICY,
+                  want_markdown: dict | None = None) -> list[str]:
     """Run `sandglass diff` (#27) as users do (client.run_diff: both scans, the
     diff, its JSON and Markdown files), then compare its exit code and exact
-    added/removed records."""
+    added/removed records. want_markdown (#29): {heading: exact lines} that
+    must appear under that "## " heading of the Markdown."""
     try:
-        d, json_path, md_path = client.run_diff(parse_spec(spec_a), parse_spec(spec_b), SCAN_POLICY,
+        d, json_path, md_path = client.run_diff(parse_spec(spec_a), parse_spec(spec_b), policy,
                                                 TEST_REGISTRY)
     except (diff.DiffError, KeyError, TypeError) as exc:
         return [f"{label}: the reports could not be diffed: {exc!r}"]
@@ -572,6 +599,11 @@ def diff_failures(label: str, spec_a: str, spec_b: str, want_exit: int, want_add
         failures.append(f"{label}: {json_path.name} doesn't hold the diff")
     if not want_added and not want_removed and diff.NO_CHANGE not in md_path.read_text(encoding="utf-8"):
         failures.append(f"{label}: {md_path.name} doesn't say {diff.NO_CHANGE!r}")
+    markdown = md_path.read_text(encoding="utf-8")
+    for heading, want_lines in (want_markdown or {}).items():
+        section = markdown_section(markdown, heading)
+        failures += [f"{label}: {md_path.name} doesn't list {line!r} under '## {heading}'"
+                     for line in want_lines if line not in section]
     return failures
 
 
@@ -1050,6 +1082,13 @@ def check_all() -> int:
         print(f"\n===== {label} =====")
         failures += diff_failures(label, spec_a, spec_b, want_exit, want_added, want_removed)
 
+    # (#29) The postmark-style versions diffed: exactly the new request is added.
+    for (spec_a, spec_b), (want_exit, want_added, want_removed) in EXPECTED_POSTMARK_DIFF.items():
+        label = f"diff {spec_a} {spec_b}"
+        print(f"\n===== {label} under listed_domains_only.v1 =====")
+        failures += diff_failures(label, spec_a, spec_b, want_exit, want_added, want_removed,
+                                  POSTMARK_POLICY, POSTMARK_DIFF_MARKDOWN)
+
     # (#155) npm scans with Docker's own seccomp profile off: Sandglass's filter alone.
     for package, (want_verdict, want_violations) in EXPECTED_OLD_DOCKER_SCANS.items():
         label = f"{package} with Docker's seccomp profile off (old-Docker simulation)"
@@ -1103,7 +1142,7 @@ def check_all() -> int:
                  + len(EXPECTED_OBSERVATION)
                  + len(EXPECTED_SCANS) + len(EXPECTED_POSTMARK_SCANS) + len(EXPECTED_NPM_REGISTRY_SCANS)
                  + len(EXPECTED_OLD_DOCKER_SCANS) + len(EXPECTED_OLD_DOCKER_NPM_REGISTRY_SCANS)
-                 + len(EXPECTED_DIFFS))
+                 + len(EXPECTED_DIFFS) + len(EXPECTED_POSTMARK_DIFF))
         print(f"all {total} fixtures match expectations")
     return 1 if failures else 0
 
