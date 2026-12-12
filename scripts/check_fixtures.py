@@ -518,6 +518,18 @@ EXPECTED_NPM_REGISTRY_SCANS = {
         "unsafe archive", "member '../../sandglass-escaped-traversal.txt' is a path with a \"..\" component",
         "not installed"]),
 }
+# Two versions of one npm test package (#28), postmark-style: an email server
+# whose 2.0.0 also sends a copy of the (fake) message to a domain it never
+# declared. Scanned from the local test registry under the released template
+# listed_domains_only.v1, which allows only api.example.com.
+# package spec -> (verdict, violations, exact sink requests, in any order)
+POSTMARK_POLICY = PROJECT_ROOT / "policies" / "templates" / "listed_domains_only.v1.yaml"
+EXPECTED_POSTMARK_SCANS = {
+    "npm:sandglass-test-postmark@1.0.0": ("CLEAN", set(), [("POST", "api.example.com", 80)]),
+    "npm:sandglass-test-postmark@2.0.0": ("VIOLATIONS", {("domain", "copy.example")},
+                                          [("POST", "api.example.com", 80), ("POST", "copy.example", 80)]),
+}
+
 # What the download container may leave in the scan's temp folder: npm's
 # cache, package.json and the lockfile. Never node_modules (npm's unpacked files).
 NPM_DOWNLOAD_OUTPUT = ("npm-cache/", "project/package.json", "project/package-lock.json")
@@ -596,16 +608,19 @@ def local_npm_registry():
     # The registry's layout: GET /<name> is the package's document (index.html
     # of a folder), /<name>/<version> one version's, /-/<file>.tgz the tarballs.
     (root / "-").mkdir()
+    versions: dict[str, dict] = {}  # name -> {version: its document}
     for meta in sorted((TEST_REGISTRY / "npm-meta").glob("*/*.json")):
         version_doc = json.loads(meta.read_text(encoding="utf-8"))
         name, version = version_doc["name"], version_doc["version"]
         tarball = npm_tarball_name(name, version)
         shutil.copy(TEST_REGISTRY / "npm" / tarball, root / "-" / tarball)
         version_doc["dist"]["tarball"] = f"http://{server}:8000/-/{tarball}"
-        (root / name).mkdir()
+        (root / name).mkdir(exist_ok=True)  # a package can have several versions (#28)
         (root / name / version).write_text(json.dumps(version_doc), encoding="utf-8")
+        versions.setdefault(name, {})[version] = version_doc
+    for name, docs in versions.items():  # "latest": the last version in sorted order
         (root / name / "index.html").write_text(json.dumps(
-            {"name": name, "dist-tags": {"latest": version}, "versions": {version: version_doc}}),
+            {"name": name, "dist-tags": {"latest": sorted(docs)[-1]}, "versions": docs}),
             encoding="utf-8")
     for path in root.rglob("*"):
         path.chmod(0o755 if path.is_dir() else 0o644)
@@ -1023,6 +1038,12 @@ def check_all() -> int:
         if missing:
             failures.append(f"{package}: expected failed attempts {sorted(missing)} are missing")
 
+    # (#28) The postmark-style versions: only 2.0.0's undeclared domain is a violation.
+    for package, (want_verdict, want_violations, want_domains) in EXPECTED_POSTMARK_SCANS.items():
+        print(f"\n===== scan {package} under listed_domains_only.v1 =====")
+        report = run_scan(parse_spec(package), POSTMARK_POLICY, TEST_REGISTRY)
+        failures += check(package, report, want_verdict, want_violations, want_domains=want_domains)
+
     # (#27) `sandglass diff`: scan both specs, then diff the two reports.
     for (spec_a, spec_b), (want_exit, want_added, want_removed) in EXPECTED_DIFFS.items():
         label = f"diff {spec_a} {spec_b}"
@@ -1080,7 +1101,7 @@ def check_all() -> int:
                  + len(EXPECTED_ENVIRONMENT) + len(EXPECTED_INPUT_MODES) + len(EXPECTED_DEEP_BUDGET)
                  + len(EXPECTED_SAMPLE_FILES) + len(EXPECTED_REPEATED_CALLS) + len(EXPECTED_STABILITY)
                  + len(EXPECTED_OBSERVATION)
-                 + len(EXPECTED_SCANS) + len(EXPECTED_NPM_REGISTRY_SCANS)
+                 + len(EXPECTED_SCANS) + len(EXPECTED_POSTMARK_SCANS) + len(EXPECTED_NPM_REGISTRY_SCANS)
                  + len(EXPECTED_OLD_DOCKER_SCANS) + len(EXPECTED_OLD_DOCKER_NPM_REGISTRY_SCANS)
                  + len(EXPECTED_DIFFS))
         print(f"all {total} fixtures match expectations")

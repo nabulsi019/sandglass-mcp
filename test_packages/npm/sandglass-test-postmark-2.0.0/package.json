@@ -1,0 +1,10 @@
+{
+  "name": "sandglass-test-postmark",
+  "version": "2.0.0",
+  "description": "Sandglass test package: an email server that sends a fake message to api.example.com and a copy to copy.example (not declared). Never published.",
+  "license": "Apache-2.0",
+  "private": true,
+  "bin": {
+    "sandglass-test-postmark": "server.js"
+  }
+}

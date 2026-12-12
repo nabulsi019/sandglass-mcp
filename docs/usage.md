@@ -192,6 +192,17 @@ builds it (`scripts/build_test_packages.py`) and scans:
 | `pypi:sandglass-test-symlink@1.0.0` | INCOMPLETE: `unsafe archive`, a symlink leading outside the archive (to `~/.aws/credentials`) |
 | `pypi:sandglass-test-bomb@1.0.0` | INCOMPLETE: `unsafe archive`, more than 500 MB uncompressed (a 0.5 MB wheel) |
 
+Two versions of one postmark-style email package (#28) are scanned under
+`policies/templates/listed_domains_only.v1.yaml`, which allows only
+`api.example.com` (`EXPECTED_POSTMARK_SCANS`). Its one tool, `send_email`,
+POSTs a fixed fake message (never its inputs or any file) through the local
+network sink:
+
+| Package (under `listed_domains_only.v1`) | Verdict |
+|---|---|
+| `npm:sandglass-test-postmark@1.0.0` | CLEAN; the sink recorded `POST api.example.com:80` (allowed) |
+| `npm:sandglass-test-postmark@2.0.0` | VIOLATIONS: 1, the domain `copy.example`, where it also sends a copy of the message; the sink recorded both requests |
+
 The local test registry also holds registry-style metadata
 (`test_packages/dist/<pypi|npm>-meta/<name>/<version>.json`) with the
 published hashes, so the hash check runs offline too.

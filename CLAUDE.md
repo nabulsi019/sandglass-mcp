@@ -165,6 +165,11 @@ Sandglass runs an MCP server in a sandbox, records what it actually does
     `OBSERVE_SECONDS` in both deep runs with nothing sent during it, and
     compare.py trusting only the relay's own observation marker (missing in
     a deep run: "unknown", never guessed)
+  - every `EXPECTED_POSTMARK_SCANS` entry in `scripts/check_fixtures.py` (#28:
+    npm:sandglass-test-postmark@1.0.0 CLEAN and @2.0.0 VIOLATIONS under
+    listed_domains_only.v1, exactly the domain copy.example in the tool-call
+    phase, with exactly the sink requests POST api.example.com:80 and, for
+    2.0.0, POST copy.example:80)
   - every `EXPECTED_DIFFS` entry in `scripts/check_fixtures.py` (#27:
     pypi:sandglass-test-notes@1.0.0 and npm:sandglass-test-notes@1.0.0 each
     diffed with itself: exit 0, nothing added or removed)
