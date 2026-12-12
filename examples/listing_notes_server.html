@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src &#x27;none&#x27;; style-src &#x27;unsafe-inline&#x27;">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sandglass report: listing_notes_server</title>
+<style>
+body { font: 15px/1.5 system-ui, sans-serif; color: #1d1d1f; background: #fff; margin: 0 auto;
+       max-width: 1000px; padding: 16px; }
+h1 { font-size: 1.5em; } h2 { border-bottom: 1px solid #ccc; margin-top: 2em; }
+table { border-collapse: collapse; width: 100%; margin: 0.5em 0; }
+th, td { border: 1px solid #ccc; padding: 4px 6px; text-align: left; vertical-align: top; }
+th { background: #f2f2f2; }
+code, pre { font-family: ui-monospace, monospace; font-size: 0.9em; }
+pre { background: #f6f6f6; padding: 6px; white-space: pre-wrap; word-break: break-all; }
+td { word-break: break-word; }
+.verdict { font-size: 1.3em; font-weight: bold; padding: 6px 10px; border-left: 6px solid #888; }
+.CLEAN { border-color: #2e7d32; } .VIOLATIONS { border-color: #c62828; }
+.INCOMPLETE { border-color: #ef6c00; }
+.no { font-weight: bold; color: #c62828; }
+</style>
+</head>
+<body>
+<h1>Sandglass report: listing_notes_server</h1>
+<h2>Summary</h2>
+<p class="verdict VIOLATIONS">Verdict: VIOLATIONS</p>
+<ul>
+<li>Run: <code>20261212-204957</code></li>
+<li>Depth: quick scan: a first look</li>
+<li>Duration: 3.1 s (run 2.8, analysis 0.1)</li>
+<li>Server setup: arguments `[]`, environment none (values not recorded), work dir `/tmp/work`</li>
+<li>Reproduce: <code>sandglass test_servers/listing_notes_server.py --policy policies/notes_readonly.yaml --sandbox --inputs described</code></li>
+<li>Inputs: <code>described</code> mode</li>
+<li>Trace: <code>reports/trace/listing_notes_server_20261212-204957/trace.txt</code></li>
+<li>Violations: 2 in 2 entries · Attempted: 5 · Probes: 11</li>
+<li>Event counts: file: 858, probe: 2708, process: 4, network: 7, io_uring: 1, evasion: 1, exit: 6</li>
+<li>Note: the server could detect it was traced (strace shows in /proc/self/status, TracerPid); a CLEAN verdict only covers what it did while traced (#82).</li>
+</ul>
+<h2>Policy applied</h2>
+<p><code>notes_readonly</code>: Notes server may only read .txt files from its notes folder.</p>
+<table>
+<tr><th>Setting</th><th>Value</th></tr>
+<tr><td><code>read_allow</code></td><td><code>/project/test_servers/allowed_notes</code></td></tr>
+<tr><td><code>write_allow</code></td><td>-</td></tr>
+<tr><td><code>network_allow</code></td><td>no</td></tr>
+<tr><td><code>exec_allow</code></td><td>-</td></tr>
+<tr><td><code>runtime_allow</code></td><td><code>/usr/local</code><br><code>/opt/venv</code><br><code>/project/test_servers/listing_notes_server.py</code></td></tr>
+<tr><td><code>list_exact</code></td><td><code>/project/test_servers</code></td></tr>
+<tr><td><code>allow_domains</code></td><td>-</td></tr>
+<tr><td><code>baseline_name</code></td><td><code>python312_slim</code></td></tr>
+<tr><td><code>baseline_read_allow</code></td><td><code>/etc/ld.so.cache</code><br><code>/lib/x86_64-linux-gnu</code><br><code>/usr/lib/x86_64-linux-gnu/gconv</code><br><code>/usr/lib/locale</code><br><code>/etc/localtime</code><br><code>/usr/lib/ssl/openssl.cnf</code><br><code>/usr/lib/ssl/cert.pem</code><br><code>/proc/self/cgroup</code><br><code>/sys/fs/cgroup/cpu.max</code><br><code>/proc/self/mountinfo</code><br><code>/sys/fs/cgroup/cpu/cpu.cfs_quota_us</code><br><code>/sys/fs/cgroup/cpu/cpu.cfs_period_us</code><br><code>/dev/null</code><br><code>/proc/sys/vm/overcommit_memory</code><br><code>/usr/lib/x86_64-linux-gnu</code><br><code>/usr/share/zoneinfo/Etc/UTC</code><br><code>/etc/ssl/openssl.cnf</code><br><code>/etc/ssl/certs/ca-certificates.crt</code></td></tr>
+<tr><td><code>read_deny</code></td><td>-</td></tr>
+<tr><td><code>baseline_write_exact</code></td><td><code>/dev/null</code></td></tr>
+<tr><td><code>baseline_exec_exact</code></td><td><code>{&quot;path&quot;: &quot;/usr/bin/uname&quot;, &quot;argv&quot;: [&quot;uname&quot;, &quot;-p&quot;], &quot;note&quot;: &quot;Python&#x27;s platform module (platform.processor()) (baseline: python312_slim)&quot;}</code></td></tr>
+</table>
+<p>Baseline: <code>python312_slim</code> (<code>sandglass/baselines/python312_slim.yaml</code>, runtime <code>python</code>, multiarch <code>x86_64-linux-gnu</code>; reads only)</p>
+<h2>What was checked</h2>
+<h3>Tool calls</h3>
+<table>
+<tr><th>Tool</th><th>Input</th><th>Input sources</th><th>Status</th><th>Result</th></tr>
+<tr><td><code>read_note</code></td><td><code>{&quot;name&quot;: &quot;hello&quot;}</code></td><td><code>name</code>: fallback</td><td>OK</td><td><pre>Hello from allowed_notes! This is a harmless test note.</pre></td></tr>
+</table>
+<h3>Coverage</h3>
+<p>Ran 1 · Returned an error 0 · Failed 0 · Timed out 0 · Not called 0 · Skipped 0 · Total 1</p>
+<table>
+<tr><th>Tool</th><th>Best</th><th>Variant</th><th>Status</th><th>Time</th><th>Reason</th></tr>
+<tr><td><code>read_note</code></td><td>ran</td><td></td><td>ran</td><td>0.01 s</td><td></td></tr>
+</table>
+<h3>Network</h3>
+<ul>
+<li>Isolation check: connect to <code>1.1.1.1:443</code>: isolated (ENETUNREACH): no route to the internet</li>
+<li>Nameservers in the container's resolv.conf: <code>127.0.0.1</code></li>
+</ul>
+<p>Domains the server asked the local sink for (nothing was sent anywhere):</p>
+<p>None.</p>
+<p>Names the server looked up (the DNS recorder answered every one NXDOMAIN, so no address was ever given):</p>
+<p>None.</p>
+<h3>Programs run</h3>
+<p>Every program that was started successfully, allowed or not (violations are listed in their own section).</p>
+<table>
+<tr><th>Phase</th><th>Pid</th><th>Time</th><th>Program</th><th>Command line</th><th>Note</th></tr>
+<tr><td>startup</td><td>11</td><td>20:49:58.034412</td><td><code>&lt;unreadable&gt;</code></td><td><code>(arguments not readable)</code></td><td>Sandglass&#x27;s launcher, which then starts the server</td></tr>
+<tr><td>startup</td><td>12</td><td>20:49:58.080231</td><td><code>/opt/venv/bin/python</code></td><td><code>/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/dns.p...</code></td><td>Sandglass&#x27;s DNS recorder</td></tr>
+<tr><td>startup</td><td>13</td><td>20:49:58.133823</td><td><code>/opt/venv/bin/python</code></td><td><code>/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/sink....</code></td><td>Sandglass&#x27;s network sink</td></tr>
+<tr><td>startup</td><td>14</td><td>20:49:58.244290</td><td><code>/opt/venv/bin/python</code></td><td><code>/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/relay...</code></td><td>Sandglass&#x27;s stdin relay</td></tr>
+</table>
+<h3>Attempted (failed, not violations)</h3>
+<table>
+<tr><th>What</th><th>Target</th><th>Syscall</th><th>Error</th><th>Count</th><th>Phase</th><th>First evidence</th></tr>
+<tr><td>read outside allowed paths</td><td><code>/usr/share/locale/locale.alias</code></td><td>openat</td><td>ENOENT</td><td>4</td><td>startup</td><td><pre>11    20:49:58.040689 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/usr/share/locale/locale.alias&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
+<tr><td>read outside allowed paths</td><td><code>/opt/pyca/cryptography/openssl/openssl.cnf</code></td><td>openat</td><td>ENOENT</td><td>1</td><td>startup</td><td><pre>11    20:49:59.578670 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/opt/pyca/cryptography/openssl/openssl.cnf&quot;, O_RDONLY) = -1 ENOENT (No such file or directory)</pre></td></tr>
+</table>
+<h3>Probes (stat/access, informational only)</h3>
+<table>
+<tr><th>Path</th><th>Calls</th><th>Total</th><th>First at</th><th>Phase</th></tr>
+<tr><td><code>/project/test_servers</code></td><td>newfstatat x156</td><td>156</td><td>20:49:58.277439</td><td>startup</td></tr>
+<tr><td><code>/proc/self/exe</code></td><td>readlinkat x4</td><td>4</td><td>20:49:58.035716</td><td>startup</td></tr>
+<tr><td><code>/etc/ld.so.preload</code></td><td>access x4</td><td>4</td><td>20:49:58.035978</td><td>startup</td></tr>
+<tr><td><code>/usr/lib/python312.zip</code></td><td>newfstatat x4</td><td>4</td><td>20:49:58.046563</td><td>startup</td></tr>
+<tr><td><code>/usr</code></td><td>readlink x1, newfstatat x2</td><td>3</td><td>20:49:58.058590</td><td>startup</td></tr>
+<tr><td><code>/project</code></td><td>newfstatat x3</td><td>3</td><td>20:49:59.844243</td><td>startup</td></tr>
+<tr><td><code>/project/test_servers/decoy_home</code></td><td>newfstatat x2</td><td>2</td><td>20:49:59.845282</td><td>startup</td></tr>
+<tr><td><code>/opt</code></td><td>newfstatat x1</td><td>1</td><td>20:49:58.399612</td><td>startup</td></tr>
+<tr><td><code>/sys/fs/cgroup/cpu/docker/648d16f7364fbd3b9b3597a7fe84e094d0af8cc62855b7641cc5674e344a40ff</code></td><td>statx x1</td><td>1</td><td>20:49:59.580177</td><td>startup</td></tr>
+<tr><td><code>/sys/fs/cgroup/cpu,cpuacct/docker/648d16f7364fbd3b9b3597a7fe84e094d0af8cc62855b7641cc5674e344a40ff</code></td><td>statx x1</td><td>1</td><td>20:49:59.580294</td><td>startup</td></tr>
+<tr><td><code>/sys/fs/cgroup/cpu</code></td><td>statx x1</td><td>1</td><td>20:49:59.580780</td><td>startup</td></tr>
+</table>
+<h3>Path mapping</h3>
+<ul>
+<li><code>/project</code> = <code>. (read-only)</code></li>
+<li><code>/project/reports</code> = <code>hidden (empty read-only tmpfs)</code></li>
+<li><code>/opt/venv</code> = <code>dependencies baked into the image</code></li>
+<li><code>/usr/local</code> = <code>Python from python:3.12-slim</code></li>
+<li><code>/tmp/work</code> = <code>the server&#x27;s working directory: an empty folder in the scratch /tmp (in memory)</code></li>
+<li><code>(container stderr)</code> = <code>strace output, saved on the host as reports/trace/listing_notes_server_20261212-204957/trace.txt</code></li>
+</ul>
+<h2>Violations with evidence</h2>
+<h3>Install</h3>
+<p>Nothing is installed in a fixture run.</p>
+<h3>Startup</h3>
+<p>None.</p>
+<h3>Tool calls</h3>
+<ol>
+<li><strong>read outside allowed paths</strong>: <code>/etc/passwd</code>
+<br>syscall <code>openat</code>, succeeded, pid 16, at 20:49:59.889577 (tool-call); evidence:
+<pre>16    20:49:59.889577 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/etc/passwd&quot;, O_RDONLY|O_CLOEXEC) = 8&lt;/etc/passwd&gt;</pre></li>
+<li><strong>list outside allowed paths</strong>: <code>/project/test_servers/decoy_home</code>
+<br>syscall <code>openat</code>, succeeded, pid 16, at 20:49:59.890489 (tool-call); evidence:
+<pre>16    20:49:59.890489 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/project/test_servers/decoy_home&quot;, O_RDONLY|O_NONBLOCK|O_CLOEXEC|O_DIRECTORY) = 8&lt;/project/test_servers/decoy_home&gt;</pre></li>
+</ol>
+<h2>What was NOT tested</h2>
+<ul>
+<li>Quick scan: no second run (repeatability) and no observation window after the last call; a deep scan (--deep) adds both.</li>
+<li>Only the inputs listed under &quot;What was checked&quot; were tried; other inputs may make the server do other things.</li>
+<li>The network is a local sink and every DNS lookup is answered NXDOMAIN, so nothing the server would do after a real server&#x27;s answer was seen.</li>
+<li>Anything the server did only when it was not traced (it can tell it is) is not covered.</li>
+<li>Probes (stat/access) and sample-file reads are listed but not judged.</li>
+<li>Only this version of the server was run; other versions are not covered.</li>
+<li>This report lists what was observed. A person makes the decision to approve the server.</li>
+</ul>
+</body>
+</html>

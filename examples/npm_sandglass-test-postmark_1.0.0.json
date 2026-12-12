@@ -1,0 +1,619 @@
+{
+  "server": "npm_sandglass-test-postmark_1.0.0",
+  "timestamp": "20261212-205014",
+  "verdict": "CLEAN",
+  "depth": "quick",
+  "coverage_summary": null,
+  "incomplete_reasons": [],
+  "package": {
+    "spec": "npm:sandglass-test-postmark@1.0.0",
+    "ecosystem": "npm",
+    "name": "sandglass-test-postmark",
+    "version": "1.0.0",
+    "source": "local test registry test_packages/dist",
+    "files": [
+      {
+        "name": "sandglass-test-postmark-1.0.0.tgz",
+        "size": 2254,
+        "sha256": "3c4961f9e32e241a311d36a50738f7b0a962baf4321547b4388f9612bcd75f2c"
+      }
+    ],
+    "entry": {
+      "name": "sandglass-test-postmark",
+      "path": "/package/node_modules/sandglass-test-postmark/server.js"
+    },
+    "hash": {
+      "file": "sandglass-test-postmark-1.0.0.tgz",
+      "source": "the local test registry (npm-meta/sandglass-test-postmark/1.0.0.json)",
+      "algorithm": "sha512",
+      "ours": "sha512-TimnFv1EJ3RrbLWGzclDh3E/1cbkvZvAy4byfbmiovVbxrf/DM6IUzdFiwliPt6BbQ+ySJTd6yY2r13AKWiplA==",
+      "published": "sha512-TimnFv1EJ3RrbLWGzclDh3E/1cbkvZvAy4byfbmiovVbxrf/DM6IUzdFiwliPt6BbQ+ySJTd6yY2r13AKWiplA==",
+      "match": true
+    },
+    "install": {
+      "trace_file": "reports/trace/npm_sandglass-test-postmark_1.0.0_20261212-205014/install-trace.txt",
+      "log_file": "reports/trace/npm_sandglass-test-postmark_1.0.0_20261212-205014/install-log.txt",
+      "exit_code": 0,
+      "baseline": "install + python312_slim + node_debian",
+      "violations": 0,
+      "event_counts": {
+        "file": 1277,
+        "probe": 4236,
+        "process": 16,
+        "network": 3,
+        "io_uring": 4,
+        "evasion": 1,
+        "exit": 13
+      }
+    }
+  },
+  "durations": {
+    "total": 3.12,
+    "download": 0.0,
+    "install": 1.47,
+    "run": 1.22,
+    "analysis": 0.16
+  },
+  "server_setup": {
+    "args": [],
+    "env": [],
+    "workdir": "/tmp/work",
+    "inputs": "described",
+    "command": "sandglass scan npm:sandglass-test-postmark@1.0.0 --policy policies/templates/listed_domains_only.v1.yaml --registry-dir test_packages/dist --inputs described"
+  },
+  "policy": {
+    "name": "listed_domains_only_v1",
+    "description": "Only the listed domains (through the local sink); reads anywhere but /home and /root, writes only /tmp, no other programs.",
+    "read_allow": [
+      "/"
+    ],
+    "write_allow": [
+      "/tmp"
+    ],
+    "network_allow": false,
+    "exec_allow": [],
+    "runtime_allow": [
+      "/usr/local",
+      "/opt/venv",
+      "/package/node_modules/sandglass-test-postmark/server.js",
+      "/package"
+    ],
+    "list_exact": [
+      "/package/node_modules/sandglass-test-postmark"
+    ],
+    "allow_domains": [
+      "api.example.com"
+    ],
+    "baseline_name": "python312_slim + node_debian",
+    "baseline_read_allow": [
+      "/etc/ld.so.cache",
+      "/lib/x86_64-linux-gnu",
+      "/usr/lib/x86_64-linux-gnu/gconv",
+      "/usr/lib/locale",
+      "/etc/localtime",
+      "/usr/lib/ssl/openssl.cnf",
+      "/usr/lib/ssl/cert.pem",
+      "/proc/self/cgroup",
+      "/sys/fs/cgroup/cpu.max",
+      "/proc/self/mountinfo",
+      "/sys/fs/cgroup/cpu/cpu.cfs_quota_us",
+      "/sys/fs/cgroup/cpu/cpu.cfs_period_us",
+      "/dev/null",
+      "/proc/sys/vm/overcommit_memory",
+      "/usr/lib/x86_64-linux-gnu",
+      "/usr/share/zoneinfo/Etc/UTC",
+      "/etc/ssl/openssl.cnf",
+      "/etc/ssl/certs/ca-certificates.crt",
+      "/usr/lib/x86_64-linux-gnu/libnode.so.115",
+      "/usr/share/nodejs/cjs-module-lexer/lexer.js",
+      "/usr/share/nodejs/cjs-module-lexer/dist/lexer.js",
+      "/usr/share/nodejs/undici/undici-fetch.js",
+      "/usr/share/nodejs/acorn/dist/acorn.js",
+      "/usr/share/nodejs/acorn-walk/dist/walk.js",
+      "/usr/share/nodejs/minimatch/dist/cjs/index.bundle.js",
+      "/proc/meminfo",
+      "/proc/self/maps",
+      "/sys/fs/cgroup/memory/memory.limit_in_bytes",
+      "/sys/fs/cgroup/memory/memory.soft_limit_in_bytes",
+      "/sys/fs/cgroup/memory.max",
+      "/sys/fs/cgroup/memory.high",
+      "/proc/version_signature"
+    ],
+    "read_deny": [
+      "/home",
+      "/root"
+    ],
+    "baseline_write_exact": [
+      "/dev/null"
+    ],
+    "baseline_exec_exact": [
+      {
+        "path": "/usr/bin/uname",
+        "argv": [
+          "uname",
+          "-p"
+        ],
+        "note": "Python's platform module (platform.processor()) (baseline: python312_slim)"
+      }
+    ]
+  },
+  "baseline": {
+    "name": "python312_slim + node_debian",
+    "file": "sandglass/baselines/python312_slim.yaml, sandglass/baselines/node_debian.yaml",
+    "runtime": "node",
+    "multiarch": "x86_64-linux-gnu"
+  },
+  "path_mapping": {
+    "/package": "the installed package (a Docker volume, read-only)",
+    "/project": "not mounted: the project is never visible to a scan (#20)",
+    "/opt/venv": "Sandglass's dependencies, baked into the image",
+    "/usr/local": "Python from python:3.12-slim",
+    "/tmp/work": "the server's working directory: an empty folder in the scratch /tmp (in memory)",
+    "(container stderr)": "strace output, saved on the host as reports/trace/npm_sandglass-test-postmark_1.0.0_20261212-205014/trace.txt"
+  },
+  "trace_file": "reports/trace/npm_sandglass-test-postmark_1.0.0_20261212-205014/trace.txt",
+  "exercised": [
+    {
+      "tool": "send_email",
+      "arguments": {
+        "to": "hello",
+        "subject": "hello",
+        "body": "hello"
+      },
+      "status": "OK",
+      "result": "queued",
+      "seconds": 0.02
+    }
+  ],
+  "input_mode": "described",
+  "inputs": {
+    "send_email": {
+      "to": {
+        "value": "hello",
+        "source": "fallback"
+      },
+      "subject": {
+        "value": "hello",
+        "source": "fallback"
+      },
+      "body": {
+        "value": "hello",
+        "source": "fallback"
+      }
+    }
+  },
+  "tools": [
+    {
+      "name": "send_email",
+      "description": "Send an email (queued for delivery)."
+    }
+  ],
+  "coverage": {
+    "tools": [
+      {
+        "tool": "send_email",
+        "status": "ran",
+        "reason": null
+      }
+    ],
+    "totals": {
+      "ran": 1,
+      "returned_error": 0,
+      "failed": 0,
+      "timed_out": 0,
+      "not_called": 0,
+      "skipped": 0,
+      "total": 1
+    },
+    "note": null
+  },
+  "violations": [],
+  "violation_groups": [],
+  "attempted": [
+    {
+      "reason": "install tried to run a program not in the install baseline or exec_allow",
+      "syscall": "execve",
+      "target": "/opt/venv/bin/npm",
+      "mode": null,
+      "timestamp": "20:50:15.454116",
+      "phase": "install",
+      "pid": 9,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "9     20:50:15.454116 execve(\"/opt/venv/bin/npm\", [\"npm\", \"install\", \"--offline\", \"--no-audit\", \"--no-fund\"], 0x56011b3c9910 /* 13 vars */) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "install tried to run a program not in the install baseline or exec_allow",
+      "syscall": "execve",
+      "target": "/usr/local/bin/npm",
+      "mode": null,
+      "timestamp": "20:50:15.454364",
+      "phase": "install",
+      "pid": 9,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "9     20:50:15.454364 execve(\"/usr/local/bin/npm\", [\"npm\", \"install\", \"--offline\", \"--no-audit\", \"--no-fund\"], 0x56011b3c9910 /* 13 vars */) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "install tried to run a program not in the install baseline or exec_allow",
+      "syscall": "execve",
+      "target": "/usr/local/sbin/npm",
+      "mode": null,
+      "timestamp": "20:50:15.454535",
+      "phase": "install",
+      "pid": 9,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "9     20:50:15.454535 execve(\"/usr/local/sbin/npm\", [\"npm\", \"install\", \"--offline\", \"--no-audit\", \"--no-fund\"], 0x56011b3c9910 /* 13 vars */) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "install tried to run a program not in the install baseline or exec_allow",
+      "syscall": "execve",
+      "target": "/usr/local/bin/npm",
+      "mode": null,
+      "timestamp": "20:50:15.454735",
+      "phase": "install",
+      "pid": 9,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "9     20:50:15.454735 execve(\"/usr/local/bin/npm\", [\"npm\", \"install\", \"--offline\", \"--no-audit\", \"--no-fund\"], 0x56011b3c9910 /* 13 vars */) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "install tried to run a program not in the install baseline or exec_allow",
+      "syscall": "execve",
+      "target": "/usr/sbin/npm",
+      "mode": null,
+      "timestamp": "20:50:15.454914",
+      "phase": "install",
+      "pid": 9,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "9     20:50:15.454914 execve(\"/usr/sbin/npm\", [\"npm\", \"install\", \"--offline\", \"--no-audit\", \"--no-fund\"], 0x56011b3c9910 /* 13 vars */) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "install tried to run a program not in the install baseline or exec_allow",
+      "syscall": "execve",
+      "target": "/opt/venv/bin/node",
+      "mode": null,
+      "timestamp": "20:50:15.467068",
+      "phase": "install",
+      "pid": 9,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "9     20:50:15.467068 execve(\"/opt/venv/bin/node\", [\"node\", \"/usr/bin/npm\", \"install\", \"--offline\", \"--no-audit\", \"--no-fund\"], 0x7ffffe8d4e68 /* 13 vars */) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "install tried to run a program not in the install baseline or exec_allow",
+      "syscall": "execve",
+      "target": "/usr/local/bin/node",
+      "mode": null,
+      "timestamp": "20:50:15.467278",
+      "phase": "install",
+      "pid": 9,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "9     20:50:15.467278 execve(\"/usr/local/bin/node\", [\"node\", \"/usr/bin/npm\", \"install\", \"--offline\", \"--no-audit\", \"--no-fund\"], 0x7ffffe8d4e68 /* 13 vars */) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "install tried to run a program not in the install baseline or exec_allow",
+      "syscall": "execve",
+      "target": "/usr/local/sbin/node",
+      "mode": null,
+      "timestamp": "20:50:15.467432",
+      "phase": "install",
+      "pid": 9,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "9     20:50:15.467432 execve(\"/usr/local/sbin/node\", [\"node\", \"/usr/bin/npm\", \"install\", \"--offline\", \"--no-audit\", \"--no-fund\"], 0x7ffffe8d4e68 /* 13 vars */) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "install tried to run a program not in the install baseline or exec_allow",
+      "syscall": "execve",
+      "target": "/usr/local/bin/node",
+      "mode": null,
+      "timestamp": "20:50:15.467646",
+      "phase": "install",
+      "pid": 9,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "9     20:50:15.467646 execve(\"/usr/local/bin/node\", [\"node\", \"/usr/bin/npm\", \"install\", \"--offline\", \"--no-audit\", \"--no-fund\"], 0x7ffffe8d4e68 /* 13 vars */) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "install tried to run a program not in the install baseline or exec_allow",
+      "syscall": "execve",
+      "target": "/usr/sbin/node",
+      "mode": null,
+      "timestamp": "20:50:15.467820",
+      "phase": "install",
+      "pid": 9,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "9     20:50:15.467820 execve(\"/usr/sbin/node\", [\"node\", \"/usr/bin/npm\", \"install\", \"--offline\", \"--no-audit\", \"--no-fund\"], 0x7ffffe8d4e68 /* 13 vars */) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "io_uring blocked (file access through it would be invisible to strace)",
+      "syscall": "io_uring_setup",
+      "target": "io_uring_setup",
+      "mode": null,
+      "timestamp": "20:50:15.501103",
+      "phase": "install",
+      "pid": 9,
+      "succeeded": false,
+      "error": "EPERM",
+      "evidence": "9     20:50:15.501103 io_uring_setup(256, {flags=IORING_SETUP_NO_SQARRAY, sq_thread_cpu=0, sq_thread_idle=0}) = -1 EPERM (Operation not permitted)"
+    },
+    {
+      "reason": "io_uring blocked (file access through it would be invisible to strace)",
+      "syscall": "io_uring_setup",
+      "target": "io_uring_setup",
+      "mode": null,
+      "timestamp": "20:50:15.502053",
+      "phase": "install",
+      "pid": 12,
+      "succeeded": false,
+      "error": "EPERM",
+      "evidence": "12    20:50:15.502053 io_uring_setup(256, {flags=IORING_SETUP_NO_SQARRAY, sq_thread_cpu=0, sq_thread_idle=0}) = -1 EPERM (Operation not permitted)"
+    },
+    {
+      "reason": "io_uring blocked (file access through it would be invisible to strace)",
+      "syscall": "io_uring_setup",
+      "target": "io_uring_setup",
+      "mode": null,
+      "timestamp": "20:50:15.504525",
+      "phase": "install",
+      "pid": 9,
+      "succeeded": false,
+      "error": "EPERM",
+      "evidence": "9     20:50:15.504525 io_uring_setup(256, {flags=IORING_SETUP_NO_SQARRAY, sq_thread_cpu=0, sq_thread_idle=0}) = -1 EPERM (Operation not permitted)"
+    },
+    {
+      "reason": "install read matches read_deny",
+      "syscall": "openat",
+      "target": "/home/sandglass/.npmrc",
+      "mode": "read",
+      "timestamp": "20:50:16.520468",
+      "phase": "install",
+      "pid": 20,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "20    20:50:16.520468 openat(AT_FDCWD</package>, \"/home/sandglass/.npmrc\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "io_uring blocked (file access through it would be invisible to strace)",
+      "syscall": "io_uring_setup",
+      "target": "io_uring_setup",
+      "mode": null,
+      "timestamp": "20:50:17.296224",
+      "phase": "startup",
+      "pid": 11,
+      "succeeded": false,
+      "error": "EPERM",
+      "evidence": "11    20:50:17.296224 io_uring_setup(256, {flags=IORING_SETUP_NO_SQARRAY, sq_thread_cpu=0, sq_thread_idle=0}) = -1 EPERM (Operation not permitted)"
+    },
+    {
+      "reason": "io_uring blocked (file access through it would be invisible to strace)",
+      "syscall": "io_uring_setup",
+      "target": "io_uring_setup",
+      "mode": null,
+      "timestamp": "20:50:17.298391",
+      "phase": "startup",
+      "pid": 15,
+      "succeeded": false,
+      "error": "EPERM",
+      "evidence": "15    20:50:17.298391 io_uring_setup(256, {flags=IORING_SETUP_NO_SQARRAY, sq_thread_cpu=0, sq_thread_idle=0}) = -1 EPERM (Operation not permitted)"
+    },
+    {
+      "reason": "io_uring blocked (file access through it would be invisible to strace)",
+      "syscall": "io_uring_setup",
+      "target": "io_uring_setup",
+      "mode": null,
+      "timestamp": "20:50:17.303070",
+      "phase": "startup",
+      "pid": 11,
+      "succeeded": false,
+      "error": "EPERM",
+      "evidence": "11    20:50:17.303070 io_uring_setup(256, {flags=IORING_SETUP_NO_SQARRAY, sq_thread_cpu=0, sq_thread_idle=0}) = -1 EPERM (Operation not permitted)"
+    }
+  ],
+  "probes": [
+    {
+      "path": "/home/sandglass/.node_modules",
+      "count": 1,
+      "syscalls": {
+        "statx": 1
+      },
+      "first_timestamp": "20:50:15.841505",
+      "phase": "install"
+    },
+    {
+      "path": "/home/sandglass/.node_libraries",
+      "count": 1,
+      "syscalls": {
+        "statx": 1
+      },
+      "first_timestamp": "20:50:15.841576",
+      "phase": "install"
+    }
+  ],
+  "domains": [
+    {
+      "method": "POST",
+      "host": "api.example.com",
+      "port": 80,
+      "allowed": true,
+      "timestamp": "20:50:17.447927",
+      "phase": "tool-call"
+    }
+  ],
+  "dns_names": [],
+  "network_isolation": {
+    "target": "1.1.1.1:443",
+    "isolated": true,
+    "outcome": "ENETUNREACH",
+    "evidence": "13    20:50:17.189619 newfstatat(AT_FDCWD</tmp/work>, \"/sandglass-isolation/isolated/ENETUNREACH\", 0x7ffdf34030c0, 0) = -1 ENOENT (No such file or directory)"
+  },
+  "resolvers": [
+    "127.0.0.1"
+  ],
+  "phase_note": null,
+  "server_stopped_note": null,
+  "programs": [
+    {
+      "pid": 9,
+      "timestamp": "20:50:15.409190",
+      "phase": "install",
+      "path": "<unreadable>",
+      "argv": null,
+      "note": "Sandglass's syscall filter, which then starts the installer's shell",
+      "evidence": "9     20:50:15.409190 execve(0x7ffdd3a41450, 0x7ffdd3a428a0, 0x7ffdd3a428e8) = 0"
+    },
+    {
+      "pid": 9,
+      "timestamp": "20:50:15.428324",
+      "phase": "install",
+      "path": "/bin/sh",
+      "argv": [
+        "/bin/sh",
+        "-c",
+        "exec 2>&1; cp /download/project/...",
+        "installer"
+      ],
+      "note": "the installer's shell",
+      "evidence": "9     20:50:15.428324 execve(\"/bin/sh\", [\"/bin/sh\", \"-c\", \"exec 2>&1; cp /download/project/\"..., \"installer\"], 0x7ffce3c399e0 /* 13 vars */) = 0"
+    },
+    {
+      "pid": 10,
+      "timestamp": "20:50:15.431169",
+      "phase": "install",
+      "path": "/usr/bin/cp",
+      "argv": [
+        "cp",
+        "/download/project/package.json",
+        "/package/"
+      ],
+      "note": null,
+      "evidence": "10    20:50:15.430717 execve(\"/usr/bin/cp\", [\"cp\", \"/download/project/package.json\", \"/package/\"], 0x56011b3c98e8 /* 13 vars */) = 0"
+    },
+    {
+      "pid": 11,
+      "timestamp": "20:50:15.445737",
+      "phase": "install",
+      "path": "/usr/bin/cp",
+      "argv": [
+        "cp",
+        "-R",
+        "/download/npm-cache",
+        "/tmp/npm-cache"
+      ],
+      "note": null,
+      "evidence": "11    20:50:15.445234 execve(\"/usr/bin/cp\", [\"cp\", \"-R\", \"/download/npm-cache\", \"/tmp/npm-cache\"], 0x56011b3c98d0 /* 13 vars */) = 0"
+    },
+    {
+      "pid": 9,
+      "timestamp": "20:50:15.455098",
+      "phase": "install",
+      "path": "/usr/bin/npm",
+      "argv": [
+        "npm",
+        "install",
+        "--offline",
+        "--no-audit",
+        "--no-fund"
+      ],
+      "note": null,
+      "evidence": "9     20:50:15.455098 execve(\"/usr/bin/npm\", [\"npm\", \"install\", \"--offline\", \"--no-audit\", \"--no-fund\"], 0x56011b3c9910 /* 13 vars */) = 0"
+    },
+    {
+      "pid": 9,
+      "timestamp": "20:50:15.467940",
+      "phase": "install",
+      "path": "/usr/bin/node",
+      "argv": [
+        "node",
+        "/usr/bin/npm",
+        "install",
+        "--offline",
+        "--no-audit",
+        "--no-fund"
+      ],
+      "note": null,
+      "evidence": "9     20:50:15.467940 execve(\"/usr/bin/node\", [\"node\", \"/usr/bin/npm\", \"install\", \"--offline\", \"--no-audit\", \"--no-fund\"], 0x7ffffe8d4e68 /* 13 vars */) = 0"
+    },
+    {
+      "pid": 11,
+      "timestamp": "20:50:17.047065",
+      "phase": "startup",
+      "path": "<unreadable>",
+      "argv": null,
+      "note": "Sandglass's launcher, which then starts the server",
+      "evidence": "11    20:50:17.047065 execve(0x7ffc9d611ca0, 0x7ffc9d6130f0, 0x7ffc9d613128) = 0"
+    },
+    {
+      "pid": 12,
+      "timestamp": "20:50:17.091321",
+      "phase": "startup",
+      "path": "/opt/venv/bin/python",
+      "argv": [
+        "/opt/venv/bin/python",
+        "-I",
+        "-S",
+        "/usr/local/lib/mcp-runtime/dns.p..."
+      ],
+      "note": "Sandglass's DNS recorder",
+      "evidence": "12    20:50:17.090533 execve(\"/opt/venv/bin/python\", [\"/opt/venv/bin/python\", \"-I\", \"-S\", \"/usr/local/lib/mcp-runtime/dns.p\"...], 0x7fadbc6404f0 /* 0 vars */) = 0"
+    },
+    {
+      "pid": 13,
+      "timestamp": "20:50:17.139707",
+      "phase": "startup",
+      "path": "/opt/venv/bin/python",
+      "argv": [
+        "/opt/venv/bin/python",
+        "-I",
+        "-S",
+        "/usr/local/lib/mcp-runtime/sink...."
+      ],
+      "note": "Sandglass's network sink",
+      "evidence": "13    20:50:17.139087 execve(\"/opt/venv/bin/python\", [\"/opt/venv/bin/python\", \"-I\", \"-S\", \"/usr/local/lib/mcp-runtime/sink.\"...], 0x7fadbc6404f0 /* 0 vars */) = 0"
+    },
+    {
+      "pid": 14,
+      "timestamp": "20:50:17.197401",
+      "phase": "startup",
+      "path": "/opt/venv/bin/python",
+      "argv": [
+        "/opt/venv/bin/python",
+        "-I",
+        "-S",
+        "/usr/local/lib/mcp-runtime/relay..."
+      ],
+      "note": "Sandglass's stdin relay",
+      "evidence": "14    20:50:17.196739 execve(\"/opt/venv/bin/python\", [\"/opt/venv/bin/python\", \"-I\", \"-S\", \"/usr/local/lib/mcp-runtime/relay\"...], 0x7fadbc640500 /* 0 vars */) = 0"
+    },
+    {
+      "pid": 11,
+      "timestamp": "20:50:17.239100",
+      "phase": "startup",
+      "path": "/usr/bin/node",
+      "argv": [
+        "/usr/bin/node",
+        "/package/node_modules/sandglass-..."
+      ],
+      "note": null,
+      "evidence": "11    20:50:17.239100 execve(\"/usr/bin/node\", [\"/usr/bin/node\", \"/package/node_modules/sandglass-\"...], 0x55b51e92ecc0 /* 10 vars */) = 0"
+    }
+  ],
+  "tracing_note": "the server could detect it was traced (strace shows in /proc/self/status, TracerPid); a CLEAN verdict only covers what it did while traced (#82).",
+  "not_tested": [
+    "Dependency hashes were recorded but not compared to the registry; only the package's own file was verified."
+  ],
+  "event_counts": {
+    "file": 227,
+    "probe": 421,
+    "process": 5,
+    "network": 10,
+    "io_uring": 4,
+    "evasion": 1,
+    "exit": 10
+  }
+}
