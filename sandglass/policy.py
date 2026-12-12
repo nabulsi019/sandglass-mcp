@@ -33,7 +33,7 @@ from pathlib import Path, PurePosixPath
 
 import yaml
 
-from sandglass import PROJECT_ROOT
+from sandglass import PROJECT_ROOT, is_checkout
 from sandglass import sandbox
 
 BASELINES_DIR = PROJECT_ROOT / "sandglass" / "baselines"
@@ -154,6 +154,12 @@ def _expand(raw: str, values: dict[str, str], in_sandbox: bool) -> Path:
     path = Path(text)
     # Absolute paths are kept as-is; relative ones are anchored to the project root.
     if not path.is_absolute():
+        if not is_checkout():
+            # (#51) An installed wheel has no project folder: PROJECT_ROOT is
+            # site-packages, so "data" would silently mean site-packages/data.
+            raise PolicyError(f"policy path '{raw}' is relative, but relative paths mean "
+                              "\"inside the repository checkout\" and there is none here; "
+                              "use an absolute path")
         path = PROJECT_ROOT / path
     return path.resolve()
 

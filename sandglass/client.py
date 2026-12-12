@@ -39,7 +39,7 @@ from mcp import ClientSession, StdioServerParameters, stdio_client
 from mcp.shared.exceptions import MCPError
 from mcp.types import REQUEST_TIMEOUT, CallToolResult, TextContent, Tool
 
-from sandglass import PROJECT_ROOT, __version__, diff, html_report, sandbox, scan
+from sandglass import PROJECT_ROOT, __version__, diff, html_report, is_checkout, sandbox, scan
 from sandglass.compare import (build_report, compare, compare_install, not_run, setup_line, summary_lines,
                                with_install, with_second_run, write_reports)
 from sandglass.inputs import (DEFAULT_MODE, MAX_VARIANTS, MODES, InputError, arguments_of, build_arguments,
@@ -48,7 +48,16 @@ from sandglass.policy import (BASELINE_FILES, Policy, PolicyError, check_scan_pa
                               load_install_baseline, load_policy)
 from sandglass.trace_parser import parse_trace_file
 
-REPORTS_DIR = PROJECT_ROOT / "reports"
+
+
+def reports_dir(root: Path = PROJECT_ROOT) -> Path:
+    """(#51) Where reports go: the checkout's reports/ folder (as always), or,
+    for an installed wheel (no checkout, root is site-packages), reports/ in
+    the folder Sandglass is run from."""
+    return root / "reports" if is_checkout(root) else Path.cwd() / "reports"
+
+
+REPORTS_DIR = reports_dir()
 # (#172) A deep scan's second run's trace, next to the first (trace.txt).
 TRACE_2_FILENAME = "trace-2.txt"
 # The work dir in every run's path mapping (#144).
@@ -1048,6 +1057,9 @@ def main() -> None:
         parser.error(f"server script not found: {server_script}")
 
     if args.sandbox:
+        if not is_checkout():
+            # (#51) Fixture mode mounts the project, which an installed wheel doesn't have.
+            parser.error("fixture mode needs a repository checkout; use `sandglass scan`")
         if not args.policy:
             parser.error("--sandbox needs --policy (the report compares against it)")
         if not server_script.is_relative_to(PROJECT_ROOT):
@@ -1063,7 +1075,12 @@ def main() -> None:
         sys.exit(EXIT_CODES[report["verdict"]])
 
     if args.policy:
-        print_policy(load_policy(args.policy, server_script=server_script), enforced=False)
+        try:
+            policy = load_policy(args.policy, server_script=server_script)
+        except (PolicyError, OSError) as exc:
+            # A broken or missing policy is a usage error (exit 2), not a traceback.
+            parser.error(f"policy {args.policy}: {exc}")
+        print_policy(policy, enforced=False)
     run_host(server_script, args.inputs)
 
 
