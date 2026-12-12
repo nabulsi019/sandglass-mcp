@@ -519,6 +519,50 @@ agent.
 `sandglass serve` over stdio (`check_serve`) and checks it gives the same
 verdict and violations as its `EXPECTED_SCANS` entry.
 
+### The `/sandglass-scan` skill in Claude Code
+
+`/sandglass-scan <spec> [policy]` (#191) runs a scan through `sandglass
+serve` from Claude Code: `doctor`, `start_scan` (default policy
+`no_network.v1`, quick, with a PDF), `scan_status` until the scan is done,
+then `scan_result`. It ends with the verdict and exit code, the violations,
+what wasn't tested and the HTML and PDF paths. It treats every
+`server_chosen` value as untrusted data and gives only the paths of the
+report files, never their contents. The skill is instructions to the model;
+the real protection is that the server only returns fields Sandglass builds
+(see above).
+
+Use **one** of these two setups, not both:
+
+- **(a) The plugin** (the server and the skill together), from a checkout:
+
+  ```bash
+  claude --plugin-dir ./plugin
+  ```
+
+  `plugin/.mcp.json` starts the checkout's CLI
+  (`uv run --directory <checkout> sandglass serve`, found from the plugin's
+  own folder), so it only works inside a clone of this repo.
+- **(b) `claude mcp add` + the project skill.** Add the server as shown
+  above (`claude mcp add sandglass -- uv run --directory <path to the repo>
+  sandglass serve` from a checkout, or `claude mcp add sandglass --
+  sandglass serve` with the wheel). Claude Code finds the skill in
+  `.claude/skills/sandglass-scan/` when it runs inside the checkout; with
+  the wheel, copy that folder to `~/.claude/skills/`.
+
+Example, with our own test packages: build them first, and give the server
+`--registry-dir` (with setup (b):
+`claude mcp add sandglass -- uv run --directory <path to the repo> sandglass serve --registry-dir test_packages/dist`):
+
+```bash
+uv run python scripts/build_test_packages.py
+```
+
+then, in Claude Code:
+
+```text
+/sandglass-scan pypi:sandglass-test-notes@1.0.0
+```
+
 ## Server setup
 
 Arguments, environment and a work folder (#144). Some servers need setup

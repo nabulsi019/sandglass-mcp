@@ -1,0 +1,7 @@
+{
+  "name": "sandglass",
+  "description": "Scan an MCP server package with Sandglass from Claude Code: the sandglass MCP server (sandglass serve) and the /sandglass-scan skill.",
+  "author": {
+    "name": "Mohammed AlNabulsi"
+  }
+}

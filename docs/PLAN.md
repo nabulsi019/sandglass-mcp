@@ -109,9 +109,9 @@ Done when:
 - [x] A test gets the same verdict for a test package through `serve` as through the CLI.
 
 **#191 Claude skill `/sandglass-scan`.** Done when:
-- [ ] `.claude/skills/sandglass-scan/SKILL.md` (and a plugin manifest) says to run doctor, start_scan, poll scan_status, and end with the verdict, what wasn't tested and the PDF path.
-- [ ] The skill's flow was run once against `sandglass serve` on a test package, with the output quoted in the PR.
-- [ ] docs/usage.md shows `claude mcp add` for `sandglass serve` and one `/sandglass-scan` example.
+- [x] `.claude/skills/sandglass-scan/SKILL.md` (and a plugin manifest) says to run doctor, start_scan, poll scan_status, and end with the verdict, what wasn't tested and the PDF path.
+- [x] The skill's flow was run once against `sandglass serve` on a test package, with the output quoted in the PR.
+- [x] docs/usage.md shows `claude mcp add` for `sandglass serve` and one `/sandglass-scan` example.
 
 ## Phase 5: evidence
 
