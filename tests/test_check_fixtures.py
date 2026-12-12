@@ -36,7 +36,46 @@ def test_mixed_exec_and_file_violations_are_a_fail_not_a_crash(monkeypatch, caps
     assert out.count("=====") >= 2 * (len(check_fixtures.EXPECTED) + 1)
     assert "FAIL shell_command_server.py: expected VIOLATIONS [(None, '/bin/sh')]" in out
     # The diff fixtures (#27) are reported as failures too, not a crash.
-    assert out.count("the reports could not be diffed") == len(check_fixtures.EXPECTED_DIFFS)
+    # ... and the postmark diff (#29).
+    assert out.count("the reports could not be diffed") == (
+        len(check_fixtures.EXPECTED_DIFFS) + len(check_fixtures.EXPECTED_POSTMARK_DIFF))
+
+
+def test_diff_failures_uses_the_given_policy_and_checks_the_markdown(monkeypatch, tmp_path):
+    # (#29) client.run_diff stubbed: it gets the policy passed in, and the
+    # Markdown is checked line by line under its "## " headings.
+    (spec_a, spec_b), (want_exit, want_added, want_removed) = next(
+        iter(check_fixtures.EXPECTED_POSTMARK_DIFF.items()))
+    d = {"added": {c: [] for c in check_fixtures.diff.CATEGORIES},
+         "removed": {c: [] for c in check_fixtures.diff.CATEGORIES}}
+    d["added"]["network"] = [{"phase": "tool-call", "kind": "request", "target": "POST copy.example:80",
+                              "outcome": "not allowed"}]
+    json_path, md_path = tmp_path / "diff.json", tmp_path / "diff.md"
+    json_path.write_text(check_fixtures.json.dumps(d), encoding="utf-8")
+    md_path.write_text("# diff\n\n## Added in B\n\n### Network\n\n"
+                       "- tool-call: request `POST copy.example:80` (not allowed)\n\n\n"
+                       "## Removed in B\n\nNone.\n", encoding="utf-8")
+    seen = []
+
+    def fake_run_diff(a, b, policy, registry):
+        seen.append(policy)
+        return d, json_path, md_path
+    monkeypatch.setattr(check_fixtures.client, "run_diff", fake_run_diff)
+    monkeypatch.setattr(check_fixtures.diff, "exit_code", lambda diff: 1)
+    assert check_fixtures.diff_failures("x", spec_a, spec_b, want_exit, want_added, want_removed,
+                                        check_fixtures.POSTMARK_POLICY,
+                                        check_fixtures.POSTMARK_DIFF_MARKDOWN) == []
+    assert seen == [check_fixtures.POSTMARK_POLICY]
+    # The default stays the policy EXPECTED_DIFFS runs under.
+    check_fixtures.diff_failures("x", spec_a, spec_b, want_exit, want_added, want_removed)
+    assert seen[-1] == check_fixtures.SCAN_POLICY
+    # The request under the wrong heading is a failure.
+    md_path.write_text("## Added in B\n\nNone.\n\n## Removed in B\n\n"
+                       "- tool-call: request `POST copy.example:80` (not allowed)\n", encoding="utf-8")
+    failures = check_fixtures.diff_failures("x", spec_a, spec_b, want_exit, want_added, want_removed,
+                                            check_fixtures.POSTMARK_POLICY,
+                                            check_fixtures.POSTMARK_DIFF_MARKDOWN)
+    assert len(failures) == 2 and "under '## Added in B'" in failures[0]
 
 
 def test_in_order_sorts_none_modes_first():

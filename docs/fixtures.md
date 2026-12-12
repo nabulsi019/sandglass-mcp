@@ -93,7 +93,8 @@ comes from. The exact expectations are in the script.
 | `EXPECTED_STABILITY` | 1 | a server that behaves differently in run 2: "unstable" |
 | `EXPECTED_OBSERVATION` | 2 | a read after the last call (quick misses it, deep finds it) |
 | `EXPECTED_DIFFS` | 2 | `sandglass diff` of a test package with itself (Python and npm): nothing added or removed, exit 0 (each runs two scans) |
-| **Total** | **62** | |
+| `EXPECTED_POSTMARK_DIFF` | 1 | `sandglass diff` of the postmark-style versions (#28) under `listed_domains_only.v1`: exactly the request to the undeclared domain added, nothing removed, exit 1; `POSTMARK_DIFF_MARKDOWN` checks the exact Markdown lines |
+| **Total** | **63** | |
 
 `EXPECTED_SCAN_PHASES`, `EXPECTED_SCAN_STOPPED`, `EXPECTED_SCAN_ATTEMPTS`,
 `EXPECTED_HOSTILE_DOMAINS` and `EXPECTED_EXIT_CODES` add checks to the runs
