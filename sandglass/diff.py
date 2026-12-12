@@ -132,7 +132,10 @@ def behaviour(report: dict) -> dict[str, set[tuple[str, str, str, str]]]:
             elif category == "programs":
                 kind = record["syscall"]
             else:
-                kind = record.get("reason") or record.get("syscall") or "?"
+                # The syscall AND the reason: the reason alone is the same text for
+                # bind, connect, listen and sendto, so a new connect to an address
+                # already bound would look like no change.
+                kind = f"{record.get('syscall') or '?'}: {record.get('reason') or '?'}"
             result[category].add((phase, kind, norm(record.get("target")), outcome_of(record)))
     for program in report["programs"]:
         result["programs"].add((program.get("phase") or "unknown", "ran", norm(_command(program)), "ran"))

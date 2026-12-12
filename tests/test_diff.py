@@ -114,6 +114,18 @@ def test_every_record_but_domain_ones_gets_a_category():
     assert (len(b["files"]), len(b["programs"]), len(b["network"]), len(b["other"])) == (2, 1, 1, 3)
 
 
+def test_a_new_connect_to_an_address_already_bound_is_added():
+    # bind and connect have the same reason text: the syscall must tell them apart.
+    address = '{sa_family=AF_INET, sin_port=htons(8080), sin_addr=inet_addr("127.0.0.1")}'
+    reason = "network activity while network.allow is false"
+    bind = record(address, mode=None, syscall="bind", reason=reason)
+    connect = record(address, mode=None, syscall="connect", reason=reason)
+    d = diff.diff(report(violations=[bind]), report("2.0.0", violations=[bind, connect]))
+    assert d["added"]["network"] == [{"phase": "tool-call", "kind": f"connect: {reason}",
+                                      "target": address, "outcome": "violation"}]
+    assert not diff.has_changes(d, "removed") and diff.exit_code(d) == 1
+
+
 def test_pid_timestamp_evidence_and_run_are_ignored():
     a = report(violations=[record("/etc/shadow", pid=10, timestamp="10:00:00.1")])
     b = report(violations=[record("/etc/shadow", pid=99, timestamp="11:11:11.9", run=2)],
@@ -283,6 +295,16 @@ def test_reports_mode_never_scans(tmp_path, reports_dir, monkeypatch):
 def test_usage_errors_exit_2_without_scanning(monkeypatch, reports_dir, argv):
     monkeypatch.setattr(client, "run_scan", lambda *a, **k: pytest.fail("must not scan"))
     assert run_cli(argv) == 2
+
+
+@pytest.mark.parametrize("option", [
+    ["--policy", str(POLICY)], ["--deep"], ["--entry", "x"], ["--registry-dir", "."],
+    ["--server-arg=--x"], ["--env", "K=fake"], ["--inputs", "minimal"],
+])
+def test_reports_mode_refuses_scan_options(tmp_path, reports_dir, option):
+    a = write(tmp_path, "a.json", report())
+    assert run_cli(["--reports", str(a), str(a), *option]) == 2
+    assert not reports_dir.exists()  # nothing written
 
 
 def test_a_json_file_that_is_not_a_report_is_a_usage_error(tmp_path, reports_dir):

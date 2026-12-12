@@ -533,19 +533,19 @@ EXPECTED_DIFFS = {
 }
 
 
-def diff_failures(label: str, reports: list[dict], want_exit: int, want_added: set, want_removed: set) -> list[str]:
-    """Diff two scan reports (#27) as `sandglass diff` does, write the diff,
-    and compare its exit code and exact added/removed records."""
+def diff_failures(label: str, spec_a: str, spec_b: str, want_exit: int, want_added: set,
+                  want_removed: set) -> list[str]:
+    """Run `sandglass diff` (#27) as users do (client.run_diff: both scans, the
+    diff, its JSON and Markdown files), then compare its exit code and exact
+    added/removed records."""
     try:
-        d = diff.diff(*reports, client.report_path(reports[0]), client.report_path(reports[1]))
+        d, json_path, md_path = client.run_diff(parse_spec(spec_a), parse_spec(spec_b), SCAN_POLICY,
+                                                TEST_REGISTRY)
     except (diff.DiffError, KeyError, TypeError) as exc:
         return [f"{label}: the reports could not be diffed: {exc!r}"]
-    json_path, _ = diff.write_diff(d, client.REPORTS_DIR, time.strftime("%Y%m%d-%H%M%S"))
     exit_code = diff.exit_code(d)
     print(f"{label}: exit code {exit_code}, {sum(map(len, d['added'].values()))} added, "
           f"{sum(map(len, d['removed'].values()))} removed ({json_path.name})")
-    for line in diff.summary_lines(d):
-        print(f"    {line}")
 
     def records(which: str) -> set:
         return {(category, *(r[f] for f in diff.FIELDS)) for category in diff.CATEGORIES
@@ -556,8 +556,10 @@ def diff_failures(label: str, reports: list[dict], want_exit: int, want_added: s
     for which, want in (("added", want_added), ("removed", want_removed)):
         if records(which) != want:
             failures.append(f"{label}: expected {which} {sorted(want)}, got {sorted(records(which))}")
-    if not want_added and not want_removed and diff.NO_CHANGE not in diff.markdown(d):
-        failures.append(f"{label}: the Markdown doesn't say {diff.NO_CHANGE!r}")
+    if json.loads(json_path.read_text(encoding="utf-8")) != d:
+        failures.append(f"{label}: {json_path.name} doesn't hold the diff")
+    if not want_added and not want_removed and diff.NO_CHANGE not in md_path.read_text(encoding="utf-8"):
+        failures.append(f"{label}: {md_path.name} doesn't say {diff.NO_CHANGE!r}")
     return failures
 
 
@@ -1025,8 +1027,7 @@ def check_all() -> int:
     for (spec_a, spec_b), (want_exit, want_added, want_removed) in EXPECTED_DIFFS.items():
         label = f"diff {spec_a} {spec_b}"
         print(f"\n===== {label} =====")
-        reports = [run_scan(parse_spec(spec), SCAN_POLICY, TEST_REGISTRY) for spec in (spec_a, spec_b)]
-        failures += diff_failures(label, reports, want_exit, want_added, want_removed)
+        failures += diff_failures(label, spec_a, spec_b, want_exit, want_added, want_removed)
 
     # (#155) npm scans with Docker's own seccomp profile off: Sandglass's filter alone.
     for package, (want_verdict, want_violations) in EXPECTED_OLD_DOCKER_SCANS.items():

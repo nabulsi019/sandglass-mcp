@@ -224,7 +224,8 @@ A is INCOMPLETE), with the same policy, depth and setup: `--deep`,
 for `sandglass scan` and apply to both. Both specs must name the same
 package in the same ecosystem. `--reports` diffs two existing scan reports
 instead, without Docker; they must be of the same package, with the same
-policy and the same depth.
+policy and the same depth (scan options such as `--policy` or `--deep` are
+refused with `--reports`).
 
 It writes `reports/<eco>_<name>_diff_<A>_<B>_<timestamp>.json` and `.md`
 and prints the same summary. Behaviour is compared in four groups:

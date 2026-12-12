@@ -905,11 +905,17 @@ def diff_main(argv: list[str]) -> None:
     parser.add_argument("--registry-dir", type=Path,
                         help="a local folder of test packages (e.g. test_packages/dist)")
     add_setup_arguments(parser)
+    parser.set_defaults(inputs=None)  # None: not given, so --reports can refuse it
     args = parser.parse_args(argv)
 
     if args.reports:
-        if args.packages or args.policy:
-            parser.error("--reports diffs two existing reports: give no specs and no --policy")
+        scan_options = [name for name, given in (
+            ("--policy", args.policy), ("--deep", args.deep), ("--entry", args.entry),
+            ("--registry-dir", args.registry_dir), ("--server-arg", args.server_arg),
+            ("--env", args.env), ("--inputs", args.inputs)) if given]
+        if args.packages or scan_options:
+            parser.error("--reports diffs two existing reports: give no specs and no scan options"
+                         + (f" ({', '.join(scan_options)})" if scan_options else ""))
         try:
             reports = [diff.load_report(path) for path in args.reports]
             d = diff.diff(*reports, *args.reports)
@@ -941,7 +947,7 @@ def diff_main(argv: list[str]) -> None:
 
     try:
         d, _, _ = run_diff(spec_a, spec_b, args.policy, registry_dir, args.entry, args.server_arg,
-                           server_env, args.inputs, "deep" if args.deep else DEFAULT_DEPTH)
+                           server_env, args.inputs or DEFAULT_MODE, "deep" if args.deep else DEFAULT_DEPTH)
     except sandbox.SandboxError as exc:
         print(f"Sandbox error: {exc}", file=sys.stderr)
         sys.exit(EXIT_CODES["INCOMPLETE"])
