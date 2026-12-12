@@ -165,6 +165,9 @@ Sandglass runs an MCP server in a sandbox, records what it actually does
     `OBSERVE_SECONDS` in both deep runs with nothing sent during it, and
     compare.py trusting only the relay's own observation marker (missing in
     a deep run: "unknown", never guessed)
+  - every `EXPECTED_DIFFS` entry in `scripts/check_fixtures.py` (#27:
+    pypi:sandglass-test-notes@1.0.0 and npm:sandglass-test-notes@1.0.0 each
+    diffed with itself: exit 0, nothing added or removed)
   - `EXPECTED_EXIT_CODES` in `scripts/check_fixtures.py` (the exit code of
     every verdict: 0 CLEAN, 1 VIOLATIONS, 3 INCOMPLETE; 2 is a usage error)
   - the sandbox hardening flags (--network none, --read-only, non-root user,

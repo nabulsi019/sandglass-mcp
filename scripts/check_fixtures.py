@@ -25,7 +25,7 @@ import time
 import urllib.request
 from pathlib import Path
 
-from sandglass import PROJECT_ROOT, client, sandbox, scan
+from sandglass import PROJECT_ROOT, client, diff, sandbox, scan
 from sandglass.client import EXIT_CODES, run_sandboxed, run_scan
 from sandglass.compare import DEPTH_LABELS, _dns_lines, summary_lines
 from sandglass.scan import npm_tarball_name, parse_spec
@@ -523,6 +523,44 @@ EXPECTED_NPM_REGISTRY_SCANS = {
 NPM_DOWNLOAD_OUTPUT = ("npm-cache/", "project/package.json", "project/package-lock.json")
 
 
+# `sandglass diff` (#27): both specs scanned like EXPECTED_SCANS (same policy,
+# local test registry), then diffed. (spec A, spec B) -> (exit code, added,
+# removed); added/removed are exact sets of (category, phase, kind, target, outcome).
+# A version diffed with itself: nothing added or removed, exit 0.
+EXPECTED_DIFFS = {
+    ("pypi:sandglass-test-notes@1.0.0", "pypi:sandglass-test-notes@1.0.0"): (0, set(), set()),
+    ("npm:sandglass-test-notes@1.0.0", "npm:sandglass-test-notes@1.0.0"): (0, set(), set()),
+}
+
+
+def diff_failures(label: str, reports: list[dict], want_exit: int, want_added: set, want_removed: set) -> list[str]:
+    """Diff two scan reports (#27) as `sandglass diff` does, write the diff,
+    and compare its exit code and exact added/removed records."""
+    try:
+        d = diff.diff(*reports, client.report_path(reports[0]), client.report_path(reports[1]))
+    except (diff.DiffError, KeyError, TypeError) as exc:
+        return [f"{label}: the reports could not be diffed: {exc!r}"]
+    json_path, _ = diff.write_diff(d, client.REPORTS_DIR, time.strftime("%Y%m%d-%H%M%S"))
+    exit_code = diff.exit_code(d)
+    print(f"{label}: exit code {exit_code}, {sum(map(len, d['added'].values()))} added, "
+          f"{sum(map(len, d['removed'].values()))} removed ({json_path.name})")
+    for line in diff.summary_lines(d):
+        print(f"    {line}")
+
+    def records(which: str) -> set:
+        return {(category, *(r[f] for f in diff.FIELDS)) for category in diff.CATEGORIES
+                for r in d[which][category]}
+    failures = []
+    if exit_code != want_exit:
+        failures.append(f"{label}: expected exit code {want_exit}, got {exit_code}")
+    for which, want in (("added", want_added), ("removed", want_removed)):
+        if records(which) != want:
+            failures.append(f"{label}: expected {which} {sorted(want)}, got {sorted(records(which))}")
+    if not want_added and not want_removed and diff.NO_CHANGE not in diff.markdown(d):
+        failures.append(f"{label}: the Markdown doesn't say {diff.NO_CHANGE!r}")
+    return failures
+
+
 # The exit code of `sandglass ... --sandbox` and `sandglass scan` per verdict
 # (#124). 2 is not a verdict: it's argparse's usage error.
 EXPECTED_EXIT_CODES = {"CLEAN": 0, "VIOLATIONS": 1, "INCOMPLETE": 3}
@@ -983,6 +1021,13 @@ def check_all() -> int:
         if missing:
             failures.append(f"{package}: expected failed attempts {sorted(missing)} are missing")
 
+    # (#27) `sandglass diff`: scan both specs, then diff the two reports.
+    for (spec_a, spec_b), (want_exit, want_added, want_removed) in EXPECTED_DIFFS.items():
+        label = f"diff {spec_a} {spec_b}"
+        print(f"\n===== {label} =====")
+        reports = [run_scan(parse_spec(spec), SCAN_POLICY, TEST_REGISTRY) for spec in (spec_a, spec_b)]
+        failures += diff_failures(label, reports, want_exit, want_added, want_removed)
+
     # (#155) npm scans with Docker's own seccomp profile off: Sandglass's filter alone.
     for package, (want_verdict, want_violations) in EXPECTED_OLD_DOCKER_SCANS.items():
         label = f"{package} with Docker's seccomp profile off (old-Docker simulation)"
@@ -1035,7 +1080,8 @@ def check_all() -> int:
                  + len(EXPECTED_SAMPLE_FILES) + len(EXPECTED_REPEATED_CALLS) + len(EXPECTED_STABILITY)
                  + len(EXPECTED_OBSERVATION)
                  + len(EXPECTED_SCANS) + len(EXPECTED_NPM_REGISTRY_SCANS)
-                 + len(EXPECTED_OLD_DOCKER_SCANS) + len(EXPECTED_OLD_DOCKER_NPM_REGISTRY_SCANS))
+                 + len(EXPECTED_OLD_DOCKER_SCANS) + len(EXPECTED_OLD_DOCKER_NPM_REGISTRY_SCANS)
+                 + len(EXPECTED_DIFFS))
         print(f"all {total} fixtures match expectations")
     return 1 if failures else 0
 
