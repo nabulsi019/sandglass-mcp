@@ -1,11 +1,12 @@
 # Results
 
-Last updated: 2026-11-17, version v0.4.2
+Last updated: 2026-12-12, version v0.5.0
 
 Every number Sandglass's documents quote, with where it comes from and when
-it was measured. v0.4.2 is not tagged yet: the numbers below are from `main`
-at `c68c748` (2026-11-12; this page's PR changes documents only), and from
-the two real-scan documents it links to. Anything not measured is marked
+it was measured. The test and fixture numbers below are from `main` at
+`544b530` (2026-12-12, the merge of PR #200, the last change of v0.5.0;
+this page's PR changes documents only). The other numbers are unchanged
+since v0.4.2 and come from the two real-scan documents this page links to. Anything not measured is marked
 "not measured yet".
 
 **How to read these numbers:**
@@ -22,11 +23,11 @@ the two real-scan documents it links to. Anything not measured is marked
 
 | Number | Value | Source | Date |
 |---|---|---|---|
-| Unit tests | 905 passed, 2 skipped | `uv run pytest` at `c68c748` on the owner's Mac (`905 passed, 2 skipped, 9 warnings in 74.89s`) | 2026-11-17 |
-| Fixture runs | 58, all match | `uv run python scripts/check_fixtures.py` at `c68c748`: `all 58 fixtures match expectations`, on the owner's Mac (3 min 57 s) and in CI ([Sandbox run 43332843892](https://github.com/nabulsi019/sandglass-mcp/actions/runs/43332843892), the merge of PR #185) | 2026-11-17 (Mac), 2026-11-12 (CI) |
+| Unit tests | 973 passed | `uv run pytest` at `544b530` in CI ([CI run 49021055389](https://github.com/nabulsi019/sandglass-mcp/actions/runs/49021055389): `973 passed, 8 warnings in 78.53s`) | 2026-12-12 |
+| Fixture runs | 63, all match | `uv run python scripts/check_fixtures.py` at `544b530` in CI ([Sandbox run 49021055352](https://github.com/nabulsi019/sandglass-mcp/actions/runs/49021055352)): `all 63 fixtures match expectations`. Not yet rerun on the owner's Mac. | 2026-12-12 |
 
 The unit tests check the parser, the policy rules and the report on
-hand-written traces, without Docker. The 58 fixture runs are servers and
+hand-written traces, without Docker. The 63 fixture runs are servers and
 packages we wrote, each run through the real sandbox and tracer, and each
 must give an exact verdict and exact violations:
 
@@ -42,7 +43,13 @@ must give an exact verdict and exact violations:
 - 24 runs for single features: time-outs, runtime noise, coverage summary,
   server setup, input modes, environment, process names, DNS, a missing
   program, deep-scan budgets, sample files, repeated calls, stability, and
-  the observation window.
+  the observation window;
+- 5 for version diffs (v0.5.0): the postmark-style test package, 1.0.0
+  CLEAN and 2.0.0 VIOLATIONS (it also sends a fake message to an undeclared
+  domain through the local sink), our two notes packages each diffed with
+  itself (nothing added or removed), and the 1.0.0 → 2.0.0 diff, which
+  lists exactly one added record: the request `POST copy.example:80`
+  (not allowed).
 
 The full list, with every expected verdict, is in [fixtures.md](fixtures.md).
 
