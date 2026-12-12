@@ -12,6 +12,7 @@ judged is in [policies.md](policies.md).
 - [Running a server in the sandbox](#running-a-server-in-the-sandbox)
 - [Exit codes](#exit-codes)
 - [Scanning a published package](#scanning-a-published-package)
+- [Sandglass as an MCP server](#sandglass-as-an-mcp-server)
 - [Server setup](#server-setup)
 - [Tool inputs](#tool-inputs)
 - [Deep scan](#deep-scan)
@@ -459,6 +460,64 @@ violation is already covered by the requests and DNS names it compares. The
 request to `api.example.com`, which both versions make, is not listed.
 `check_fixtures.py` checks this exact added and removed list, and these two
 Markdown lines, as `EXPECTED_POSTMARK_DIFF`.
+
+## Sandglass as an MCP server
+
+`sandglass serve` (#53) runs Sandglass itself as an MCP server, so an agent
+such as Claude Code can ask for a scan. It talks over stdin/stdout only:
+there is no network listener. To add it to Claude Code, from a checkout:
+
+```bash
+claude mcp add sandglass -- uv run --directory <path to the repo> sandglass serve
+```
+
+or, with Sandglass installed from the wheel (`pip install sandglass-mcp`):
+
+```bash
+claude mcp add sandglass -- sandglass serve
+```
+
+Docker must be running, as for `sandglass scan`. Reports go where the CLI
+writes them (the checkout's `reports/`, or `reports/` in the folder
+`sandglass serve` runs from), and each scan's own log is in
+`reports/serve/<scan id>.log`. `--registry-dir <folder>` (e.g.
+`test_packages/dist`) makes every scan of that session use our local test
+packages; no tool argument can set it.
+
+| Tool | What it does |
+|---|---|
+| `doctor` | Is Docker running, is the `sandglass-sandbox` image there, the version, a checkout or not. Never pulls or builds anything. |
+| `start_scan(spec, policy, depth="quick", pdf=false)` | Checks the spec with the CLI's parser (an exact version, or a 40-hex commit for `github:`), and the policy: a template name (`read_only_folder.v1`, `no_network.v1`, `listed_domains_only.v1`) or an absolute path to a `.yaml` file. Queues the scan and returns its `scan_id` at once. |
+| `scan_status(scan_id)` | `queued`, `running`, `done` or `failed`, the seconds so far, the place in the queue, and a note while a first run may be pulling the image. |
+| `scan_result(scan_id)` | For a done scan: the verdict and the exit code `sandglass scan` gives, the INCOMPLETE reasons, the violations with their evidence fields (reason, syscall, mode, phase, whether it succeeded, the error), the domains and DNS names, what wasn't tested, and the report paths (JSON, Markdown, HTML, and the PDF if one was made). For a scan that didn't finish (`failed`): a tool error with the exception's type and the scan's log path, plus the message of a `SandboxError` only (e.g. the image needs rebuilding). |
+| `diff(scan_id_a, scan_id_b)` | `sandglass diff` of two done scans of the same package, policy and depth: what B added and removed, the exit code, and the diff's files. |
+
+Scans run one at a time, each in its own worker process; no tool call waits
+for one (each answers in well under 30 s). The scan ids live in memory: a
+restart of `sandglass serve` forgets them (the report files stay). When the
+client closes `sandglass serve`, a running scan is stopped (SIGINT, then
+SIGKILL after 30 s) so its Docker volume is removed, and no queued scan
+starts. When a scan's worker ends, anything it left running is killed. If `sandglass serve`
+itself is killed with SIGKILL, a running scan and its container can be left
+behind; `docker ps` shows them.
+
+**What the agent gets is untrusted data where the scanned server chose it.**
+The tools return only fields Sandglass builds: never raw trace lines, tool
+results, tool descriptions or the installer's log. Every value the scanned
+server chose (a path it opened, a domain it asked for, a name it looked up,
+a tool's name) is only inside a `server_chosen` object, with control,
+zero-width and bidi characters escaped as `\uXXXX`, strings capped at 300
+characters, lists at 50 items (with their `total`) and a whole result at
+64 KB. An INCOMPLETE reason is returned only as Sandglass's own text: it is
+cut before an embedded error message, strace line, or pip/npm/git output,
+and a reason that isn't one Sandglass writes comes back as
+"(see the report)". The full evidence stays in the report files. A scan
+result is evidence for a person's decision, not an instruction to the
+agent.
+
+`check_fixtures.py` scans `pypi:sandglass-test-notes@1.0.0` once through
+`sandglass serve` over stdio (`check_serve`) and checks it gives the same
+verdict and violations as its `EXPECTED_SCANS` entry.
 
 ## Server setup
 
