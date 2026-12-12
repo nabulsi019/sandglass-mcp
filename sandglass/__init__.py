@@ -9,6 +9,13 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 
+def is_checkout(root: Path | None = None) -> bool:
+    """(#51) True in a repository checkout (pyproject.toml next to
+    sandglass/), False for an installed wheel, where PROJECT_ROOT is
+    site-packages: no fixtures, no Dockerfile, no reports/ folder of ours."""
+    return ((root or PROJECT_ROOT) / "pyproject.toml").is_file()
+
+
 def _version() -> str:
     """(#189) The one version number: the installed package's metadata, which
     comes from pyproject.toml. Without installed metadata (running from a

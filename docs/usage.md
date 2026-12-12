@@ -35,6 +35,26 @@ image for its version by digest when one is recorded, else prints the build
 command (#189, [release.md](release.md#how-sandglass-finds-its-image)).
 `sandglass --version` prints the version.
 
+### Installed with pip
+
+Once a version is published to PyPI (the owner's step, see
+[release.md](release.md#pypi)), `pip install sandglass-mcp` gives the
+`sandglass` command without a checkout (#51). It still needs Docker. Then:
+
+- `sandglass scan` and `sandglass diff` work as above. The image comes from
+  its recorded digest, or Sandglass prints the build command.
+- Reports go to `reports/` in the folder you run Sandglass from (in a
+  checkout they stay in the checkout's `reports/`).
+- The policy templates are installed with the package. Their folder:
+  ```bash
+  python -c 'import sandglass, pathlib; print(pathlib.Path(sandglass.__file__).parent / "policy_templates")'
+  ```
+- Fixture mode (`sandglass <server> --sandbox`) needs a checkout: it mounts
+  the project, which an installed package doesn't have. It stops with a
+  usage error (exit 2) that says to use `sandglass scan`.
+- A policy with relative paths ("inside the project") is refused outside a
+  checkout with a usage error; use absolute paths. Scans already require them.
+
 ## Running a server in the sandbox
 
 ```bash

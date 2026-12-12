@@ -25,6 +25,18 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["sandglass"]
 
+# (#51) The policy templates ship inside the package, as
+# sandglass/policy_templates/, so `pip install sandglass-mcp` has them. The
+# originals stay at policies/templates/ (check_fixtures.py and the docs name
+# that path); this is a build-time copy, never edited.
+[tool.hatch.build.targets.wheel.force-include]
+"policies/templates" = "sandglass/policy_templates"
+
+# (#51) The sdist holds only what the wheel is built from. Never the test
+# servers (deliberately hostile-looking) or sandbox/decoy_home/ (fake keys).
+[tool.hatch.build.targets.sdist]
+only-include = ["sandglass", "policies/templates", "README.md", "LICENSE", "NOTICE", "pyproject.toml"]
+
 [dependency-groups]
 dev = [
     "pytest>=9.1.1",
