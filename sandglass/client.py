@@ -11,9 +11,12 @@ to reports/<server>_<timestamp>.json and .md.
 Usage:
     uv run python -m sandglass.client <server.py> [--policy <policy.yaml>] [--sandbox]
     uv run sandglass scan <pypi|npm>:<package>@<exact-version> --policy <policy.yaml>
+    uv run sandglass diff <spec-A> <spec-B> --policy <policy.yaml>
+    uv run sandglass diff --reports <a.json> <b.json>
 
 `scan` (#19) downloads a published package on the host, installs it inside
-the sandbox and runs it the same way (see sandglass/scan.py).
+the sandbox and runs it the same way (see sandglass/scan.py). `diff` (#27)
+scans two versions and lists the behaviour added and removed (sandglass/diff.py).
 
 With --sandbox (and for scan) the exit code is the verdict: 0 CLEAN,
 1 VIOLATIONS, 3 INCOMPLETE. 2 is a usage error (argparse's own code).
@@ -35,7 +38,7 @@ from mcp import ClientSession, StdioServerParameters, stdio_client
 from mcp.shared.exceptions import MCPError
 from mcp.types import REQUEST_TIMEOUT, CallToolResult, TextContent, Tool
 
-from sandglass import PROJECT_ROOT, sandbox, scan
+from sandglass import PROJECT_ROOT, diff, sandbox, scan
 from sandglass.compare import (build_report, compare, compare_install, not_run, setup_line, summary_lines,
                                with_install, with_second_run, write_reports)
 from sandglass.inputs import (DEFAULT_MODE, MAX_VARIANTS, MODES, InputError, arguments_of, build_arguments,
@@ -851,12 +854,120 @@ def scan_main(argv: list[str]) -> None:
     sys.exit(EXIT_CODES[report["verdict"]])
 
 
+# ---------------------------------------------------------------------------
+# sandglass diff (#27)
+# ---------------------------------------------------------------------------
+
+def report_path(report: dict) -> Path:
+    """Where _write_and_print wrote a report (compare.write_reports' name)."""
+    return REPORTS_DIR / f"{report['server']}_{report['timestamp']}.json"
+
+
+def run_diff(spec_a: scan.PackageSpec, spec_b: scan.PackageSpec, policy_path: Path,
+             registry_dir: Path | None = None, entry: str | None = None, server_args: list[str] = (),
+             server_env: dict | None = None, inputs_mode: str = DEFAULT_MODE,
+             depth: str = DEFAULT_DEPTH) -> tuple[dict, Path, Path]:
+    """Scan A, then B, with the same arguments (B still runs if A is
+    INCOMPLETE), diff the two reports and write the diff.
+    Returns (diff, json path, md path). DiffError if the reports can't be compared."""
+    reports = [run_scan(spec, policy_path, registry_dir, entry, server_args, server_env, inputs_mode,
+                        **depth_argument(depth))
+               for spec in (spec_a, spec_b)]
+    d = diff.diff(*reports, report_path(reports[0]), report_path(reports[1]))
+    return (d, *_write_diff(d))
+
+
+def _write_diff(d: dict) -> tuple[Path, Path]:
+    """Write the diff, print its summary; return both paths."""
+    json_path, md_path = diff.write_diff(d, REPORTS_DIR, datetime.now().strftime("%Y%m%d-%H%M%S"))
+    print()
+    for line in diff.summary_lines(d):
+        print(line)
+    print(f"Diff: {json_path.relative_to(PROJECT_ROOT) if json_path.is_relative_to(PROJECT_ROOT) else json_path}")
+    print(f"      {md_path.relative_to(PROJECT_ROOT) if md_path.is_relative_to(PROJECT_ROOT) else md_path}")
+    return json_path, md_path
+
+
+def diff_main(argv: list[str]) -> None:
+    """`sandglass diff <spec-A> <spec-B> --policy <file>` or `sandglass diff --reports a.json b.json`."""
+    parser = argparse.ArgumentParser(
+        prog="sandglass diff",
+        description="Scan two versions of one package (same policy, same depth) and list the "
+                    "behaviour B added and removed, or diff two existing reports with --reports. "
+                    "Exit code: 0 nothing added, 1 behaviour added, 2 usage error, "
+                    "3 either scan INCOMPLETE.")
+    parser.add_argument("packages", nargs="*", metavar="SPEC",
+                        help="two specs of the same package: <pypi|npm>:<package>@<exact-version>")
+    parser.add_argument("--reports", nargs=2, type=Path, metavar=("A.json", "B.json"),
+                        help="diff two existing scan reports instead (no Docker)")
+    parser.add_argument("--policy", type=Path, help="policy YAML both scans are compared against")
+    parser.add_argument("--entry", help="which console script / npm bin starts the server")
+    parser.add_argument("--registry-dir", type=Path,
+                        help="a local folder of test packages (e.g. test_packages/dist)")
+    add_setup_arguments(parser)
+    parser.set_defaults(inputs=None)  # None: not given, so --reports can refuse it
+    args = parser.parse_args(argv)
+
+    if args.reports:
+        scan_options = [name for name, given in (
+            ("--policy", args.policy), ("--deep", args.deep), ("--entry", args.entry),
+            ("--registry-dir", args.registry_dir), ("--server-arg", args.server_arg),
+            ("--env", args.env), ("--inputs", args.inputs)) if given]
+        if args.packages or scan_options:
+            parser.error("--reports diffs two existing reports: give no specs and no scan options"
+                         + (f" ({', '.join(scan_options)})" if scan_options else ""))
+        try:
+            reports = [diff.load_report(path) for path in args.reports]
+            d = diff.diff(*reports, *args.reports)
+        except diff.DiffError as exc:
+            parser.error(str(exc))
+        _write_diff(d)
+        sys.exit(diff.exit_code(d))
+
+    if len(args.packages) != 2:
+        parser.error("give two package specs (or --reports A.json B.json)")
+    server_env = checked_env(parser, args)
+    try:
+        spec_a, spec_b = (scan.parse_spec(text) for text in args.packages)
+    except scan.SpecError as exc:
+        parser.error(str(exc))
+    if (spec_a.ecosystem, spec_a.name) != (spec_b.ecosystem, spec_b.name):
+        parser.error(f"both specs must be the same package: {spec_a} and {spec_b}")
+    if not args.policy:
+        parser.error("the following arguments are required: --policy")
+    if not args.policy.is_file():
+        parser.error(f"policy file not found: {args.policy}")
+    try:
+        check_scan_paths(args.policy)  # as `sandglass scan`, before Docker (#123)
+    except PolicyError as exc:
+        parser.error(str(exc))
+    if args.registry_dir is not None and not args.registry_dir.is_dir():
+        parser.error(f"--registry-dir is not a folder: {args.registry_dir}")
+    registry_dir = args.registry_dir.resolve() if args.registry_dir else None
+
+    try:
+        d, _, _ = run_diff(spec_a, spec_b, args.policy, registry_dir, args.entry, args.server_arg,
+                           server_env, args.inputs or DEFAULT_MODE, "deep" if args.deep else DEFAULT_DEPTH)
+    except sandbox.SandboxError as exc:
+        print(f"Sandbox error: {exc}", file=sys.stderr)
+        sys.exit(EXIT_CODES["INCOMPLETE"])
+    except PolicyError as exc:
+        parser.error(f"policy {args.policy}: {exc}")
+    except diff.DiffError as exc:
+        parser.error(str(exc))
+    sys.exit(diff.exit_code(d))
+
+
 def main() -> None:
     if sys.argv[1:2] == ["scan"]:
         scan_main(sys.argv[2:])  # sandglass scan <pypi|npm>:<package>@<version> ...
         return
+    if sys.argv[1:2] == ["diff"]:
+        diff_main(sys.argv[2:])  # sandglass diff <spec-A> <spec-B> ... (#27)
+        return
     parser = argparse.ArgumentParser(description="Exercise an MCP server's tools over stdio. "
-                                                 "(To scan a published package: sandglass scan -h) "
+                                                 "(To scan a published package: sandglass scan -h; "
+                                                 "to compare two versions: sandglass diff -h) "
                                                  "With --sandbox, exit code: 0 CLEAN, 1 VIOLATIONS, "
                                                  "2 usage error, 3 INCOMPLETE.")
     parser.add_argument("server", type=Path, help="path to the server (.py, or .js for Node.js)")

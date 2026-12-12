@@ -222,6 +222,61 @@ through it (`EXPECTED_NPM_REGISTRY_SCANS`):
 It also checks that the download left only `npm-cache/`, `project/package.json`
 and `project/package-lock.json` in the temp folder.
 
+## Comparing two versions
+
+```bash
+uv run sandglass diff pypi:<package>@<version-A> pypi:<package>@<version-B> --policy <policy.yaml>
+uv run sandglass diff --reports <report-A.json> <report-B.json>
+```
+
+`sandglass diff` (#27) scans version A, then version B (B is scanned even if
+A is INCOMPLETE), with the same policy, depth and setup: `--deep`,
+`--registry-dir`, `--entry`, `--server-arg`, `--env` and `--inputs` work as
+for `sandglass scan` and apply to both. Both specs must name the same
+package in the same ecosystem. `--reports` diffs two existing scan reports
+instead, without Docker; they must be of the same package, with the same
+policy and the same depth (scan options such as `--policy` or `--deep` are
+refused with `--reports`).
+
+It writes `reports/<eco>_<name>_diff_<A>_<B>_<timestamp>.json` and `.md`
+and prints the same summary. Behaviour is compared in four groups:
+
+| Group | From the reports |
+|---|---|
+| files | reads, writes and listings outside the policy (violations and failed attempts) |
+| programs | every program run, and every exec attempt (including failed ones) |
+| network | requests the sink recorded, DNS names looked up, socket calls outside the policy |
+| other | everything else: io_uring, ptrace and other attempts to evade tracing |
+
+Before comparing, what changes between any two runs is removed: pids,
+timestamps, evidence lines, durations, the deep scan's run number, temp
+names (`/tmp/tmpXXXXXXXX`, pip's `/tmp/pip-<kind>-XXXXXXXX`, npm's
+`_cacache/tmp/<hex>`), the container's id in cgroup paths, socket inode
+numbers, and the package's own version where it follows its name
+(`name-1.0.0`, `name@1.0.0`, `name==1.0.0`, `name_underscored-1.0.0.dist-info`;
+`libx.so.1.0.0` stays as it is). The Markdown lists "Added in B" and "Removed
+in B", or "No behaviour added or removed".
+
+| Exit code | Meaning |
+|---|---|
+| `0` | nothing added (things may have been removed) |
+| `1` | behaviour added in B |
+| `2` | usage error (different packages, policies or depths, a missing file, not a report) |
+| `3` | either scan INCOMPLETE (the diff is still written, marked INCOMPLETE), or the sandbox couldn't start |
+
+Limits:
+
+- The groups are sets: counts are ignored. Ten times more requests to a
+  domain A already contacted is no change.
+- Allowed reads and writes never appear: reports keep only what is outside
+  the policy. A diff under a strict policy (e.g. `no_network.v1`) shows more.
+- An INCOMPLETE scan may have missed behaviour, so an item can show as
+  added or removed only because one side didn't see it.
+
+`check_fixtures.py` diffs `pypi:sandglass-test-notes@1.0.0` and
+`npm:sandglass-test-notes@1.0.0` each with itself (`EXPECTED_DIFFS`): exit 0,
+nothing added or removed.
+
 ## Server setup
 
 Arguments, environment and a work folder (#144). Some servers need setup

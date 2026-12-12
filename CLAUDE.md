@@ -170,6 +170,9 @@ Sandglass runs an MCP server in a sandbox, records what it actually does
     listed_domains_only.v1, exactly the domain copy.example in the tool-call
     phase, with exactly the sink requests POST api.example.com:80 and, for
     2.0.0, POST copy.example:80)
+  - every `EXPECTED_DIFFS` entry in `scripts/check_fixtures.py` (#27:
+    pypi:sandglass-test-notes@1.0.0 and npm:sandglass-test-notes@1.0.0 each
+    diffed with itself: exit 0, nothing added or removed)
   - `EXPECTED_EXIT_CODES` in `scripts/check_fixtures.py` (the exit code of
     every verdict: 0 CLEAN, 1 VIOLATIONS, 3 INCOMPLETE; 2 is a usage error)
   - the sandbox hardening flags (--network none, --read-only, non-root user,

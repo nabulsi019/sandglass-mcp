@@ -55,10 +55,10 @@ Done when:
 - [ ] `check_fixtures.py` prints "all N fixtures match expectations" (N = 58 + the new runs).
 
 **#27 `sandglass diff pkg@A pkg@B`.** Done when:
-- [ ] `sandglass diff <spec-A> <spec-B> --policy P` scans both (same policy, same depth) and writes `<name>_diff_<A>_<B>.json` and `.md` listing added and removed file, program and network behaviour; `--reports a.json b.json` diffs two existing reports without scanning.
-- [ ] Behaviour is compared after removing what changes between any two runs (pids, timestamps, temp names, the package's own version in paths); unit tests cover each normalization.
-- [ ] Diffing a version with itself gives an empty diff ("No behaviour added or removed"), checked by a fixture run.
-- [ ] Exit code: 0 nothing added, 1 behaviour added, 3 either scan INCOMPLETE, 2 usage error; documented in docs/usage.md.
+- [x] `sandglass diff <spec-A> <spec-B> --policy P` scans both (same policy, same depth) and writes `<name>_diff_<A>_<B>.json` and `.md` listing added and removed file, program and network behaviour; `--reports a.json b.json` diffs two existing reports without scanning.
+- [x] Behaviour is compared after removing what changes between any two runs (pids, timestamps, temp names, the package's own version in paths); unit tests cover each normalization.
+- [x] Diffing a version with itself gives an empty diff ("No behaviour added or removed"), checked by a fixture run.
+- [x] Exit code: 0 nothing added, 1 behaviour added, 3 either scan INCOMPLETE, 2 usage error; documented in docs/usage.md.
 
 **#29 The diff flags exactly the new behaviour.** Done when:
 - [ ] `sandglass diff npm:sandglass-test-postmark@1.0.0 npm:sandglass-test-postmark@2.0.0` lists exactly the sink-related additions (the undeclared domain and its request) and nothing else; a fixture entry checks the exact added and removed lists.
