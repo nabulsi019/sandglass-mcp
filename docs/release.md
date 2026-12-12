@@ -18,6 +18,36 @@ A tag never publishes anything. `publish-image` refuses to run for anyone
 but the owner, in a fork, or on a commit that isn't on `main`
 (`git merge-base --is-ancestor`). The autonomous run never dispatches it.
 
+[`.github/workflows/pypi.yml`](../.github/workflows/pypi.yml) (#51) is a
+separate file, so one "Run workflow" click can never publish both the image
+and the package:
+
+| Job | When it runs | What it does |
+|---|---|---|
+| `build-dist` | every `v*` tag push | fails if the tag isn't `v` + the version or `image_digests.json` has no digest for it; `uv build`; checks the wheel and sdist (`scripts/check_dist.py --require-digest`); installs the wheel in a fresh venv outside the checkout and checks `sandglass --version`; uploads `dist/` as an artifact. Publishes nothing. |
+| `build` | only when the owner starts it by hand (Actions → PyPI → Run workflow, "Use workflow from" the `vX` **tag**) | refuses unless the ref is a tag, its commit is on `main`, the tag is `v` + the version and the digest is recorded; the same build and checks; uploads `dist/` as the `pypi-dist` artifact. Has no `id-token`, so nothing in it can publish. |
+| `publish-pypi` | after `build`, once the owner approves the `pypi` environment | downloads `pypi-dist` and only runs PyPI trusted publishing (`pypa/gh-action-pypi-publish`, pinned to a commit of `release/v1`; a short-lived OIDC token: no token or secret in the repository) |
+
+`build` and `publish-pypi` run only in this repository and only when both
+the actor and the triggering actor (whoever started or re-runs the run) are
+the owner.
+
+On every PR, [`.github/workflows/package.yml`](../.github/workflows/package.yml)
+(job `wheel`, not required) runs the same build, contents check (without
+the digest: digests are recorded only at release time) and fresh-venv
+`sandglass --version`. Locally:
+
+```bash
+uv build && python3 scripts/check_dist.py dist
+```
+
+The wheel holds the `sandglass` package, the policy templates (copied at
+build time from `policies/templates/` to `sandglass/policy_templates/`), the
+runtime baselines, the four helpers the image is checked against and
+`image_digests.json`. The sdist holds only `sandglass/`,
+`policies/templates/`, README, LICENSE, NOTICE and `pyproject.toml`: never
+the test servers or the decoy home's fake keys.
+
 A tag push runs the workflows of the **tagged commit**. v0.5.0 and v0.5.1
 were tagged on commits without `release.yml`, so `verify` never ran for
 them; v0.6.0 is the first tag it checks.
@@ -32,12 +62,18 @@ them; v0.6.0 is the first tag it checks.
 3. **Owner: record the digest** in a PR that adds `"X": "sha256:..."` to
    [`sandglass/image_digests.json`](../sandglass/image_digests.json). Merge it.
 4. **Tag** that merge commit `vX` and push the tag. `verify` checks the tag
-   against the version and builds the image.
+   against the version and builds the image; `build-dist` builds and checks
+   the wheel and sdist.
 5. **Owner: paste the digest into the GitHub release** for `vX`, with the
    image name `ghcr.io/nabulsi019/sandglass-sandbox:X`.
+6. <a id="pypi"></a>**Owner: publish to PyPI.** Actions → PyPI → Run
+   workflow, "Use workflow from": Tags → `vX`; approve the `pypi`
+   environment. Then, in a fresh venv:
+   `pip install sandglass-mcp==X && sandglass --version`.
 
-If step 3 is forgotten, version X still works: Sandglass prints the build
-command instead of pulling (see below).
+If step 3 is forgotten, the image side still works (Sandglass prints the
+build command instead of pulling, see below), but `build-dist` and
+`publish-pypi` fail: no wheel ships without its image digest.
 
 ## How Sandglass finds its image
 
@@ -70,8 +106,19 @@ remove it first: `docker rmi sandglass-sandbox`, then run Sandglass again.
 
 ## Owner queue (one-time setup)
 
+Both environments must exist before the first dispatch:
+
 - Create the GitHub environment `release` (Settings → Environments) with
-  yourself as the required reviewer.
+  yourself as the required reviewer, and deployment branches and tags
+  limited to `main` and `v*`.
+- Create the GitHub environment `pypi` the same way: yourself as the
+  required reviewer, deployment branches and tags limited to `main` and `v*`.
+- Check that the name `sandglass-mcp` is free on PyPI
+  (<https://pypi.org/project/sandglass-mcp/> should be a 404).
+- Add a trusted publisher on PyPI (Account → Publishing → Add a new pending
+  publisher, since the project doesn't exist yet): PyPI project name
+  `sandglass-mcp`, owner `nabulsi019`, repository `sandglass-mcp`, workflow
+  `pypi.yml`, environment `pypi`. No API token is created or stored.
 - After the first push, make the GHCR package
   `ghcr.io/nabulsi019/sandglass-sandbox` public (Package settings →
   Change visibility); until then pulls fail and users get the build command.

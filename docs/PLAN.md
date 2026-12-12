@@ -89,9 +89,9 @@ Done when:
 - [x] The existing image freshness check (helpers' sha256) is unchanged.
 
 **#51 PyPI release workflow.** Done when:
-- [ ] A workflow builds the sdist and wheel on a `v*` tag; its publish job uses PyPI trusted publishing (no token in the repo) and runs only when the owner starts or approves it.
-- [ ] `pip install dist/*.whl` in a fresh venv gives a working `sandglass --version` (checked in CI).
-- [ ] The release steps and the one-time PyPI setup are in docs/release.md and the Owner queue.
+- [x] A workflow builds the sdist and wheel on a `v*` tag; its publish job uses PyPI trusted publishing (no token in the repo) and runs only when the owner starts or approves it.
+- [x] `pip install dist/*.whl` in a fresh venv gives a working `sandglass --version` (checked in CI).
+- [x] The release steps and the one-time PyPI setup are in docs/release.md and the Owner queue.
 
 **#190 Scan a git repository.** Done when:
 - [ ] `sandglass scan github:owner/repo@<40-hex commit>` is accepted; a branch, tag or short hash is a usage error.
