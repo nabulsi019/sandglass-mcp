@@ -489,14 +489,15 @@ packages; no tool argument can set it.
 | `doctor` | Is Docker running, is the `sandglass-sandbox` image there, the version, a checkout or not. Never pulls or builds anything. |
 | `start_scan(spec, policy, depth="quick", pdf=false)` | Checks the spec with the CLI's parser (an exact version, or a 40-hex commit for `github:`), and the policy: a template name (`read_only_folder.v1`, `no_network.v1`, `listed_domains_only.v1`) or an absolute path to a `.yaml` file. Queues the scan and returns its `scan_id` at once. |
 | `scan_status(scan_id)` | `queued`, `running`, `done` or `failed`, the seconds so far, the place in the queue, and a note while a first run may be pulling the image. |
-| `scan_result(scan_id)` | For a done scan: the verdict and the exit code `sandglass scan` gives, the INCOMPLETE reasons, the violations with their evidence fields (reason, syscall, mode, phase, whether it succeeded, the error), the domains and DNS names, what wasn't tested, and the report paths (JSON, Markdown, HTML, and the PDF if one was made). |
+| `scan_result(scan_id)` | For a done scan: the verdict and the exit code `sandglass scan` gives, the INCOMPLETE reasons, the violations with their evidence fields (reason, syscall, mode, phase, whether it succeeded, the error), the domains and DNS names, what wasn't tested, and the report paths (JSON, Markdown, HTML, and the PDF if one was made). For a scan that didn't finish (`failed`): a tool error with the exception's type and the scan's log path, plus the message of a `SandboxError` only (e.g. the image needs rebuilding). |
 | `diff(scan_id_a, scan_id_b)` | `sandglass diff` of two done scans of the same package, policy and depth: what B added and removed, the exit code, and the diff's files. |
 
 Scans run one at a time, each in its own worker process; no tool call waits
 for one (each answers in well under 30 s). The scan ids live in memory: a
 restart of `sandglass serve` forgets them (the report files stay). When the
 client closes `sandglass serve`, a running scan is stopped (SIGINT, then
-SIGKILL after 30 s) so its Docker volume is removed. If `sandglass serve`
+SIGKILL after 30 s) so its Docker volume is removed, and no queued scan
+starts. When a scan's worker ends, anything it left running is killed. If `sandglass serve`
 itself is killed with SIGKILL, a running scan and its container can be left
 behind; `docker ps` shows them.
 

@@ -1,10 +1,10 @@
 # Results
 
-Last updated: 2026-12-12, version v0.5.1
+Last updated: 2026-12-12, main after v0.5.1 (package version 0.6.0, not tagged yet)
 
 Every number Sandglass's documents quote, with where it comes from and when
 it was measured. The test and fixture numbers below are from `main` at
-`681ca67` (2026-12-12, the merge of PR #210, the last change of v0.5.1;
+`4b78ca8` (2026-12-12, the merge of PR #216, the last change of phase 3;
 this page's PR changes documents only). The other numbers are unchanged
 since v0.4.2 and come from the two real-scan documents this page links to. Anything not measured is marked
 "not measured yet".
@@ -23,11 +23,11 @@ since v0.4.2 and come from the two real-scan documents this page links to. Anyth
 
 | Number | Value | Source | Date |
 |---|---|---|---|
-| Unit tests | 1015 passed | `uv run pytest` at `681ca67` in CI ([CI run 49025928019](https://github.com/nabulsi019/sandglass-mcp/actions/runs/49025928019): `1015 passed, 8 warnings in 84.42s`) | 2026-12-12 |
-| Fixture runs | 63, all match | `uv run python scripts/check_fixtures.py` at `681ca67` in CI ([Sandbox run 49025927993](https://github.com/nabulsi019/sandglass-mcp/actions/runs/49025927993)): `all 63 fixtures match expectations`. Not yet rerun on the owner's Mac. | 2026-12-12 |
+| Unit tests | 1120 passed | `uv run pytest` at `4b78ca8` in CI ([CI run 49034665804](https://github.com/nabulsi019/sandglass-mcp/actions/runs/49034665804): `1120 passed, 8 warnings in 82.30s`) | 2026-12-12 |
+| Fixture runs | 66, all match | `uv run python scripts/check_fixtures.py` at `4b78ca8` in CI ([Sandbox run 49034665774](https://github.com/nabulsi019/sandglass-mcp/actions/runs/49034665774)): `all 66 fixtures match expectations`. Not yet rerun on the owner's Mac. | 2026-12-12 |
 
 The unit tests check the parser, the policy rules and the report on
-hand-written traces, without Docker. The 63 fixture runs are servers and
+hand-written traces, without Docker. The 66 fixture runs are servers and
 packages we wrote, each run through the real sandbox and tracer, and each
 must give an exact verdict and exact violations:
 
@@ -49,7 +49,11 @@ must give an exact verdict and exact violations:
   domain through the local sink), our two notes packages each diffed with
   itself (nothing added or removed), and the 1.0.0 → 2.0.0 diff, which
   lists exactly one added record: the request `POST copy.example:80`
-  (not allowed).
+  (not allowed);
+- 3 scans of our own git test repositories (v0.6.0, #190), fetched over
+  file:// in the clone container: one CLEAN, one whose build backend reads
+  the decoy credentials (VIOLATIONS, install phase), and a commit that isn't
+  in the repository (INCOMPLETE, never installed).
 
 The full list, with every expected verdict, is in [fixtures.md](fixtures.md).
 
