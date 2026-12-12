@@ -78,6 +78,7 @@ comes from. The exact expectations are in the script.
 | `EXPECTED_OLD_DOCKER` | 3 | the same filter with Docker's seccomp profile off |
 | `EXPECTED_OLD_DOCKER_SCANS`, `EXPECTED_OLD_DOCKER_NPM_REGISTRY_SCANS` | 3 | npm scans (install and download container) with Docker's seccomp profile off |
 | `EXPECTED_NPM_REGISTRY_SCANS` | 2 | the npm download container, from a local registry |
+| `EXPECTED_GIT_SCANS` | 3 | `sandglass scan github:` of our own bare test repositories through the clone container, no network (#190): clean, a build step that reads the decoy credentials (install phase), a commit not in the repository |
 | `EXPECTED_TIMEOUTS` | 1 | a tool that hangs: timed out, the next tool still runs |
 | `EXPECTED_RUNTIME` | 2 | harmless runtime noise (CLEAN) and the step past each (VIOLATIONS) |
 | `EXPECTED_COVERAGE_SUMMARY` | 1 | a tool that returns an error, shown next to the verdict |

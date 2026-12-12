@@ -1800,7 +1800,11 @@ def _package_section(r: dict) -> list[str]:
     else:
         lines.append("- Entry point: none (not reached)")
     h = p.get("hash")
-    if h:
+    if h and h["algorithm"] == "git commit":  # (#190) a git repository: no registry hash
+        lines.append(f"- Commit check (#190): the fetched commit `{h['ours']}` "
+                     + ("equals the requested one" if h["match"] else f"**IS NOT** the requested `{h['published']}`")
+                     + f" ({h['source']})")
+    elif h:
         verdict = "matches" if h["match"] else "**DOES NOT MATCH**"
         lines.append(f"- Hash (#21): `{h['file']}` {h['algorithm']} `{h['ours']}` {verdict}"
                      f" the value published by {h['source']}"

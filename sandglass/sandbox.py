@@ -503,6 +503,46 @@ def npm_download_container_args(out_dir: Path, out_group: int, script: str, npm_
     ]
 
 
+# (#190) The clone container's /tmp: room for one shallow fetch of a repository.
+GIT_CLONE_TMPFS = "/tmp:rw,noexec,nosuid,size=1g"
+
+
+def git_clone_container_args(out_dir: Path, out_group: int, script: str, url: str, commit: str,
+                             env: dict, network: str, name: str) -> list[str]:
+    """`docker run` arguments of the git CLONE container (#190).
+
+    Hardened exactly like the npm download container (npm_download_container_args,
+    which stays unchanged; a test checks they don't drift apart): non-root,
+    read-only root filesystem, every capability dropped, no privilege gain,
+    HOME an empty folder in /tmp, the scan's temp folder its one mount (at
+    /out), no project mount. The one difference: its /tmp tmpfs has a size
+    limit (1 GB), since git keeps the fetched repository there.
+
+    `script` is scan.GIT_CLONE_SCRIPT; the URL and the commit reach it only as
+    "$1" and "$2". The whole shell runs behind Sandglass's syscall filter
+    (#155, `filtered`), so git and everything it starts are filtered.
+    `network`: Docker's bridge for GitHub, "none" for the local test repository.
+    """
+    env_args = [arg for key, value in env.items() for arg in ("-e", f"{key}={value}")]
+    return [
+        "run", "--rm",
+        "--name", name,              # so it can be removed if it runs too long
+        "--network", network,        # the clone step only; the sandbox stays --network none
+        "--read-only",
+        "--tmpfs", GIT_CLONE_TMPFS,
+        "--user", CONTAINER_USER,    # never root
+        "--group-add", str(out_group),
+        "--cap-drop", "ALL",
+        "--security-opt", "no-new-privileges",
+        "-e", f"HOME={DOWNLOAD_HOME}",
+        *env_args,
+        "-v", f"{out_dir}:{CONTAINER_OUT}",  # the one writable mount
+        "-w", "/tmp",
+        IMAGE,
+        *filtered(["/bin/sh", "-c", script, "clone", url, commit]),
+    ]
+
+
 def scan_run_command(volume: str, server_path: str, runtime: str, server_args: list[str] = (),
                      env_names: list[str] = (), samples: bool = False) -> tuple[str, list[str]]:
     """`docker run` that runs the installed package's server under strace.

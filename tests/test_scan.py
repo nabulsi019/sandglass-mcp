@@ -265,9 +265,14 @@ def test_postmark_versions_build_two_tarballs_and_only_2_0_0_sends_a_copy(regist
 
 
 def test_test_packages_build_byte_identical_every_time(registry):
-    first = {p.name: p.read_bytes() for p in registry.rglob("*.*")}
+    # The git repositories (#190) are checked by their commit hash instead
+    # (tests/test_git_scan.py): git's own files there are not the point.
+    def built():
+        return {p.name: p.read_bytes() for p in registry.rglob("*.*")
+                if p.is_file() and p.relative_to(registry).parts[0] != "git"}
+    first = built()
     build_test_packages.build_all()
-    assert {p.name: p.read_bytes() for p in registry.rglob("*.*")} == first
+    assert built() == first
 
 
 # --- entry points ------------------------------------------------------------------

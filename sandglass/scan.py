@@ -1,5 +1,8 @@
 """`sandglass scan <pypi|npm>:<package>@<exact-version>`: get a package ready to run (#19).
 
+Also `sandglass scan github:<owner>/<repo>@<40-hex commit>` (#190, v1: Python
+repositories only), see "Git repositories" below.
+
 The steps, in order (client.run_scan runs them and writes the report):
 
   1. parse_spec   "pypi:name@1.2.3" -> PackageSpec. Exact versions only:
@@ -15,6 +18,10 @@ The steps, in order (client.run_scan runs them and writes the report):
                           unpacks into that container's /tmp; only its cache
                           (the tarballs), package.json and the lockfile reach
                           the host folder.
+                    github (#190) git fetch of the exact commit in a separate,
+                          throwaway CLONE container, never on the host; only a
+                          `git archive` tar of that commit reaches the host
+                          folder. The build runs later, in the install sandbox.
                   With --registry-dir, our own test packages come from a local
                   folder instead of PyPI/npm (no network at all).
   2a. archives    (#133) every downloaded file is checked member by member
@@ -47,15 +54,18 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import tomllib
 import urllib.parse
 import urllib.request
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from packaging.requirements import InvalidRequirement, Requirement
+
 from sandglass import sandbox
 
-ECOSYSTEMS = ("pypi", "npm")
+ECOSYSTEMS = ("pypi", "npm", "github")
 
 # PyPI project names (PEP 508): letters, digits, ".", "_", "-"; starts and
 # ends with a letter or digit.
@@ -69,6 +79,12 @@ NPM_NAME_RE = re.compile(r"^(@[a-z0-9][a-z0-9._~-]*/)?[a-z0-9][a-z0-9._~-]*$")
 # An exact semver version: MAJOR.MINOR.PATCH, optional -prerelease and +build.
 NPM_VERSION_RE = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)"
                             r"(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$")
+# (#190) A GitHub owner (user or organisation) and a repository name, as
+# GitHub allows them, and a full commit hash: exactly 40 lowercase hex
+# characters. A branch, tag or short hash could point at other code tomorrow.
+GITHUB_OWNER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,38}$")
+GITHUB_REPO_RE = re.compile(r"^[A-Za-z0-9._-]{1,100}$")
+COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
 
 # The image is Debian 13 (glibc 2.41): Linux wheels for any manylinux up to
 # that work. pip doesn't expand a manylinux tag to older ones by itself, so
@@ -91,16 +107,17 @@ class ScanError(RuntimeError):
 
 @dataclass(frozen=True)
 class PackageSpec:
-    ecosystem: str  # "pypi" or "npm"
-    name: str
-    version: str
+    ecosystem: str  # "pypi", "npm" or "github"
+    name: str       # for github: "owner/repo"
+    version: str    # for github: the 40-hex commit
 
     def __str__(self) -> str:
         return f"{self.ecosystem}:{self.name}@{self.version}"
 
     @property
     def slug(self) -> str:
-        """A file-name-safe label for reports: pypi_name_1.2.3, npm_scope-name_1.0.0."""
+        """A file-name-safe label for reports: pypi_name_1.2.3, npm_scope-name_1.0.0,
+        github_owner-repo_<commit>."""
         return f"{self.ecosystem}_{self.name.lstrip('@').replace('/', '-')}_{self.version}"
 
 
@@ -113,14 +130,18 @@ class Prepared:
     entries: dict[str, str] = field(default_factory=dict)  # entry name -> path inside the container
     artifact: Path | None = None   # the package's own file (wheel / tarball): its hash is checked (#21)
     labels: dict[Path, str] = field(default_factory=dict)  # name to show for a file (npm cache names are hashes)
+    commit: str | None = None  # (#190) github: the commit the clone container fetched (commit.txt)
 
 
 def parse_spec(text: str) -> PackageSpec:
-    """'<pypi|npm>:<name>@<exact-version>' -> PackageSpec, or SpecError saying why not."""
+    """'<pypi|npm>:<name>@<exact-version>' or 'github:<owner>/<repo>@<40-hex commit>'
+    -> PackageSpec, or SpecError saying why not."""
     ecosystem, colon, rest = text.partition(":")
     if not colon or ecosystem not in ECOSYSTEMS:
         raise SpecError(f"{text!r}: expected <pypi|npm>:<package>@<exact-version>, "
-                        f"e.g. pypi:mcp-server-fetch@2025.4.7")
+                        f"e.g. pypi:mcp-server-fetch@2025.4.7, or github:<owner>/<repo>@<40-hex commit>")
+    if ecosystem == "github":
+        return _parse_github(text, rest)
     name, at, version = rest.rpartition("@")  # rpartition: "@scope/name@1.0.0"
     if not at or not name or not version:
         raise SpecError(f"{text!r}: missing @<exact-version> (e.g. {ecosystem}:{rest or 'name'}@1.2.3)")
@@ -141,6 +162,21 @@ def parse_spec(text: str) -> PackageSpec:
     return PackageSpec(ecosystem, name, version)
 
 
+def _parse_github(text: str, rest: str) -> PackageSpec:
+    """(#190) 'owner/repo@<40-hex commit>' -> PackageSpec("github", "owner/repo", commit)."""
+    name, at, commit = rest.partition("@")
+    if not at or not name or not commit:
+        raise SpecError(f"{text!r}: missing @<commit> (the full 40-character commit hash)")
+    parts = name.split("/")
+    if (len(parts) != 2 or not GITHUB_OWNER_RE.match(parts[0])
+            or not GITHUB_REPO_RE.match(parts[1]) or parts[1] in (".", "..")):
+        raise SpecError(f"{text!r}: {name!r} is not a GitHub <owner>/<repo>")
+    if not COMMIT_RE.match(commit):
+        raise SpecError(f"{text!r}: {commit!r} is not a full commit hash (40 lowercase hex "
+                        "characters); a branch, tag or short hash is not allowed")
+    return PackageSpec("github", name, commit)
+
+
 # ---------------------------------------------------------------------------
 # Step 2: download on the host
 # ---------------------------------------------------------------------------
@@ -150,6 +186,8 @@ def download(spec: PackageSpec, folder: Path, multiarch: str,
     """Download the package and its dependencies into `folder` (on the host)."""
     if spec.ecosystem == "pypi":
         return _download_pypi(spec, folder, multiarch, registry_dir)
+    if spec.ecosystem == "github":
+        return _download_github(spec, folder, multiarch, registry_dir)
     return _download_npm(spec, folder, registry_dir)
 
 
@@ -301,6 +339,19 @@ def _read_member(data, name: str) -> bytes:
 def pip_download_command(spec: PackageSpec, dest: Path, multiarch: str,
                          registry_dir: Path | None) -> list[str]:
     """pip download for the CONTAINER's platform, wheels only."""
+    return _pip_download_base(multiarch, registry_dir) + ["--dest", str(dest), f"{spec.name}=={spec.version}"]
+
+
+def pip_download_requirements_command(requirements: list[str], dest: Path, multiarch: str,
+                                      registry_dir: Path | None) -> list[str]:
+    """(#190) The same pip download, for a list of requirements (a git
+    repository's dependencies). "--" before them: pip reads none of them as an
+    option. Each one was rebuilt by python_requirements, never passed raw."""
+    return _pip_download_base(multiarch, registry_dir) + ["--dest", str(dest), "--", *requirements]
+
+
+def _pip_download_base(multiarch: str, registry_dir: Path | None) -> list[str]:
+    """pip download's options, before the destination and the requirements."""
     arch = multiarch.split("-", 1)[0]  # "x86_64-linux-gnu" -> "x86_64"
     platforms = [f"manylinux1_{arch}", f"manylinux2010_{arch}", f"manylinux2014_{arch}"]
     platforms += [f"manylinux_2_{minor}_{arch}" for minor in range(5, IMAGE_GLIBC_MINOR + 1)]
@@ -313,7 +364,7 @@ def pip_download_command(spec: PackageSpec, dest: Path, multiarch: str,
         command += ["--platform", platform]
     if registry_dir is not None:
         command += ["--no-index", "--find-links", str(registry_dir / "pypi")]
-    return command + ["--dest", str(dest), f"{spec.name}=={spec.version}"]
+    return command
 
 
 def _download_pypi(spec, folder, multiarch, registry_dir) -> Prepared:
@@ -565,6 +616,227 @@ def _npm_bins(spec: PackageSpec, package_json: dict) -> dict[str, str]:
     return {str(k): str(v) for k, v in bins.items()}
 
 
+# ---------------------------------------------------------------------------
+# Git repositories (#190, v1: Python repositories only)
+# ---------------------------------------------------------------------------
+
+# The clone container. Like the npm download container (#138), it is the
+# only step with a network (Docker's default bridge), and only https may be
+# used (GIT_ALLOW_PROTOCOL). Test code points it at a local bare repository
+# instead (--registry-dir): file:// and no network at all.
+GIT_CLONE_NETWORK = "bridge"
+GITHUB_URL = "https://github.com/{name}.git"
+# The test path: the bare repository is copied into the scan's temp folder,
+# which the clone container sees as /out.
+GIT_TEST_REPO = "src.git"
+GIT_COMMIT_FILE = "commit.txt"    # the commit git fetched (git rev-parse), written by the container
+GIT_SOURCE_TAR = "source.tar"     # `git archive` of that commit, every file under src/
+# A fixed script; the URL and the commit only reach it as "$1" and "$2".
+#   - git runs in /tmp/repo, the container's own tmpfs: the repository's
+#     objects never reach the host, only commit.txt and source.tar.
+#   - fetch only that one commit (--depth 1), no tags, no submodules, no
+#     hooks (core.hooksPath=/dev/null, and the repository is a fresh `git
+#     init`, so it has none of the remote's config either).
+#   - the fetched commit must be exactly "$2" (exit 3 otherwise).
+#   - .git/info/attributes beats the repository's own .gitattributes: no
+#     file can be left out (export-ignore) or rewritten (export-subst,
+#     filters such as LFS, ident) in the tar.
+#   - file:// only (the test path): git refuses a repository that belongs to
+#     another user (here, the host user who copied it) unless it is listed as
+#     safe.directory in the global config, so the script writes one for
+#     exactly /out/src.git. The https path keeps GIT_CONFIG_GLOBAL=/dev/null.
+#   - umask 007 and chmod: as NPM_DOWNLOAD_SCRIPT (the host user, through the
+#     folder's group, can read and delete the files; other users can't write them).
+GIT_CLONE_SCRIPT = (
+    'umask 007; mkdir -p /tmp/home /tmp/repo && cd /tmp/repo || exit 1\n'
+    f'case "$1" in file://*) printf \'[safe]\\n\\tdirectory = {sandbox.CONTAINER_OUT}/{GIT_TEST_REPO}\\n\''
+    ' > /tmp/home/.gitconfig; export GIT_CONFIG_GLOBAL=/tmp/home/.gitconfig;; esac\n'
+    'git init -q && git -c core.hooksPath=/dev/null -c fetch.recurseSubmodules=false'
+    ' fetch -q --depth 1 --no-tags --no-recurse-submodules "$1" "$2" || exit 2\n'
+    'got=$(git rev-parse -q --verify "FETCH_HEAD^{commit}"); [ "$got" = "$2" ] || exit 3\n'
+    f'echo "$got" > {sandbox.CONTAINER_OUT}/{GIT_COMMIT_FILE}'
+    " && printf '* -export-ignore -export-subst -filter -ident\\n' > .git/info/attributes"
+    f' && git archive --format=tar --prefix=src/ -o {sandbox.CONTAINER_OUT}/{GIT_SOURCE_TAR} "$2"; status=$?\n'
+    f'chmod ug+rw,o-w {sandbox.CONTAINER_OUT}/{GIT_COMMIT_FILE} {sandbox.CONTAINER_OUT}/{GIT_SOURCE_TAR}'
+    ' 2>/dev/null; exit $status'
+)
+
+
+def git_clone_env(protocol: str) -> dict:
+    """git's settings in the clone container: no system or user config, never
+    a password prompt, no LFS download, and only `protocol` ("https", or
+    "file" for the local test repository)."""
+    return {
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_GLOBAL": "/dev/null",
+        "GIT_TERMINAL_PROMPT": "0",
+        "GIT_LFS_SKIP_SMUDGE": "1",
+        "GIT_ALLOW_PROTOCOL": protocol,
+    }
+
+
+def git_clone_container_command(spec: PackageSpec, folder: Path,
+                                registry_dir: Path | None) -> tuple[str, list[str]]:
+    """(docker, args) of the clone container for this scan (sandbox.git_clone_container_args).
+
+    GitHub over https on Docker's bridge; with --registry-dir, the local bare
+    repository already copied to the temp folder, over file://, no network.
+    """
+    docker = shutil.which("docker") or "docker"
+    name = re.sub(r"[^A-Za-z0-9_.-]", "-", f"{folder.name}-{spec.slug}-git")
+    if registry_dir is None:
+        url, protocol, network = GITHUB_URL.format(name=spec.name), "https", GIT_CLONE_NETWORK
+    else:
+        url, protocol, network = f"file://{sandbox.CONTAINER_OUT}/{GIT_TEST_REPO}", "file", "none"
+    return docker, sandbox.git_clone_container_args(
+        folder, folder.stat().st_gid, GIT_CLONE_SCRIPT, url, spec.version,
+        git_clone_env(protocol), network, name)
+
+
+def _run_clone_container(spec: PackageSpec, docker: str, args: list[str]) -> None:
+    """Run the clone container; ScanError with git's output if it fails.
+    A container that runs too long is removed."""
+    name = args[args.index("--name") + 1]
+    try:
+        out = subprocess.run([docker, *args], stdin=subprocess.DEVNULL, capture_output=True,
+                             text=True, timeout=HOST_TIMEOUT_SECONDS)
+    except subprocess.TimeoutExpired:
+        sandbox.remove_container(name)  # killing `docker run` doesn't stop the container
+        raise ScanError(f"git clone container took longer than {HOST_TIMEOUT_SECONDS} s; not installed") from None
+    except OSError as exc:
+        raise ScanError(f"could not start the git clone container: {exc}") from None
+    log = (out.stdout + out.stderr).strip()[-INSTALL_LOG_CHARS:]
+    if out.returncode == 2:
+        raise ScanError(f"git fetch failed: commit {spec.version} not found in {spec.ecosystem}:{spec.name}, "
+                        f"or the repository can't be reached: {log}; not installed")
+    if out.returncode == 3:
+        raise ScanError(f"git fetch of {spec.version} gave another commit; not installed")
+    if out.returncode != 0:
+        raise ScanError(f"git clone container failed (exit {out.returncode}): {log}; not installed")
+
+
+def _download_github(spec, folder, multiarch, registry_dir) -> Prepared:
+    """(#190) The repository's tar at the exact commit, through the clone
+    container, plus its dependencies' wheels. git never runs on the host on
+    the repository's objects: the host only checks the tar (check_archive)
+    and reads pyproject.toml out of it. Nothing is built here: the build
+    runs in the install sandbox (install())."""
+    # Group-writable and setgid, as for the npm download container (#138):
+    # the container's user gets this folder's group, so it can write here.
+    folder.chmod(0o2775)
+    if registry_dir is not None:
+        # Our own test repository (scripts/build_test_packages.py): a bare
+        # repository, copied in and only readable for the container.
+        source = registry_dir / "git" / f"{spec.name}.git"
+        if not source.is_dir():
+            raise ScanError(f"{spec.name}.git is not in {registry_dir / 'git'}")
+        shutil.copytree(source, folder / GIT_TEST_REPO, symlinks=True)
+        for path in [folder / GIT_TEST_REPO, *(folder / GIT_TEST_REPO).rglob("*")]:
+            if not path.is_symlink():
+                path.chmod(0o755 if path.is_dir() else 0o644)
+    try:
+        _run_clone_container(spec, *git_clone_container_command(spec, folder, registry_dir))
+    finally:
+        shutil.rmtree(folder / GIT_TEST_REPO, ignore_errors=True)  # never mounted in the install
+    # The container may leave exactly these two files, as plain files.
+    left = sorted(p.name for p in folder.iterdir())
+    if left != sorted([GIT_COMMIT_FILE, GIT_SOURCE_TAR]):
+        raise ScanError(f"the git clone container left {left} in the temp folder, not only "
+                        f"{GIT_COMMIT_FILE} and {GIT_SOURCE_TAR}; not installed")
+    commit_file, tar = folder / GIT_COMMIT_FILE, folder / GIT_SOURCE_TAR
+    if not _plain_file_inside(commit_file, folder) or not _plain_file_inside(tar, folder):
+        raise ScanError(f"{GIT_COMMIT_FILE} and {GIT_SOURCE_TAR} must be plain files; not installed")
+    commit = commit_file.read_text(encoding="ascii", errors="replace")[:100].strip()
+    if not COMMIT_RE.match(commit):
+        raise ScanError(f"{GIT_COMMIT_FILE} doesn't hold a commit hash ({commit!r}); not installed")
+    check_archive(tar)  # before anything reads it (#133)
+    pyproject = _pyproject_from_tar(tar)
+    requirements = python_requirements(pyproject)
+    files = [tar]
+    if requirements:
+        # The dependencies and build requirements: wheels only, as for PyPI.
+        _run_host(pip_download_requirements_command(requirements, folder, multiarch, registry_dir),
+                  "pip download of the repository's dependencies (on the host)")
+        wheels = sorted(folder.glob("*.whl"))
+        for wheel in wheels:  # every dependency, before anything reads it (#133)
+            check_archive(wheel)
+        files += wheels
+    entries = {name: str(sandbox.CONTAINER_SITE / "bin" / name) for name in python_scripts(pyproject)}
+    return Prepared(spec, folder, files, entries, artifact=tar, commit=commit)
+
+
+def _pyproject_from_tar(tar: Path) -> dict:
+    """src/pyproject.toml from the checked tar, read without unpacking anything.
+    v1 scans Python repositories only: no pyproject.toml at the root -> ScanError."""
+    try:
+        with tarfile.open(tar, "r:") as archive:
+            found = [m for m in archive.getmembers() if m.name == "src/pyproject.toml"]
+            if not found:
+                raise ScanError("v1 scans Python repos (pyproject.toml at the root) only; not installed")
+            # extractfile() of a link would read another member: one plain file only.
+            member = archive.extractfile(found[0]) if len(found) == 1 and found[0].isfile() else None
+            if member is None:
+                raise ScanError("pyproject.toml is not one plain file; not installed")
+            return tomllib.loads(_read_member(member, "pyproject.toml").decode("utf-8"))
+    except (OSError, EOFError, tarfile.TarError, ValueError) as exc:  # TOMLDecodeError is a ValueError
+        raise ScanError(f"pyproject.toml can't be read ({exc}); not installed") from None
+
+
+# What pip would take for a file rather than a project name ("x.whl", "x.tar.gz").
+ARCHIVE_SUFFIXES = (".whl", ".zip", ".tar", ".gz", ".tgz", ".bz2", ".tbz", ".xz", ".txz", ".lz", ".tlz", ".lzma")
+
+
+def python_requirements(pyproject: dict) -> list[str]:
+    """The repository's [project.dependencies] and [build-system].requires,
+    each rebuilt from its parsed parts (name, extras, versions, marker), so the
+    raw text never reaches pip. Refused (ScanError, INCOMPLETE): no
+    [build-system] or [project], dynamic dependencies, and anything pip would
+    fetch from somewhere else than the index or read as an option or a file
+    (a URL, "pkg @ ...", "-r ...", a path, an archive name)."""
+    build_system, project = pyproject.get("build-system"), pyproject.get("project")
+    if not isinstance(build_system, dict):
+        raise ScanError("no [build-system] in pyproject.toml; v1 needs one; not installed")
+    if not isinstance(project, dict):
+        raise ScanError("no [project] in pyproject.toml; v1 needs one; not installed")
+    if "dependencies" in project.get("dynamic", []):
+        raise ScanError("pyproject.toml's dependencies are dynamic (only the build knows them); "
+                        "v1 needs them listed; not installed")
+    texts = list(project.get("dependencies", [])) + list(build_system.get("requires", []))
+    rebuilt = []
+    for text in texts:
+        try:
+            if not isinstance(text, str) or text.lstrip().startswith("-"):
+                raise InvalidRequirement("an option")
+            req = Requirement(text)
+        except InvalidRequirement:
+            raise ScanError(f"requirement {text!r} in pyproject.toml is not a plain package "
+                            "requirement; not installed") from None
+        if (req.url is not None or not PYPI_NAME_RE.match(req.name)
+                or req.name.lower().endswith(ARCHIVE_SUFFIXES)):
+            raise ScanError(f"requirement {text!r} in pyproject.toml is not a package from the index "
+                            "(a URL, a path or a file); not installed")
+        extras = f"[{','.join(sorted(req.extras))}]" if req.extras else ""
+        rebuilt.append(f"{req.name}{extras}{req.specifier}" + (f"; {req.marker}" if req.marker else ""))
+    return rebuilt
+
+
+# A console script's name: it becomes a file name in /package/site/bin.
+SCRIPT_NAME_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+
+
+def python_scripts(pyproject: dict) -> list[str]:
+    """[project.scripts] names (the console scripts the build will make).
+    Dynamic scripts, or a name that isn't a plain file name -> ScanError."""
+    project = pyproject.get("project") or {}
+    if "scripts" in project.get("dynamic", []):
+        raise ScanError("pyproject.toml's scripts are dynamic; v1 needs them listed; not installed")
+    names = sorted(project.get("scripts") or {})
+    for name in names:
+        if not SCRIPT_NAME_RE.match(name) or name in (".", ".."):
+            raise ScanError(f"script name {name!r} in pyproject.toml is not a plain file name; not installed")
+    return names
+
+
 def choose_entry(prepared: Prepared, wanted: str | None) -> tuple[str, str]:
     """(name, container path) of the program that starts the server.
 
@@ -685,8 +957,15 @@ def verify_hash(prepared: Prepared, registry_dir: Path | None, fetch=fetch_json)
     """Check the package's own artifact against the registry (#21).
 
     Returns the comparison (with "file" and "source") for the report, match or
-    not; the caller stops the scan on a mismatch.
+    not; the caller stops the scan on a mismatch. For a git repository (#190)
+    it is the commit check instead: the fetched commit equals the requested one.
     """
+    if prepared.spec.ecosystem == "github":
+        # (#190) No registry publishes a hash for a commit: the check is that
+        # the commit the clone container fetched is the one asked for.
+        return {"file": GIT_SOURCE_TAR, "source": "clone container (git rev-parse)",
+                "algorithm": "git commit", "ours": prepared.commit, "published": prepared.spec.version,
+                "match": prepared.commit == prepared.spec.version}
     metadata, source = published_metadata(prepared.spec, registry_dir, fetch)
     result = compare_hash(prepared.spec, prepared.artifact, metadata)
     name = prepared.labels.get(prepared.artifact, prepared.artifact.name)
@@ -742,6 +1021,13 @@ def install(prepared: Prepared, volume: str, trace_file: Path, log_file: Path) -
     if spec.ecosystem == "pypi":
         command, args = sandbox.scan_install_command(volume, prepared.folder, PIP_INSTALL_SCRIPT,
                                                      [f"{spec.name}=={spec.version}"], name=container)
+    elif spec.ecosystem == "github":
+        # (#190) pip builds the repository's tar here, in the sandbox: its
+        # build backend runs offline, traced and filtered (the install phase),
+        # with build requirements only from /download.
+        command, args = sandbox.scan_install_command(volume, prepared.folder, PIP_INSTALL_SCRIPT,
+                                                     [f"{sandbox.CONTAINER_DOWNLOAD}/{GIT_SOURCE_TAR}"],
+                                                     name=container)
     else:
         command, args = sandbox.scan_install_command(volume, prepared.folder, NPM_INSTALL_SCRIPT,
                                                      [], env=NPM_ENV, name=container)

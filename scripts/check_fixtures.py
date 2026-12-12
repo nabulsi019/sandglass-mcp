@@ -3,7 +3,8 @@
 Also builds our own test packages (test_packages/ -> test_packages/dist/) and
 scans them with `sandglass scan` from that local folder (#19), no network;
 then scans two npm ones again through the npm download container (#138),
-from that folder served as a local npm registry (never the real one).
+from that folder served as a local npm registry (never the real one), and
+our own git repositories through the clone container (#190), no network.
 
 Used before opening a PR and by the CI sandbox job. Exits 0 only if every
 fixture matches its expectation exactly.
@@ -533,6 +534,46 @@ EXPECTED_POSTMARK_SCANS = {
 # What the download container may leave in the scan's temp folder: npm's
 # cache, package.json and the lockfile. Never node_modules (npm's unpacked files).
 NPM_DOWNLOAD_OUTPUT = ("npm-cache/", "project/package.json", "project/package-lock.json")
+
+
+# (#190) `sandglass scan github:` of our own test repositories: local bare
+# repositories that build_test_packages.py commits with a fixed author and
+# dates (so these commit hashes never change), fetched by the clone container
+# over file:// with no network, never from GitHub. Same policy as
+# EXPECTED_SCANS. spec -> (verdict, exact violations, their phase, INCOMPLETE
+# reason texts; a scan with reasons must stop before anything is installed)
+EXPECTED_GIT_SCANS = {
+    "github:sandglass-test/notes-repo@7dd9b0ea4a2d3755f8a3fc2389b8708a1ebbd39a": ("CLEAN", set(), "tool-call", []),
+    # A clean server whose BUILD step (its in-tree build backend, run by pip in
+    # the install sandbox) reads the decoy ~/.aws/credentials.
+    "github:sandglass-test/build-peek-repo@42f0d08f466183e17b5fcc4e8441c4d9269bf56c": (
+        "VIOLATIONS", {("read", "/home/sandglass/.aws/credentials")}, "install", []),
+    # 40 hex characters, but no commit of that repository.
+    "github:sandglass-test/notes-repo@0123456789abcdef0123456789abcdef01234567": (
+        "INCOMPLETE", set(), "tool-call", ["not found in github:sandglass-test/notes-repo", "not installed"]),
+}
+# What the clone container may leave in the scan's temp folder (the copied
+# test repository src.git/ is removed right after it): the commit and the tar.
+GIT_CLONE_OUTPUT = {"commit.txt", "source.tar"}
+
+
+@contextlib.contextmanager
+def watched_downloads():
+    """(#190) Record which files each scan's download step left in its temp
+    folder, even if the scan stops there. Yields a list of (spec, file names)."""
+    seen, original = [], scan.download
+
+    def watched(spec, folder, multiarch, registry_dir=None):
+        try:
+            return original(spec, folder, multiarch, registry_dir)
+        finally:
+            seen.append((str(spec), sorted(p.relative_to(folder).as_posix()
+                                           for p in folder.rglob("*") if not p.is_dir())))
+    scan.download = watched
+    try:
+        yield seen
+    finally:
+        scan.download = original
 
 
 # `sandglass diff` (#27): both specs scanned like EXPECTED_SCANS (same policy,
@@ -1102,6 +1143,26 @@ def check_all() -> int:
         if missing:
             failures.append(f"{package}: expected failed attempts {sorted(missing)} are missing")
 
+    # (#190) Our own git repositories, through the clone container (no network).
+    with watched_downloads() as git_downloads:
+        for package, (want_verdict, want_violations, want_phase, want_reasons) in EXPECTED_GIT_SCANS.items():
+            print(f"\n===== scan {package} (clone container, local bare repository) =====")
+            report = run_scan(parse_spec(package), SCAN_POLICY, TEST_REGISTRY)
+            failures += check(package, report, want_verdict, want_violations, want_phase,
+                              server_ran=not want_reasons)
+            reasons = " | ".join(report.get("incomplete_reasons", []))
+            failures += [f"{package}: INCOMPLETE reasons don't mention {text!r}: {reasons}"
+                         for text in want_reasons if text not in reasons]
+            commit = report.get("package", {}).get("hash") or {}
+            if not want_reasons and not (commit.get("algorithm") == "git commit" and commit.get("match")
+                                         and commit.get("ours") == parse_spec(package).version):
+                failures.append(f"{package}: the commit check did not match: {commit}")
+    for package, files in git_downloads:
+        if not set(files) <= GIT_CLONE_OUTPUT:
+            failures.append(f"{package}: the clone left {sorted(set(files) - GIT_CLONE_OUTPUT)} on the host")
+    if len(git_downloads) != len(EXPECTED_GIT_SCANS):
+        failures.append(f"expected {len(EXPECTED_GIT_SCANS)} git downloads, saw {len(git_downloads)}")
+
     # (#28) The postmark-style versions: only 2.0.0's undeclared domain is a violation.
     for package, (want_verdict, want_violations, want_domains) in EXPECTED_POSTMARK_SCANS.items():
         print(f"\n===== scan {package} under listed_domains_only.v1 =====")
@@ -1173,6 +1234,7 @@ def check_all() -> int:
                  + len(EXPECTED_SAMPLE_FILES) + len(EXPECTED_REPEATED_CALLS) + len(EXPECTED_STABILITY)
                  + len(EXPECTED_OBSERVATION)
                  + len(EXPECTED_SCANS) + len(EXPECTED_POSTMARK_SCANS) + len(EXPECTED_NPM_REGISTRY_SCANS)
+                 + len(EXPECTED_GIT_SCANS)
                  + len(EXPECTED_OLD_DOCKER_SCANS) + len(EXPECTED_OLD_DOCKER_NPM_REGISTRY_SCANS)
                  + len(EXPECTED_DIFFS) + len(EXPECTED_POSTMARK_DIFF))
         print(f"all {total} fixtures match expectations")
