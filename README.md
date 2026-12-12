@@ -146,6 +146,9 @@ environment isn't seen. All of them: [docs/limitations.md](docs/limitations.md).
   verdicts, and how to run the tests.
 - [docs/results.md](docs/results.md): every number we quote, with its
   source: tests, fixtures, real-server scans, scan times, the outside review.
+- [docs/release.md](docs/release.md): the version number, the release
+  workflow, and how Sandglass finds its sandbox image (local, pulled by
+  digest, or built).
 
 ## Safety rules
 
