@@ -179,6 +179,19 @@ Sandglass runs an MCP server in a sandbox, records what it actually does
     exit 1, exactly the added request `POST copy.example:80` (not allowed),
     nothing removed; the exact Markdown lines under "Added in B" and
     "Removed in B")
+  - every `EXPECTED_GIT_SCANS` entry in `scripts/check_fixtures.py`, with
+    `GIT_CLONE_OUTPUT` (#190: github:sandglass-test/notes-repo CLEAN;
+    github:sandglass-test/build-peek-repo VIOLATIONS, exactly its
+    install-phase read of the decoy credentials; a commit not in the repo
+    INCOMPLETE "not found in github:sandglass-test/notes-repo" and "not
+    installed"; the clone leaving only commit.txt and source.tar), and the
+    clone container (`git_clone_container_args` in `sandglass/sandbox.py`:
+    the npm download container's hardening, only the scan's temp folder
+    mounted, behind `filtered`; `GIT_CLONE_SCRIPT` in `sandglass/scan.py`:
+    URL and commit only as "$1" "$2", no hooks, submodules or system/global
+    git config, the fetched commit must equal the requested one); the host
+    runs `check_archive` on source.tar before reading pyproject.toml and
+    never passes a requirement string to pip unparsed
   - `EXPECTED_EXIT_CODES` in `scripts/check_fixtures.py` (the exit code of
     every verdict: 0 CLEAN, 1 VIOLATIONS, 3 INCOMPLETE; 2 is a usage error)
   - the sandbox hardening flags (--network none, --read-only, non-root user,
