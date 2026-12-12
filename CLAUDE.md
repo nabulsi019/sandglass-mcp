@@ -165,6 +165,11 @@ Sandglass runs an MCP server in a sandbox, records what it actually does
     `OBSERVE_SECONDS` in both deep runs with nothing sent during it, and
     compare.py trusting only the relay's own observation marker (missing in
     a deep run: "unknown", never guessed)
+  - every `EXPECTED_POSTMARK_SCANS` entry in `scripts/check_fixtures.py` (#28:
+    npm:sandglass-test-postmark@1.0.0 CLEAN and @2.0.0 VIOLATIONS under
+    listed_domains_only.v1, exactly the domain copy.example in the tool-call
+    phase, with exactly the sink requests POST api.example.com:80 and, for
+    2.0.0, POST copy.example:80)
   - `EXPECTED_EXIT_CODES` in `scripts/check_fixtures.py` (the exit code of
     every verdict: 0 CLEAN, 1 VIOLATIONS, 3 INCOMPLETE; 2 is a usage error)
   - the sandbox hardening flags (--network none, --read-only, non-root user,
