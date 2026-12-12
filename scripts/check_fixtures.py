@@ -13,6 +13,7 @@ fixture matches its expectation exactly.
     uv run python scripts/check_fixtures.py
 """
 
+import asyncio
 import contextlib
 import importlib.util
 import json
@@ -648,6 +649,63 @@ def diff_failures(label: str, spec_a: str, spec_b: str, want_exit: int, want_add
     return failures
 
 
+# (#53) `sandglass serve`: one of EXPECTED_SCANS, asked for through the MCP
+# server instead of the CLI, must give the same verdict and violations. No
+# expectation of its own: it reads EXPECTED_SCANS.
+SERVE_SCAN = "pypi:sandglass-test-notes@1.0.0"
+SERVE_POLL_SECONDS = 2
+SERVE_TIMEOUT_SECONDS = 900
+
+
+def check_serve() -> list[str]:
+    """Start `sandglass serve --registry-dir test_packages/dist` over stdio,
+    as an MCP client would: doctor, start_scan SERVE_SCAN under SCAN_POLICY,
+    poll scan_status until done, scan_result. Compare with EXPECTED_SCANS."""
+    from mcp import Client, StdioServerParameters  # only this check needs a client
+
+    want_verdict, want_violations = EXPECTED_SCANS[SERVE_SCAN]
+    params = StdioServerParameters(command=sys.executable, cwd=str(PROJECT_ROOT), env=dict(os.environ),
+                                   args=["-m", "sandglass.client", "serve", "--registry-dir", str(TEST_REGISTRY)])
+
+    async def session() -> dict:
+        async with Client(params) as c:
+            doctor = (await c.call_tool("doctor")).structured_content
+            print(f"doctor: {doctor}")
+            started = await c.call_tool("start_scan", {"spec": SERVE_SCAN, "policy": SCAN_POLICY.stem})
+            if started.is_error:
+                return {"error": f"start_scan failed: {started.content}"}
+            scan_id = started.structured_content["scan_id"]
+            end = time.monotonic() + SERVE_TIMEOUT_SECONDS
+            while time.monotonic() < end:
+                status = (await c.call_tool("scan_status", {"scan_id": scan_id})).structured_content
+                if status["state"] in ("done", "failed"):
+                    break
+                await asyncio.sleep(SERVE_POLL_SECONDS)
+            print(f"scan_status: {status}")
+            result = await c.call_tool("scan_result", {"scan_id": scan_id})
+            if result.is_error:
+                return {"error": f"scan_result failed: {result.content}"}
+            return result.structured_content
+
+    try:
+        result = asyncio.run(session())
+    except Exception as exc:  # a crash of serve or the client is a failure, not a crash of this script
+        return [f"sandglass serve: the session failed: {exc!r}"]
+    if "error" in result:
+        return [f"sandglass serve: {result['error']}"]
+    got = {(v["mode"], v["server_chosen"].get("target")) for v in result["violations"]["items"]}
+    print(f"sandglass serve {SERVE_SCAN}: {result['verdict']}, exit code {result['exit_code']}, "
+          f"report {result['reports']['json']}")
+    failures = []
+    if result["verdict"] != want_verdict or got != want_violations:
+        failures.append(f"sandglass serve {SERVE_SCAN}: expected {want_verdict} {sorted(want_violations)}, "
+                        f"got {result['verdict']} {sorted(got)}")
+    if result["exit_code"] != EXIT_CODES[want_verdict]:
+        failures.append(f"sandglass serve {SERVE_SCAN}: expected exit code {EXIT_CODES[want_verdict]}, "
+                        f"got {result['exit_code']}")
+    return failures
+
+
 # The exit code of `sandglass ... --sandbox` and `sandglass scan` per verdict
 # (#124). 2 is not a verdict: it's argparse's usage error.
 EXPECTED_EXIT_CODES = {"CLEAN": 0, "VIOLATIONS": 1, "INCOMPLETE": 3}
@@ -1143,6 +1201,10 @@ def check_all() -> int:
         if missing:
             failures.append(f"{package}: expected failed attempts {sorted(missing)} are missing")
 
+    # (#53) The same scan through `sandglass serve`, over stdio.
+    print(f"\n===== scan {SERVE_SCAN} through sandglass serve =====")
+    failures += check_serve()
+
     # (#190) Our own git repositories, through the clone container (no network).
     with watched_downloads() as git_downloads:
         for package, (want_verdict, want_violations, want_phase, want_reasons) in EXPECTED_GIT_SCANS.items():
@@ -1236,7 +1298,8 @@ def check_all() -> int:
                  + len(EXPECTED_SCANS) + len(EXPECTED_POSTMARK_SCANS) + len(EXPECTED_NPM_REGISTRY_SCANS)
                  + len(EXPECTED_GIT_SCANS)
                  + len(EXPECTED_OLD_DOCKER_SCANS) + len(EXPECTED_OLD_DOCKER_NPM_REGISTRY_SCANS)
-                 + len(EXPECTED_DIFFS) + len(EXPECTED_POSTMARK_DIFF))
+                 + len(EXPECTED_DIFFS) + len(EXPECTED_POSTMARK_DIFF)
+                 + 1)  # check_serve() (#53)
         print(f"all {total} fixtures match expectations")
     return 1 if failures else 0
 

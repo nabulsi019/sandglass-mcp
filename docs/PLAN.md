@@ -102,11 +102,11 @@ Done when:
 ## Phase 4: connect
 
 **#53 `sandglass serve`.** Done when:
-- [ ] `sandglass serve` is a stdio MCP server (no network listener) with the tools `doctor`, `start_scan`, `scan_status`, `scan_result` and `diff`.
-- [ ] `start_scan` returns a scan id at once; no tool call blocks longer than 30 s (tested).
-- [ ] An exact version or commit is required (same parser as the CLI).
-- [ ] `scan_result` returns structured fields only (verdict, violations with evidence fields, not-tested list, report paths including HTML and PDF), never raw text written by the scanned server; tested with a hostile tool result.
-- [ ] A test gets the same verdict for a test package through `serve` as through the CLI.
+- [x] `sandglass serve` is a stdio MCP server (no network listener) with the tools `doctor`, `start_scan`, `scan_status`, `scan_result` and `diff`.
+- [x] `start_scan` returns a scan id at once; no tool call blocks longer than 30 s (tested).
+- [x] An exact version or commit is required (same parser as the CLI).
+- [x] `scan_result` returns structured fields only (verdict, violations with evidence fields, not-tested list, report paths including HTML and PDF), never raw text written by the scanned server; tested with a hostile tool result.
+- [x] A test gets the same verdict for a test package through `serve` as through the CLI.
 
 **#191 Claude skill `/sandglass-scan`.** Done when:
 - [ ] `.claude/skills/sandglass-scan/SKILL.md` (and a plugin manifest) says to run doctor, start_scan, poll scan_status, and end with the verdict, what wasn't tested and the PDF path.
