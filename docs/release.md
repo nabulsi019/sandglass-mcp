@@ -25,7 +25,12 @@ and the package:
 | Job | When it runs | What it does |
 |---|---|---|
 | `build-dist` | every `v*` tag push | fails if the tag isn't `v` + the version or `image_digests.json` has no digest for it; `uv build`; checks the wheel and sdist (`scripts/check_dist.py --require-digest`); installs the wheel in a fresh venv outside the checkout and checks `sandglass --version`; uploads `dist/` as an artifact. Publishes nothing. |
-| `publish-pypi` | only when the owner starts it by hand (Actions → PyPI → Run workflow, "Use workflow from" the `vX` **tag**) and approves the `pypi` environment | refuses unless the ref is a tag, its commit is on `main`, the tag is `v` + the version and the digest is recorded; the same build and checks; then PyPI trusted publishing (`pypa/gh-action-pypi-publish`, a short-lived OIDC token: no token or secret in the repository) |
+| `build` | only when the owner starts it by hand (Actions → PyPI → Run workflow, "Use workflow from" the `vX` **tag**) | refuses unless the ref is a tag, its commit is on `main`, the tag is `v` + the version and the digest is recorded; the same build and checks; uploads `dist/` as the `pypi-dist` artifact. Has no `id-token`, so nothing in it can publish. |
+| `publish-pypi` | after `build`, once the owner approves the `pypi` environment | downloads `pypi-dist` and only runs PyPI trusted publishing (`pypa/gh-action-pypi-publish`, pinned to a commit of `release/v1`; a short-lived OIDC token: no token or secret in the repository) |
+
+`build` and `publish-pypi` run only in this repository and only when both
+the actor and the triggering actor (whoever started or re-runs the run) are
+the owner.
 
 On every PR, [`.github/workflows/package.yml`](../.github/workflows/package.yml)
 (job `wheel`, not required) runs the same build, contents check (without

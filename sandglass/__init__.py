@@ -10,10 +10,11 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 
 def is_checkout(root: Path | None = None) -> bool:
-    """(#51) True in a repository checkout (pyproject.toml next to
-    sandglass/), False for an installed wheel, where PROJECT_ROOT is
+    """(#51) True in a repository checkout (pyproject.toml and the Dockerfile
+    next to sandglass/), False for an installed wheel, where PROJECT_ROOT is
     site-packages: no fixtures, no Dockerfile, no reports/ folder of ours."""
-    return ((root or PROJECT_ROOT) / "pyproject.toml").is_file()
+    root = root or PROJECT_ROOT
+    return (root / "pyproject.toml").is_file() and (root / "Dockerfile").is_file()
 
 
 def _version() -> str:

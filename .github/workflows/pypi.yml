@@ -1,15 +1,17 @@
 # PyPI release (#51). Its own file, apart from release.yml, so one "Run
 # workflow" click can never publish both the image and the package.
-# Two jobs, see docs/release.md:
+# Three jobs, see docs/release.md:
 #   build-dist    on every `v*` tag: the tag must equal pyproject.toml's
 #                 version and image_digests.json must record that version's
 #                 image; builds the sdist and wheel, checks them, installs the
 #                 wheel in a fresh venv and runs `sandglass --version`.
 #                 Uploads dist/ as an artifact. Nothing is published.
-#   publish-pypi  ONLY when the owner starts it by hand (workflow_dispatch)
-#                 on a `vX` tag of a commit on main, in the `pypi`
-#                 environment he approves: the same checks, then PyPI trusted
-#                 publishing (OIDC). No token anywhere in the repository.
+#   build         ONLY when the owner starts it by hand (workflow_dispatch)
+#                 on a `vX` tag of a commit on main: the same checks and
+#                 build, uploaded as the `pypi-dist` artifact. No id-token.
+#   publish-pypi  after `build`, in the `pypi` environment the owner
+#                 approves: downloads `pypi-dist` and only publishes it with
+#                 PyPI trusted publishing (OIDC). No token anywhere.
 # Not a required check: ci.yml and sandbox.yml are unchanged.
 name: PyPI
 
@@ -65,19 +67,17 @@ jobs:
           name: dist
           path: dist/
 
-  publish-pypi:
-    # Only the owner, only by hand, only in this repository (never a fork),
-    # and only after he approves the `pypi` environment.
+  build:
+    # The dispatch's build, WITHOUT id-token: nothing here can publish.
+    # Same guards as publish-pypi: only the owner (who started the run and
+    # who re-runs it), only by hand, only in this repository (never a fork).
     if: >-
       github.event_name == 'workflow_dispatch' &&
       github.repository == 'nabulsi019/sandglass-mcp' &&
-      github.actor == 'nabulsi019'
+      github.actor == 'nabulsi019' &&
+      github.triggering_actor == 'nabulsi019'
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    environment: pypi
-    permissions:
-      contents: read
-      id-token: write   # PyPI trusted publishing: a short-lived OIDC token, no secret
     steps:
       - uses: actions/checkout@v5
         with:
@@ -122,5 +122,30 @@ jobs:
             echo "::error::expected 'sandglass $version', got '$got'"
             exit 1
           fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pypi-dist
+          path: dist/
+
+  publish-pypi:
+    # Only publishes the files the build job checked. Same guards, and only
+    # after the owner approves the `pypi` environment.
+    needs: build
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'nabulsi019/sandglass-mcp' &&
+      github.actor == 'nabulsi019' &&
+      github.triggering_actor == 'nabulsi019'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: pypi
+    permissions:
+      contents: read
+      id-token: write   # PyPI trusted publishing: a short-lived OIDC token, no secret
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: pypi-dist
+          path: dist/
       - name: Publish to PyPI (trusted publishing)
-        uses: pypa/gh-action-pypi-publish@release/v1
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # release/v1

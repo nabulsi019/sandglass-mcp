@@ -43,6 +43,10 @@ def run_main(monkeypatch, *argv) -> int:
 def test_this_repository_is_a_checkout(tmp_path):
     assert is_checkout()
     assert not is_checkout(tmp_path)  # e.g. site-packages: no pyproject.toml
+    (tmp_path / "pyproject.toml").write_text("")
+    assert not is_checkout(tmp_path)  # a pyproject.toml alone isn't a checkout
+    (tmp_path / "Dockerfile").write_text("")
+    assert is_checkout(tmp_path)
 
 
 def test_reports_stay_in_the_checkout():
