@@ -56,6 +56,52 @@ With `--sandbox`, and for `sandglass scan`, the exit code is the verdict:
 
 So a script can tell "called wrong" from "the run can't be trusted" (#124).
 
+## Reports: JSON, Markdown, HTML and PDF
+
+Every run with `--sandbox`, and every `sandglass scan`, writes three files
+with the same name in `reports/`: `<server>_<timestamp>.json`, `.md` and
+`.html` (#50). The HTML report is one self-contained file: one inline
+style, no scripts, no external CSS, fonts or images, and a
+Content-Security-Policy (`default-src 'none'`) so it can't load or run
+anything. Its five sections:
+
+1. **Summary**: the verdict (with the coverage summary), depth, duration,
+   counts, the INCOMPLETE reasons and the notes.
+2. **Policy applied**: the policy's name, description and every list in it,
+   and the container baseline.
+3. **What was checked**: the tool calls and their inputs, coverage, the
+   network (isolation check, sink requests, DNS names), programs run,
+   failed attempts, probes and, for a scan, the package. If the server
+   never ran, it says so instead.
+4. **Violations with evidence**: one item per entry, by phase, with the
+   strace line.
+5. **What was NOT tested**: the tools that didn't run normally, what a quick
+   scan leaves out, and the limits of every run (only these inputs, only
+   while traced, a local sink and NXDOMAIN instead of real answers, other
+   versions not covered). A person makes the decision.
+
+Every string from the server or its trace (tool names, results, paths,
+evidence) is HTML-escaped. The JSON report is unchanged: the HTML is built
+from it.
+
+```bash
+uv run sandglass test_servers/overreach_notes_server.py --policy policies/notes_readonly.yaml --sandbox --pdf
+uv run sandglass scan pypi:<package>@<exact-version> --policy <policy.yaml> --pdf
+```
+
+`--pdf` (with `--sandbox`, or for `sandglass scan`) also writes
+`<server>_<timestamp>.pdf` from the HTML, on your machine, with the first
+of these that works: Playwright (`chromium_sandbox=True`, every request
+but the file itself aborted), a Chrome or Chromium binary (headless, a
+fresh profile, no background networking, a proxy and host rules that go
+nowhere), or WeasyPrint (fetches no URL). None of them is a Sandglass
+dependency. Chrome's own sandbox is never turned off, so as root (e.g. in
+some containers) Chrome refuses to start. If no engine works, the run
+prints `PDF not written: no PDF engine worked (...)` naming each one, and
+the exit code is still the verdict's. `--pdf` without `--sandbox` is a
+usage error (`2`); `sandglass diff` has no `--pdf` (its two scans each
+write their HTML).
+
 ## Scanning a published package
 
 ```bash

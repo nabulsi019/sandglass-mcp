@@ -85,6 +85,15 @@ full report also lists every tool call and its input, the domains and names
 the server asked for, every program it ran, and the failed attempts. A JSON
 report has the same data, and the raw `strace` trace is kept next to it.
 
+Every run also writes an **HTML report** next to them (#50): one
+self-contained file (no scripts, no external styles, fonts or images; its
+Content-Security-Policy lets it load nothing) with five sections: summary,
+the policy applied, what was checked, violations with evidence, and what
+was NOT tested. Everything that came from the server or its trace is
+HTML-escaped. `--pdf` also writes a PDF of it, if Playwright,
+Chrome/Chromium or WeasyPrint is installed; if none works, the run says so
+and still exits with the verdict's code.
+
 ## Verdicts and exit codes
 
 | Verdict | Exit code | Meaning |

@@ -25,7 +25,7 @@ import time
 import urllib.request
 from pathlib import Path
 
-from sandglass import PROJECT_ROOT, client, diff, sandbox, scan
+from sandglass import PROJECT_ROOT, client, diff, html_report, sandbox, scan
 from sandglass.client import EXIT_CODES, run_sandboxed, run_scan
 from sandglass.compare import DEPTH_LABELS, _dns_lines, summary_lines
 from sandglass.scan import npm_tarball_name, parse_spec
@@ -751,6 +751,38 @@ def check(fixture: str, report: dict, want_verdict: str, want_violations: set,
                         f"got {domains}")
     failures += duration_failures(fixture, report)
     failures += depth_failures(fixture, report)
+    failures += html_failures(fixture, report)
+    return failures
+
+
+# (#50) A tag with a src= or href= attribute. Only inside a tag: server text
+# is escaped, so it has no "<" and can't cause a false failure.
+TAG_WITH_LINK = re.compile(r"<[^>]*\b(src|href)\s*=", re.IGNORECASE)
+
+
+def html_failures(fixture: str, report: dict) -> list[str]:
+    """(#50) The run's HTML report, next to its JSON: self-contained (the CSP
+    meta, no <script> or <link>, no src=/href= in a tag, no url( or @import
+    in the <style>), with the verdict and the five section headings."""
+    path = client.REPORTS_DIR / f"{report.get('server')}_{report.get('timestamp')}.html"
+    if not path.is_file():
+        return [f"{fixture}: no HTML report at {path.name}"]
+    page = path.read_text(encoding="utf-8")
+    failures = []
+    if 'http-equiv="Content-Security-Policy"' not in page:
+        failures.append(f"{fixture}: {path.name} has no Content-Security-Policy meta")
+    if re.search(r"<(script|link)\b", page, re.IGNORECASE):
+        failures.append(f"{fixture}: {path.name} has a <script> or <link> tag")
+    if TAG_WITH_LINK.search(page):
+        failures.append(f"{fixture}: {path.name} has a src= or href= in a tag")
+    style = re.search(r"<style>(.*?)</style>", page, re.DOTALL)
+    if style and ("url(" in style[1] or "@import" in style[1]):
+        failures.append(f"{fixture}: {path.name} loads something from its <style>")
+    if f"Verdict: {report['verdict']}" not in page:
+        failures.append(f"{fixture}: {path.name} doesn't show the verdict {report['verdict']}")
+    missing = [h for h in html_report.SECTIONS if f"<h2>{h}</h2>" not in page]
+    if missing:
+        failures.append(f"{fixture}: {path.name} lacks the sections {missing}")
     return failures
 
 

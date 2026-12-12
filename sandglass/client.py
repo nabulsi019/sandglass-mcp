@@ -6,7 +6,8 @@ each tool once with a valid, harmless input built from its JSON schema
 
 With --sandbox, the server runs inside Docker under strace instead, and
 afterwards the trace is compared with the policy and a report is written
-to reports/<server>_<timestamp>.json and .md.
+to reports/<server>_<timestamp>.json, .md and .html (#50); --pdf also
+writes a .pdf of the HTML.
 
 Usage:
     uv run python -m sandglass.client <server.py> [--policy <policy.yaml>] [--sandbox]
@@ -38,7 +39,7 @@ from mcp import ClientSession, StdioServerParameters, stdio_client
 from mcp.shared.exceptions import MCPError
 from mcp.types import REQUEST_TIMEOUT, CallToolResult, TextContent, Tool
 
-from sandglass import PROJECT_ROOT, diff, sandbox, scan
+from sandglass import PROJECT_ROOT, diff, html_report, sandbox, scan
 from sandglass.compare import (build_report, compare, compare_install, not_run, setup_line, summary_lines,
                                with_install, with_second_run, write_reports)
 from sandglass.inputs import (DEFAULT_MODE, MAX_VARIANTS, MODES, InputError, arguments_of, build_arguments,
@@ -511,10 +512,11 @@ def run_host(server_script: Path, inputs_mode: str = DEFAULT_MODE) -> None:
 
 def run_sandboxed(server_script: Path, policy_path: Path, server_args: list[str] = (),
                   server_env: dict | None = None, inputs_mode: str = DEFAULT_MODE,
-                  depth: str = DEFAULT_DEPTH) -> dict:
+                  depth: str = DEFAULT_DEPTH, pdf: bool = False) -> dict:
     """Run the server in Docker under strace, compare, write and return the report.
     `server_args`, `server_env`: --server-arg and --env (#144), already checked.
-    `inputs_mode`: --inputs (#145). `depth`: "quick" or "deep" (--deep, #170)."""
+    `inputs_mode`: --inputs (#145). `depth`: "quick" or "deep" (--deep, #170).
+    `pdf`: also write a PDF of the HTML report (--pdf, #50)."""
     durations = Durations()  # no download or install phase in fixture mode (#156)
     timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     server = server_script.stem
@@ -542,14 +544,16 @@ def run_sandboxed(server_script: Path, policy_path: Path, server_args: list[str]
         **WORKDIR_MAPPING,
     }
     return _trace_and_report(server, timestamp, command, args, policy, runtime, multiarch,
-                             path_mapping, durations, setup=setup, server_env=server_env, depth=depth)
+                             path_mapping, durations, setup=setup, server_env=server_env, depth=depth,
+                             pdf=pdf)
 
 
 def _trace_and_report(server: str, timestamp: str, command: str, args: list[str], policy: Policy,
                       runtime: str, multiarch: str, path_mapping: dict, durations: Durations,
                       package: dict | None = None,
                       install: dict | None = None, setup: dict | None = None,
-                      server_env: dict | None = None, depth: str = DEFAULT_DEPTH) -> dict:
+                      server_env: dict | None = None, depth: str = DEFAULT_DEPTH,
+                      pdf: bool = False) -> dict:
     """Run the docker command under strace, compare, write and return the report.
 
     Shared by fixture mode (run_sandboxed) and scan mode (run_scan). The
@@ -559,6 +563,7 @@ def _trace_and_report(server: str, timestamp: str, command: str, args: list[str]
     `server_env` the --env values, given only to the docker command's own
     environment (its -e NAME copies them into the container). `durations`
     gets the run and analysis phases (#156). `depth`: "quick" or "deep" (#170).
+    `pdf`: also write a PDF of the HTML report (#50).
     """
     if setup:
         print(f"Server setup: {setup_line(setup)}")
@@ -598,7 +603,7 @@ def _trace_and_report(server: str, timestamp: str, command: str, args: list[str]
                         + (f" (run 2: {trace_file_2})" if trace_file_2 else "")}
         report = build_report(server, timestamp, policy, session, result, trace_file,
                               path_mapping, _baseline(policy, runtime, multiarch), package, setup, depth)
-    return _write_and_print(report, durations)
+    return _write_and_print(report, durations, pdf)
 
 
 def _traced_session(params: StdioServerParameters, server: str, trace_file: Path, inputs_mode: str,
@@ -645,20 +650,34 @@ def _baseline(policy: Policy, runtime: str, multiarch: str) -> dict:
     }
 
 
-def _write_and_print(report: dict, durations: Durations) -> dict:
-    """Write the JSON + Markdown report and print the summary. The total
-    duration (#156) ends here, just before the report is written."""
+def _write_and_print(report: dict, durations: Durations, pdf: bool = False) -> dict:
+    """Write the JSON, Markdown and HTML report (#50) and print the summary.
+    The total duration (#156) ends here, just before the report is written.
+    `pdf` (--pdf): also a PDF of the HTML; if none can be made the run says
+    why, and the verdict and exit code stay the same."""
     report["durations"] = durations.record()
     json_path, md_path = write_reports(report, REPORTS_DIR)
+    html_path = html_report.write_html(report, REPORTS_DIR)
     print()
     # Network events grouped per domain / lookup / address (#141), like the Markdown.
     for line in summary_lines(report):
         print(line)
-    shown = [p.relative_to(PROJECT_ROOT) if p.is_relative_to(PROJECT_ROOT) else p
-             for p in (json_path, md_path)]
+    shown = [_shown(p) for p in (json_path, md_path, html_path)]
     print(f"Report: {shown[0]}")
     print(f"        {shown[1]}")
+    print(f"        {shown[2]}")
+    if pdf:
+        try:
+            pdf_path, message = html_report.write_pdf(html_path)
+        except Exception as exc:  # write_pdf doesn't raise; never let a PDF change the outcome
+            pdf_path, message = None, f"{type(exc).__name__}: {exc}"
+        print(f"        {_shown(pdf_path)} ({message})" if pdf_path else f"PDF not written: {message}")
     return report
+
+
+def _shown(path: Path) -> Path:
+    """A report path as printed: relative to the project when inside it."""
+    return path.relative_to(PROJECT_ROOT) if path.is_relative_to(PROJECT_ROOT) else path
 
 
 # ---------------------------------------------------------------------------
@@ -679,12 +698,13 @@ def _scan_policy(policy_path: Path, server_path: str, multiarch: str, runtime: s
 def run_scan(spec: scan.PackageSpec, policy_path: Path, registry_dir: Path | None = None,
              entry: str | None = None, server_args: list[str] = (),
              server_env: dict | None = None, inputs_mode: str = DEFAULT_MODE,
-             depth: str = DEFAULT_DEPTH) -> dict:
+             depth: str = DEFAULT_DEPTH, pdf: bool = False) -> dict:
     """Download (host), install (sandbox), run and trace one package; return the report.
 
     Any failing step makes a report too, with verdict INCOMPLETE and the reason.
     `server_args`, `server_env`: --server-arg and --env (#144), already checked.
     `inputs_mode`: --inputs (#145). `depth`: "quick" or "deep" (--deep, #170).
+    `pdf`: also write a PDF of the HTML report (--pdf, #50).
     """
     durations = Durations()  # every phase can happen here (#156)
     server_env = server_env or {}
@@ -758,7 +778,7 @@ def run_scan(spec: scan.PackageSpec, policy_path: Path, registry_dir: Path | Non
                         report = build_report(spec.slug, timestamp, policy, new_session_record(),
                                               with_install(not_run(None), install), None, {},
                                               _baseline(policy, runtime, multiarch), package, setup, depth)
-                    return _write_and_print(report, durations)
+                    return _write_and_print(report, durations, pdf)
 
                 command, args = sandbox.scan_run_command(volume, server_path, runtime,
                                                          server_args, list(server_env),
@@ -772,7 +792,7 @@ def run_scan(spec: scan.PackageSpec, policy_path: Path, registry_dir: Path | Non
                 }
                 return _trace_and_report(spec.slug, timestamp, command, args, policy, runtime,
                                          multiarch, path_mapping, durations, package, install=install,
-                                         setup=setup, server_env=server_env, depth=depth)
+                                         setup=setup, server_env=server_env, depth=depth, pdf=pdf)
             finally:
                 sandbox.remove_volume(volume)
         except scan.ScanError as exc:
@@ -781,7 +801,7 @@ def run_scan(spec: scan.PackageSpec, policy_path: Path, registry_dir: Path | Non
                                   not_run(str(exc)), None, {}, _baseline(policy, runtime, multiarch),
                                   package, setup, depth)
             # No analysis phase: there was no trace to read (#156).
-            return _write_and_print(report, durations)
+            return _write_and_print(report, durations, pdf)
 
 
 def add_setup_arguments(parser: argparse.ArgumentParser) -> None:
@@ -799,6 +819,20 @@ def add_setup_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--deep", action="store_true",
                         help="deep scan (#170): a time budget of 30 s per tool (at least 120 s, "
                              "at most 600 s) instead of the quick scan's 120 s for all calls")
+
+
+def add_pdf_argument(parser: argparse.ArgumentParser) -> None:
+    """--pdf (#50), for `sandglass scan` and --sandbox (not `sandglass diff`)."""
+    parser.add_argument("--pdf", action="store_true",
+                        help="also write a PDF of the HTML report, with Playwright, Chrome/Chromium "
+                             "or WeasyPrint if one is installed; if none works the run says so and "
+                             "the exit code is still the verdict's")
+
+
+def pdf_argument(pdf: bool) -> dict:
+    """`pdf=` for a call, only with --pdf (#50): without it, run_scan() and
+    run_sandboxed() are called exactly as before."""
+    return {"pdf": True} if pdf else {}
 
 
 def checked_env(parser: argparse.ArgumentParser, args: argparse.Namespace) -> dict[str, str]:
@@ -825,6 +859,7 @@ def scan_main(argv: list[str]) -> None:
                         help="a local folder of test packages (e.g. test_packages/dist) "
                              "to use instead of PyPI/npm")
     add_setup_arguments(parser)
+    add_pdf_argument(parser)
     args = parser.parse_args(argv)
     server_env = checked_env(parser, args)
 
@@ -845,7 +880,8 @@ def scan_main(argv: list[str]) -> None:
 
     try:
         report = run_scan(spec, args.policy, registry_dir, args.entry, args.server_arg, server_env,
-                          args.inputs, **depth_argument("deep" if args.deep else DEFAULT_DEPTH))
+                          args.inputs, **depth_argument("deep" if args.deep else DEFAULT_DEPTH),
+                          **pdf_argument(args.pdf))
     except sandbox.SandboxError as exc:
         print(f"Sandbox error: {exc}", file=sys.stderr)
         sys.exit(EXIT_CODES["INCOMPLETE"])
@@ -975,12 +1011,15 @@ def main() -> None:
     parser.add_argument("--sandbox", action="store_true",
                         help="run in Docker under strace and write a report")
     add_setup_arguments(parser)
+    add_pdf_argument(parser)
     args = parser.parse_args()
     server_env = checked_env(parser, args)
     if (args.server_arg or server_env) and not args.sandbox:
         parser.error("--server-arg and --env need --sandbox")
     if args.deep and not args.sandbox:
         parser.error("--deep needs --sandbox")
+    if args.pdf and not args.sandbox:
+        parser.error("--pdf needs --sandbox")
 
     # The server path is a normal CLI argument, so it's relative to the CWD.
     # (Paths INSIDE the policy file are relative to the project root instead.)
@@ -995,7 +1034,8 @@ def main() -> None:
             parser.error("--sandbox only mounts the project, so the server must be inside it")
         try:
             report = run_sandboxed(server_script, args.policy, args.server_arg, server_env, args.inputs,
-                                   **depth_argument("deep" if args.deep else DEFAULT_DEPTH))
+                                   **depth_argument("deep" if args.deep else DEFAULT_DEPTH),
+                                   **pdf_argument(args.pdf))
         except sandbox.SandboxError as exc:
             # No sandbox -> nothing observed -> never "clean".
             print(f"Sandbox error: {exc}", file=sys.stderr)
