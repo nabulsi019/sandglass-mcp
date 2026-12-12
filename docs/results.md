@@ -1,10 +1,10 @@
 # Results
 
-Last updated: 2026-12-12, main after v0.5.1 (package version 0.6.0, not tagged yet)
+Last updated: 2026-12-12, version v0.6.0
 
 Every number Sandglass's documents quote, with where it comes from and when
 it was measured. The test and fixture numbers below are from `main` at
-`4b78ca8` (2026-12-12, the merge of PR #216, the last change of phase 3;
+`e563a73` (2026-12-12, the merge of PR #221, the last change of v0.6.0;
 this page's PR changes documents only). The other numbers are unchanged
 since v0.4.2 and come from the two real-scan documents this page links to. Anything not measured is marked
 "not measured yet".
@@ -23,11 +23,11 @@ since v0.4.2 and come from the two real-scan documents this page links to. Anyth
 
 | Number | Value | Source | Date |
 |---|---|---|---|
-| Unit tests | 1120 passed | `uv run pytest` at `4b78ca8` in CI ([CI run 49034665804](https://github.com/nabulsi019/sandglass-mcp/actions/runs/49034665804): `1120 passed, 8 warnings in 82.30s`) | 2026-12-12 |
-| Fixture runs | 66, all match | `uv run python scripts/check_fixtures.py` at `4b78ca8` in CI ([Sandbox run 49034665774](https://github.com/nabulsi019/sandglass-mcp/actions/runs/49034665774)): `all 66 fixtures match expectations`. Not yet rerun on the owner's Mac. | 2026-12-12 |
+| Unit tests | 1172 passed | `uv run pytest` at `e563a73` in CI ([CI run 49041198441](https://github.com/nabulsi019/sandglass-mcp/actions/runs/49041198441): `1172 passed, 8 warnings in 87.17s`) | 2026-12-12 |
+| Fixture runs | 67, all match | `uv run python scripts/check_fixtures.py` at `e563a73` in CI ([Sandbox run 49041198452](https://github.com/nabulsi019/sandglass-mcp/actions/runs/49041198452)): `all 67 fixtures match expectations`. Not yet rerun on the owner's Mac. | 2026-12-12 |
 
 The unit tests check the parser, the policy rules and the report on
-hand-written traces, without Docker. The 66 fixture runs are servers and
+hand-written traces, without Docker. The 67 fixture runs are servers and
 packages we wrote, each run through the real sandbox and tracer, and each
 must give an exact verdict and exact violations:
 
@@ -53,7 +53,10 @@ must give an exact verdict and exact violations:
 - 3 scans of our own git test repositories (v0.6.0, #190), fetched over
   file:// in the clone container: one CLEAN, one whose build backend reads
   the decoy credentials (VIOLATIONS, install phase), and a commit that isn't
-  in the repository (INCOMPLETE, never installed).
+  in the repository (INCOMPLETE, never installed);
+- 1 scan through `sandglass serve` (v0.6.0, #53): our notes test package
+  scanned over the MCP server's own tools must give the same verdict
+  (CLEAN) as the CLI.
 
 The full list, with every expected verdict, is in [fixtures.md](fixtures.md).
 
