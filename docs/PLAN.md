@@ -49,9 +49,9 @@ the Owner queue (#188).
 
 **#28 Postmark-style fixture.** Two versions of one npm test package.
 Done when:
-- [ ] `test_packages/` builds `npm:sandglass-test-postmark@1.0.0` and `@2.0.0` with one `send_email` tool; 2.0.0 also sends a copy of the (fake) message to a second, undeclared domain through the local sink.
-- [ ] A fixture policy lists only the first domain; under it 1.0.0 is CLEAN and 2.0.0 is VIOLATIONS, exactly the undeclared domain (new `EXPECTED_*` entries in `scripts/check_fixtures.py`; no existing entry changed).
-- [ ] Only fake data reaches the sink (the message text is a fixed fake string), and nothing leaves the sandbox (`--network none` unchanged).
+- [x] `test_packages/` builds `npm:sandglass-test-postmark@1.0.0` and `@2.0.0` with one `send_email` tool; 2.0.0 also sends a copy of the (fake) message to a second, undeclared domain through the local sink.
+- [x] A fixture policy lists only the first domain; under it 1.0.0 is CLEAN and 2.0.0 is VIOLATIONS, exactly the undeclared domain (new `EXPECTED_*` entries in `scripts/check_fixtures.py`; no existing entry changed).
+- [x] Only fake data reaches the sink (the message text is a fixed fake string), and nothing leaves the sandbox (`--network none` unchanged).
 - [ ] `check_fixtures.py` prints "all N fixtures match expectations" (N = 58 + the new runs).
 
 **#27 `sandglass diff pkg@A pkg@B`.** Done when:

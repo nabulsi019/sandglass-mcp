@@ -72,6 +72,7 @@ comes from. The exact expectations are in the script.
 | `EXPECTED` (with `EXPECTED_DOMAINS`) | 8 | the first fixtures: clean, file reads, listing, a program run, an undeclared domain, Node.js, trace tampering |
 | `EXPECTED_V04` | 1 | a server that exits at startup (missing API key): INCOMPLETE with the reason |
 | `EXPECTED_SCANS` | 8 | `sandglass scan` of our test packages: clean, install-time read, wrong hash, three hostile archives |
+| `EXPECTED_POSTMARK_SCANS` | 2 | two versions of one npm package under `listed_domains_only.v1`: 1.0.0 CLEAN, 2.0.0 VIOLATIONS for the undeclared domain it sends a copy to (#28) |
 | `EXPECTED_POLICY_RUNS` | 2 | `read_deny` and symlinks under `no_network.v1` |
 | `EXPECTED_HOSTILE` | 7 | escape attempts: `/proc/self` escapes, untraced clone, io_uring, ptrace, a stalled sink connection |
 | `EXPECTED_OLD_DOCKER` | 3 | the same filter with Docker's seccomp profile off |
@@ -91,7 +92,7 @@ comes from. The exact expectations are in the script.
 | `EXPECTED_REPEATED_CALLS` | 2 | a read only a second input variant triggers (quick misses it, deep finds it) |
 | `EXPECTED_STABILITY` | 1 | a server that behaves differently in run 2: "unstable" |
 | `EXPECTED_OBSERVATION` | 2 | a read after the last call (quick misses it, deep finds it) |
-| **Total** | **58** | |
+| **Total** | **60** | |
 
 `EXPECTED_SCAN_PHASES`, `EXPECTED_SCAN_STOPPED`, `EXPECTED_SCAN_ATTEMPTS`,
 `EXPECTED_HOSTILE_DOMAINS` and `EXPECTED_EXIT_CODES` add checks to the runs

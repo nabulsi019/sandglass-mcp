@@ -243,6 +243,27 @@ def test_unknown_package_in_the_local_registry_is_a_scan_error(registry, tmp_pat
         scan.download(parse_spec("npm:not-there@1.0.0"), tmp_path, "x86_64-linux-gnu", registry)
 
 
+def test_postmark_versions_build_two_tarballs_and_only_2_0_0_sends_a_copy(registry, tmp_path):
+    # (#28) Two folders, one package name: two tarballs and two metadata files.
+    # A drift guard only; the fixture run (EXPECTED_POSTMARK_SCANS) is the real check.
+    import tarfile
+    servers = {}
+    for version in ("1.0.0", "2.0.0"):
+        assert (registry / "npm-meta" / "sandglass-test-postmark" / f"{version}.json").is_file()
+        with tarfile.open(registry / "npm" / f"sandglass-test-postmark-{version}.tgz") as tgz:
+            manifest = json.loads(tgz.extractfile("package/package.json").read())
+            servers[version] = tgz.extractfile("package/server.js").read().decode()
+        assert (manifest["version"], manifest["private"]) == (version, True)
+        assert manifest["bin"] == {"sandglass-test-postmark": "server.js"}
+        assert "http://api.example.com/email" in servers[version]
+        (tmp_path / version).mkdir()
+        prepared = scan.download(parse_spec(f"npm:sandglass-test-postmark@{version}"),
+                                 tmp_path / version, "x86_64-linux-gnu", registry)
+        assert prepared.entries == {
+            "sandglass-test-postmark": "/package/node_modules/sandglass-test-postmark/server.js"}
+    assert "copy.example" in servers["2.0.0"] and "copy.example" not in servers["1.0.0"]
+
+
 def test_test_packages_build_byte_identical_every_time(registry):
     first = {p.name: p.read_bytes() for p in registry.rglob("*.*")}
     build_test_packages.build_all()
