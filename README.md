@@ -166,7 +166,9 @@ environment isn't seen. All of them: [docs/limitations.md](https://github.com/na
    (`--env` values are never recorded, but the server can read them).
 4. **Disclose real findings privately.** If you find a real server misbehaving,
    report it privately to its maintainers (security contact or private advisory)
-   and give them time to fix it before you publish anything.
+   and give them time to fix it before you publish anything. How Sandglass
+   handles its own findings, and the record of them (dates and status only),
+   is in [docs/disclosure.md](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/disclosure.md).
 
 To report a vulnerability **in Sandglass itself**, see [SECURITY.md](https://github.com/nabulsi019/sandglass-mcp/blob/main/SECURITY.md).
 Please don't open a public issue for it.
