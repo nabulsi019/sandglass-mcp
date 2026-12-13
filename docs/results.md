@@ -1,10 +1,10 @@
 # Results
 
-Last updated: 2026-12-12, version v0.6.0
+Last updated: 2026-12-13, main after v0.6.0 (phase 5, not tagged)
 
 Every number Sandglass's documents quote, with where it comes from and when
 it was measured. The test and fixture numbers below are from `main` at
-`e563a73` (2026-12-12, the merge of PR #221, the last change of v0.6.0;
+`d6f1c00` (2026-12-13, the merge of PR #228, the last change of phase 5;
 this page's PR changes documents only). The other numbers are unchanged
 since v0.4.2 and come from the two real-scan documents this page links to. Anything not measured is marked
 "not measured yet".
@@ -23,11 +23,11 @@ since v0.4.2 and come from the two real-scan documents this page links to. Anyth
 
 | Number | Value | Source | Date |
 |---|---|---|---|
-| Unit tests | 1172 passed | `uv run pytest` at `e563a73` in CI ([CI run 49041198441](https://github.com/nabulsi019/sandglass-mcp/actions/runs/49041198441): `1172 passed, 8 warnings in 87.17s`) | 2026-12-12 |
-| Fixture runs | 67, all match | `uv run python scripts/check_fixtures.py` at `e563a73` in CI ([Sandbox run 49041198452](https://github.com/nabulsi019/sandglass-mcp/actions/runs/49041198452)): `all 67 fixtures match expectations`. Not yet rerun on the owner's Mac. | 2026-12-12 |
+| Unit tests | 1235 passed | `uv run pytest` at `d6f1c00` in CI ([CI run 49054536691](https://github.com/nabulsi019/sandglass-mcp/actions/runs/49054536691): `1235 passed, 8 warnings in 86.68s`) | 2026-12-13 |
+| Fixture runs | 77, all match | `uv run python scripts/check_fixtures.py` at `d6f1c00` in CI ([Sandbox run 49054536570](https://github.com/nabulsi019/sandglass-mcp/actions/runs/49054536570)): `all 77 fixtures match expectations`. Not yet rerun on the owner's Mac. | 2026-12-12 |
 
 The unit tests check the parser, the policy rules and the report on
-hand-written traces, without Docker. The 67 fixture runs are servers and
+hand-written traces, without Docker. The 77 fixture runs are servers and
 packages we wrote, each run through the real sandbox and tracer, and each
 must give an exact verdict and exact violations:
 
@@ -56,7 +56,18 @@ must give an exact verdict and exact violations:
   in the repository (INCOMPLETE, never installed);
 - 1 scan through `sandglass serve` (v0.6.0, #53): our notes test package
   scanned over the MCP server's own tools must give the same verdict
-  (CLEAN) as the CLI.
+  (CLEAN) as the CLI;
+- 10 for evidence (phase 5): the config planter (#192, CLEAN today: its
+  HOME writes are only attempted and its `.cursor/mcp.json` write into the
+  install folder isn't reported), three environment-gated runs (#193: no
+  `CI` caught; a `LANG` gate missed, then caught with `--env`), and six runs
+  of the five servers written blind (#33, all missed; see below).
+
+The benchmark harness (#49) runs 53 of these cases and tabulates them in
+[benchmark/results.md](../benchmark/results.md): caught 23, missed 8 (all
+recorded misses), false positives 0, correct 14, INCOMPLETE 8 (the run on
+this page's commit range, cloud runner). Other scanners' columns are empty
+until the owner adds them (benchmark/README.md).
 
 The full list, with every expected verdict, is in [fixtures.md](fixtures.md).
 
