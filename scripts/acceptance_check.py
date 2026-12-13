@@ -5,6 +5,7 @@
     python3 -I scripts/acceptance_check.py report   <report.json> <VERDICT>
     python3 -I scripts/acceptance_check.py diff     <diff.json>
     python3 -I scripts/acceptance_check.py pdf      <file.pdf>
+    python3 -I scripts/acceptance_check.py inside   <path> <folder>
 
 Standard library only, and it never imports sandglass or check_fixtures.py:
 the acceptance test must judge the installed wheel's output, not the
@@ -87,6 +88,18 @@ def pdf(path: Path) -> None:
         fail(f"{path.name} doesn't start with %PDF")
 
 
+def inside(path: Path, folder: Path) -> None:
+    """(#237) `path` exists and is inside `folder`, both by their real paths:
+    on macOS /var is a symlink to /private/var, so comparing them as text
+    can say no for the same folder."""
+    real_path, real_folder = path.resolve(), folder.resolve()
+    print(f"{real_path} in {real_folder}?")
+    if not real_path.exists():
+        fail(f"{real_path} doesn't exist")
+    if not real_path.is_relative_to(real_folder):  # whole path parts: venv2 isn't in venv
+        fail(f"{real_path} isn't inside {real_folder}")
+
+
 def main(argv: list[str]) -> int:
     command, args = (argv[0], argv[1:]) if argv else ("", [])
     if command == "version" and len(args) == 1:
@@ -99,8 +112,10 @@ def main(argv: list[str]) -> int:
         diff(Path(args[0]))
     elif command == "pdf" and len(args) == 1:
         pdf(Path(args[0]))
+    elif command == "inside" and len(args) == 2:
+        inside(Path(args[0]), Path(args[1]))
     else:
-        print("\n".join(__doc__.strip().splitlines()[2:7]), file=sys.stderr)
+        print("\n".join(__doc__.strip().splitlines()[2:8]), file=sys.stderr)
         return 2
     return 0
 

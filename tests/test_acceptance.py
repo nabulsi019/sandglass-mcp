@@ -76,7 +76,51 @@ def test_the_script_never_turns_chromes_sandbox_off_and_never_skips():
         assert f"\nstep {step} " in text
 
 
+def test_the_script_resolves_its_work_folder_and_compares_real_paths():
+    """(#237) macOS: mktemp gives /var/..., Python reports /private/var/..."""
+    lines = SCRIPT.read_text(encoding="utf-8").splitlines()
+    work = [line for line in lines if line.startswith("WORK=")]
+    assert len(work) == 2 and "mktemp" in work[0] and "pwd -P" in work[1]
+    assert not any('case "$TEMPLATES"' in line for line in lines)
+    assert any('"${CHECK[@]}" inside "$TEMPLATES" "$VENV"' in line for line in lines)
+
+
 # --- acceptance_check.py ------------------------------------------------------
+
+def run_check(*args):
+    """acceptance_check.py run as the script runs it, as a command."""
+    return subprocess.run(["python3", "-I", str(PROJECT_ROOT / "scripts" / "acceptance_check.py"), *map(str, args)],
+                          capture_output=True, text=True)
+
+
+@pytest.fixture
+def linked(tmp_path):
+    """tmp_path/real/venv/lib/x, and tmp_path/link: a symlink to real
+    (like macOS's /var -> /private/var)."""
+    (tmp_path / "real" / "venv" / "lib").mkdir(parents=True)
+    (tmp_path / "real" / "venv" / "lib" / "x").touch()
+    (tmp_path / "link").symlink_to(tmp_path / "real")
+    return tmp_path
+
+
+def test_inside_follows_symlinks(linked):
+    # The macOS case: the venv by its symlinked path, the package by its real one.
+    path, folder = linked / "real" / "venv" / "lib" / "x", linked / "link" / "venv"
+    assert not str(path).startswith(f"{folder}/")  # a text comparison says no
+    result = run_check("inside", path, folder)
+    assert result.returncode == 0, result.stdout
+
+
+@pytest.mark.parametrize("path", ["other/x", "real/venv2/x", "real/venv/lib/missing"])
+def test_inside_fails_outside_the_folder_or_for_a_missing_path(linked, path):
+    (linked / "other").mkdir()
+    (linked / "other" / "x").touch()
+    (linked / "real" / "venv2").mkdir()
+    (linked / "real" / "venv2" / "x").touch()  # shares the text prefix "venv"
+    result = run_check("inside", linked / path, linked / "real" / "venv")
+    assert result.returncode == 1
+    assert "FAIL" in result.stdout
+
 
 def test_git_key_is_the_clean_notes_repo_key_of_expected_git_scans():
     commit = acceptance_check.git_key(PROJECT_ROOT / "scripts" / "check_fixtures.py", "sandglass-test/notes-repo")

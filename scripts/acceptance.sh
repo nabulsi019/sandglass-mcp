@@ -35,6 +35,11 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WORK="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/sandglass-acceptance.XXXXXX")"
+# (#237) The work folder's real path: on macOS mktemp gives /var/folders/...,
+# but /var is a symlink to /private/var and Python reports the real path. It
+# also drops the // a TMPDIR ending in / leaves. Every path below is built
+# from it.
+WORK="$(cd "$WORK" && pwd -P)"
 VENV="$WORK/venv"
 SG="$VENV/bin/sandglass"
 REGISTRY="$ROOT/test_packages/dist"
@@ -101,10 +106,9 @@ got="$(cd "$WORK" && "$SG" --version)"
 [ "$got" = "sandglass $VERSION" ] || die "expected 'sandglass $VERSION', got '$got'"
 TEMPLATES="$(cd "$WORK" && "$VENV/bin/python" -I -c \
     'import sandglass, pathlib; print(pathlib.Path(sandglass.__file__).parent / "policy_templates")')"
-case "$TEMPLATES" in
-    "$VENV"/*) ;;
-    *) die "sandglass was imported from $TEMPLATES, not from the venv" ;;
-esac
+# A real path check, not a text comparison (#237): symlinks can make the same
+# folder look like two different paths.
+"${CHECK[@]}" inside "$TEMPLATES" "$VENV" || die "sandglass was imported from $TEMPLATES, not from the venv"
 pass "$got, installed in $VENV"
 
 # ---------------------------------------------------------------------------
