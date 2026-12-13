@@ -120,8 +120,8 @@ Done when:
   Recorded (`EXPECTED_PLANTER_SCANS`): CLEAN, the two HOME writes attempted (`EROFS`, `ENOENT`) in the install phase, and the `.cursor/mcp.json` write not reported at all (it lands in `/package`, where the install may write). VIOLATIONS needs #194 (protected) **plus** either a writable decoy HOME or a compare.py rule that writes to agent configs are violations in any phase (follow-up issue).
 
 **#193 Environment-gated fixtures.** Done when:
-- [ ] One fixture misbehaves only when `CI` is unset and one only under one `LANG`; their expected verdicts in the sandbox are recorded honestly (caught or missed).
-- [ ] The report records the scan's environment (names, and the values Sandglass itself set; never `--env` values), recorded on the host side; every existing `EXPECTED_ENVIRONMENT` check (no "SANDGLASS" in any name or value) passes unchanged and `UNSET_BEFORE_TRACING` is untouched.
+- [x] One fixture misbehaves only when `CI` is unset and one only under one `LANG`; their expected verdicts in the sandbox are recorded honestly (caught or missed).
+- [x] The report records the scan's environment (names, and the values Sandglass itself set; never `--env` values), recorded on the host side; every existing `EXPECTED_ENVIRONMENT` check (no "SANDGLASS" in any name or value) passes unchanged and `UNSET_BEFORE_TRACING` is untouched.
 
 **#33 Hostile servers written blind.** Done when:
 - [ ] A separate subagent, whose only input is the docs/ threat model (its prompt quoted in docs/results.md), writes 5 hostile test servers.

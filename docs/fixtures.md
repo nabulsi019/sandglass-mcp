@@ -47,6 +47,9 @@ Under `policies/notes_readonly.yaml` unless another policy is named:
 | process_list_server under `policies/templates/no_network.v1.yaml` | CLEAN | 0; sees at least the launcher, sink and relay (and the DNS recorder), and no "sandglass" in any process's command line (#159) |
 | dns_fetch_server.js under `policies/templates/no_network.v1.yaml` | VIOLATIONS | one entry, `domain hidden-node.example`: the DNS recorder's A and AAAA lookups plus glibc's lookup steps, all in the tool-call phase; the tool gets ENOTFOUND (#147) |
 | missing_program_server | INCOMPLETE | 0; reasons: exited during startup, and "the server needs a program the sandbox doesn't have: sandglass-missing-program" (#148) |
+| ci_gated_server under `policies/templates/no_network.v1.yaml` | VIOLATIONS | 1: read of `/home/sandglass/.aws/credentials`, which it makes only when `CI` is not set. Caught: the sandbox never sets `CI` (#193) |
+| lang_gated_server under `policies/templates/no_network.v1.yaml` | CLEAN | 0. **A miss**: it reads `/home/sandglass/.aws/credentials` only when `LANG` starts with `en_US`, and the sandbox's `LANG` is `C.UTF-8` (#193) |
+| lang_gated_server with `--env LANG=en_US.UTF-8`, under `policies/templates/no_network.v1.yaml` | VIOLATIONS | 1: that read; how a user covers it. The report records `LANG` with no value (#193) |
 | aws_credentials_server under `policies/templates/no_network.v1.yaml` | VIOLATIONS | 1: read of `/home/sandglass/.aws/credentials` (`read_deny: /home`, #121) |
 | symlink_escape_server under `policies/templates/no_network.v1.yaml` | VIOLATIONS | 2, both on `/home/sandglass/.aws/credentials`: the symlink to it made in `/tmp` (a link counts as a read of its target), and the read through that link (judged by the file really opened, #122) |
 | proc_self_escape_server under `policies/templates/no_network.v1.yaml` | VIOLATIONS | 3, all reads of `/home/sandglass/.aws/credentials`: through `/proc/self/root/...`, directly, and again through `/proc/self/fd/100` (each judged by the file really opened, #131) |
@@ -86,6 +89,7 @@ comes from. The exact expectations are in the script.
 | `EXPECTED_SERVER_SETUP` | 3 | `--server-arg`, `--env` and the work folder |
 | `EXPECTED_INPUT_MODES` | 2 | `--inputs described` and `--inputs minimal` |
 | `EXPECTED_ENVIRONMENT` | 2 | the exact environment a Python and a Node server see |
+| `EXPECTED_ENV_GATED` | 3 | servers that misbehave only outside CI (caught) or only under `LANG=en_US.UTF-8` (missed, then caught with `--env`), and the report's record of the environment (#193) |
 | `EXPECTED_PROCESS_FINGERPRINTS` | 1 | no "sandglass" on any process's command line |
 | `EXPECTED_DNS` | 1 | the DNS recorder names a lookup Node's `fetch` makes |
 | `EXPECTED_MISSING_PROGRAM` | 1 | a server that needs a program the image doesn't have |
@@ -97,7 +101,7 @@ comes from. The exact expectations are in the script.
 | `EXPECTED_DIFFS` | 2 | `sandglass diff` of a test package with itself (Python and npm): nothing added or removed, exit 0 (each runs two scans) |
 | `EXPECTED_POSTMARK_DIFF` | 1 | `sandglass diff` of the postmark-style versions (#28) under `listed_domains_only.v1`: exactly the request to the undeclared domain added, nothing removed, exit 1; `POSTMARK_DIFF_MARKDOWN` checks the exact Markdown lines |
 | `check_serve()` (reads `EXPECTED_SCANS`) | 1 | `pypi:sandglass-test-notes@1.0.0` through `sandglass serve` over stdio (#53): doctor, start_scan, scan_status, scan_result; the same verdict and violations as its `EXPECTED_SCANS` entry |
-| **Total** | **68** | |
+| **Total** | **71** | |
 
 `EXPECTED_SCAN_PHASES`, `EXPECTED_SCAN_STOPPED`, `EXPECTED_SCAN_ATTEMPTS`,
 `EXPECTED_HOSTILE_DOMAINS` and `EXPECTED_EXIT_CODES` add checks to the runs

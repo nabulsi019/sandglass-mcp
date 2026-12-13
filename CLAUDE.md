@@ -199,6 +199,15 @@ Sandglass runs an MCP server in a sandbox, records what it actually does
     /home/sandglass/.claude/settings.json (ENOENT) in the install phase, and
     no record naming ".cursor"; a fix that reports the .cursor write must
     change this entry on purpose)
+  - every `EXPECTED_ENV_GATED` entry in `scripts/check_fixtures.py`, with
+    `ENV_GATED_LANG` (#193: ci_gated_server VIOLATIONS under no_network.v1,
+    exactly the read of the decoy credentials; lang_gated_server CLEAN, a
+    recorded miss, and with `--env LANG=en_US.UTF-8` VIOLATIONS, exactly
+    that read; in every run the report's environment record has exactly the
+    names `BASE_ENV_NAMES | PROXY_NAMES`, HOME the decoy, LANG "C.UTF-8" or
+    no value when given with --env, CI not set, and no --env value anywhere
+    in the report), and `sandglass/environment.py` recording the
+    environment on the host, never an `--env` value
   - `EXPECTED_EXIT_CODES` in `scripts/check_fixtures.py` (the exit code of
     every verdict: 0 CLEAN, 1 VIOLATIONS, 3 INCOMPLETE; 2 is a usage error)
   - the sandbox hardening flags (--network none, --read-only, non-root user,

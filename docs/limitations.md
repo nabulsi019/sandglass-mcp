@@ -27,7 +27,16 @@ got.
   CPU and files are the image's. Code that only acts under another locale or
   timezone, only outside CI, only on a given hostname, user or date, or only
   when a real cloud credential or account is present, isn't exercised. Any
-  `--env` you add is still only one more setup.
+  `--env` you add is still only one more setup. Every report has an
+  "Environment" subsection (under "Tools exercised" in the Markdown, "What
+  was checked" in the HTML) that lists the variables the server started
+  with and the common ones it did not have (`CI`, `GITHUB_ACTIONS`, `TERM`,
+  `USER`, `TZ`, `LC_ALL`), so you can see which environment was tested
+  (#193). The fixtures `ci_gated_server` (caught: no `CI`) and
+  `lang_gated_server` (missed with `LANG=C.UTF-8`, caught with
+  `--env LANG=en_US.UTF-8`) show both sides. The install step of a scan
+  runs with a slightly different environment (pip and npm's own), which the
+  report doesn't record.
 - **An install that writes into its own project folder isn't reported, and
   writes into HOME are only "attempted"** (#192). The install may write
   anywhere under `/package` (the install target) and `/tmp`, so a
