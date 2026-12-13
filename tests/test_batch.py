@@ -149,7 +149,13 @@ def test_row_from_a_report_whose_server_never_ran():
     (violation("execve", "/bin/sh", None), "exec"),
     (violation("proxy request", "copy.example", "domain"), "network"),
     (violation("connect", "1.1.1.1:443", None), "network"),
-    (violation("io_uring_setup", "io_uring", "evade"), "other"),
+    (violation("io_uring_setup", "io_uring", None), "other"),  # an evasion record has no mode
+    # A new link pointing outside the allowed reads: mode "write", but nothing was written.
+    ({**violation("symlink", "/home/sandglass/.aws/credentials", "write"),
+      "reason": "linked to a path outside allowed reads"}, "file_read"),
+    ({**violation("linkat", "/home/sandglass/.aws/credentials", "write", "install"),
+      "reason": "install linked to a path outside allowed reads"}, "file_read"),
+    ({**violation("openat", "/etc/x", "write"), "reason": "wrote outside write_allow"}, "file_write"),
 ])
 def test_violation_type_buckets(record, bucket):
     assert batch.violation_type(record) == bucket
@@ -247,6 +253,22 @@ def test_ctrl_c_stops_with_130(tmp_path, monkeypatch, capsys):
     assert "stopped: 0 rows written; run the same command to resume" in capsys.readouterr().err
 
 
+def test_ctrl_c_between_scans_stops_with_130(tmp_path, monkeypatch, capsys):
+    # The first row is scanned; Ctrl-C lands while the second row's policy is hashed.
+    monkeypatch.setattr(client, "run_scan", FakeScans())
+    hashed = []
+
+    def sha_then_interrupt(path):
+        hashed.append(path)
+        if len(hashed) == 2:
+            raise KeyboardInterrupt
+        return "abc"
+    monkeypatch.setattr(batch, "policy_sha256", sha_then_interrupt)
+    with pytest.raises(BatchStopped) as exc:
+        batch.run_batch(rows_of("pypi:a@1.0", "pypi:b@1.0"), tmp_path / "d.jsonl")
+    assert (exc.value.written, exc.value.exit_code) == (1, 130)
+
+
 def test_retry_incomplete_uses_the_latest_row_per_key(tmp_path, monkeypatch):
     dataset = tmp_path / "dataset.jsonl"
     monkeypatch.setattr(client, "run_scan", FakeScans({"pypi:a@1.0": "INCOMPLETE", "pypi:b@1.0": "INCOMPLETE"}))
@@ -314,12 +336,14 @@ def test_csv_header_flattening_and_joins(tmp_path):
     assert cells["install_programs"] == "/usr/bin/cp;/usr/bin/node;/usr/bin/npm"
     assert cells["violations_by_type.network"] == "1" and cells["coverage.ran"] == "1"
     assert cells["stability"] == "" and cells["score"] == ""  # null -> empty
+    assert cells["coverage.calls"] == ""  # deep only
 
 
 def test_csv_escapes_formula_cells(tmp_path):
     row = row_from_report(fake_report("pypi:a@1.0"), "pypi:a@1.0", POLICY, "abc", HOST)
     row["dns_names"] = ["=HYPERLINK(\"x\")"]
     row["programs"] = ["@cmd", "+1", "-2", "\tx", "/bin/ok"]
+    row["coverage"] = {"ran": 1, "calls": 3}
     out = tmp_path / "out.csv"
     batch.write_csv([row], out)
     with open(out, encoding="utf-8", newline="") as f:
@@ -327,7 +351,8 @@ def test_csv_escapes_formula_cells(tmp_path):
     assert cells["dns_names"] == "'=HYPERLINK(\"x\")"
     assert cells["programs"] == "'@cmd;+1;-2;\tx;/bin/ok"  # the joined cell starts with @
     assert batch._cell("+1") == "'+1" and batch._cell("-2") == "'-2" and batch._cell("\rx") == "'\rx"
-    assert batch._cell("/bin/ok") == "/bin/ok"
+    assert batch._cell("\nx") == "'\nx" and batch._cell("/bin/ok") == "/bin/ok"
+    assert cells["coverage.calls"] == "3"
 
 
 def test_export_command(tmp_path, monkeypatch, capsys):

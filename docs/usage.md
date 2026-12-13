@@ -876,14 +876,14 @@ to resume`.
 | `incomplete_reasons` | the report's INCOMPLETE reasons (a list) |
 | `violations_total` | how many violation events |
 | `violation_entries` | how many entries the report lists them as (one per domain, file, program...) |
-| `violations_by_type` | always `file_read` (reads and listings), `file_write`, `exec`, `network` (socket calls and domains), `other` (e.g. evasion attempts), 0 if none |
+| `violations_by_type` | always `file_read` (reads, listings, and new links pointing outside the allowed reads: the report records those with mode `write`, but nothing was written), `file_write`, `exec`, `network` (socket calls and domains), `other` (e.g. evasion attempts), 0 if none |
 | `violations_by_phase` | violation events per phase: `install`, `startup`, `tool-call`, `observation`, `unknown` |
 | `domains` | every host the server asked the network sink for, sorted |
 | `domains_not_allowed` | the ones the policy doesn't allow |
 | `dns_names` | the names the DNS recorder recorded |
 | `programs` | the paths of programs run outside the install, without those the report explains (a baseline note or Sandglass's own helpers) |
 | `install_programs` | the same for the install phase |
-| `coverage` | the report's coverage totals: `ran`, `returned_error`, `failed`, `timed_out`, `not_called`, `skipped`, `total` |
+| `coverage` | the report's coverage totals: `ran`, `returned_error`, `failed`, `timed_out`, `not_called`, `skipped`, `total`, and for deep only `calls` (every call of every tool) |
 | `stability` | deep only: `stable` or `unstable` between the two runs; null for quick |
 | `observation_events` | deep only: events in the observation window; null for quick |
 | `durations` | wall-clock seconds: `total`, `download`, `install`, `run`, `analysis` (null if a phase didn't happen) |
@@ -897,8 +897,8 @@ to resume`.
 to `<file>.csv` (or `--output`), without Docker and without changing the
 dataset. A dict field becomes one column per key (`violations_by_type.network`,
 `coverage.ran`, `environment.host_os`...), a list is joined with `;`, and
-null is an empty cell. A cell that starts with `=`, `+`, `-`, `@`, a tab or a
-carriage return gets a leading `'`, so a spreadsheet shows it as text instead
+null is an empty cell. A cell that starts with `=`, `+`, `-`, `@`, a tab, a
+carriage return or a newline gets a leading `'`, so a spreadsheet shows it as text instead
 of running it as a formula: program paths and DNS names are chosen by the
 server.
 

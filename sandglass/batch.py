@@ -66,7 +66,8 @@ ROW_FIELDS = (
 # violations_by_type always has these keys, 0 when there are none.
 VIOLATION_TYPES = ("file_read", "file_write", "exec", "network", "other")
 # Fixed sub-keys of the other dict fields, for the CSV columns.
-COVERAGE_FIELDS = tuple(COVERAGE_KEYS.get(s, s.replace(" ", "_")) for s in COVERAGE_STATUSES) + ("total",)
+# "calls" (every call of every tool) is in deep reports only: empty for quick.
+COVERAGE_FIELDS = tuple(COVERAGE_KEYS.get(s, s.replace(" ", "_")) for s in COVERAGE_STATUSES) + ("total", "calls")
 DURATION_FIELDS = ("total",) + client.Durations.PHASES
 ENVIRONMENT_FIELDS = ("host_os", "host_arch", "multiarch", "runtime", "variables")
 DICT_FIELDS = {
@@ -82,7 +83,12 @@ CSV_COLUMNS = tuple(f"{field}.{key}" if field in DICT_FIELDS else field
 # A spreadsheet runs a cell that starts with one of these as a formula. Server-
 # chosen text (program paths, DNS names) reaches the CSV, so such a cell gets a
 # leading ' and is shown as plain text.
-FORMULA_STARTS = ("=", "+", "-", "@", "\t", "\r")
+FORMULA_STARTS = ("=", "+", "-", "@", "\t", "\r", "\n")
+
+# compare.py's reason for a new symlink or hard link that points outside the
+# allowed reads (#122): recorded with the link's mode "write", but nothing was
+# written; it counts as a READ of where the link points.
+LINK_REASON = "linked to a path outside allowed reads"
 
 # Any multiarch triplet will do to check that a policy loads; the real one is
 # asked from the image when the scan runs.
@@ -242,7 +248,7 @@ def violation_type(record: dict) -> str:
     """Which VIOLATION_TYPES bucket one violation record goes in, from its
     real fields `mode` and `syscall`."""
     mode, syscall = record.get("mode"), record.get("syscall")
-    if mode in ("read", "list"):
+    if mode in ("read", "list") or (record.get("reason") or "").endswith(LINK_REASON):
         return "file_read"
     if mode == "write":
         return "file_write"
@@ -333,28 +339,31 @@ def run_batch(rows: list[BatchRow], dataset: Path, registry_dir: Path | None = N
     done = load_done(dataset)
     host = host_info()
     written = skipped = 0
-    for row in rows:
-        sha = policy_sha256(row.policy)
-        key = row_key(str(row.spec), sha, row.depth, inputs_mode)
-        latest = done.get(key)
-        if latest is not None and not (retry_incomplete and latest["verdict"] == "INCOMPLETE"):
-            print(f"skip {row.spec} ({row.policy.name}, {row.depth}): already in the dataset, {latest['verdict']}")
-            skipped += 1
-            continue
-        print(f"\n===== batch: {row.spec} ({row.policy.name}, {row.depth}) =====")
-        try:
-            report = client.run_scan(row.spec, row.policy, registry_dir, inputs_mode=inputs_mode,
-                                     **client.depth_argument(row.depth))
-        except sandbox.SandboxError as exc:
-            raise BatchStopped(f"Sandbox error: {exc}", written, client.EXIT_CODES["INCOMPLETE"]) from None
-        except PolicyError as exc:
-            raise BatchStopped(f"policy {row.policy}: {exc}", written, 2) from None
-        except KeyboardInterrupt:
-            raise BatchStopped("interrupted", written, INTERRUPTED_EXIT) from None
-        new = row_from_report(report, str(row.spec), row.policy, sha, host)
-        append_row(dataset, new)
-        done[key] = new
-        written += 1
+    try:
+        for row in rows:
+            sha = policy_sha256(row.policy)
+            key = row_key(str(row.spec), sha, row.depth, inputs_mode)
+            latest = done.get(key)
+            if latest is not None and not (retry_incomplete and latest["verdict"] == "INCOMPLETE"):
+                print(f"skip {row.spec} ({row.policy.name}, {row.depth}): already in the dataset, "
+                      f"{latest['verdict']}")
+                skipped += 1
+                continue
+            print(f"\n===== batch: {row.spec} ({row.policy.name}, {row.depth}) =====")
+            try:
+                report = client.run_scan(row.spec, row.policy, registry_dir, inputs_mode=inputs_mode,
+                                         **client.depth_argument(row.depth))
+            except sandbox.SandboxError as exc:
+                raise BatchStopped(f"Sandbox error: {exc}", written, client.EXIT_CODES["INCOMPLETE"]) from None
+            except PolicyError as exc:
+                raise BatchStopped(f"policy {row.policy}: {exc}", written, 2) from None
+            new = row_from_report(report, str(row.spec), row.policy, sha, host)
+            append_row(dataset, new)
+            done[key] = new
+            written += 1
+    except KeyboardInterrupt:
+        # Ctrl-C during a scan or between two: the rows written so far stay.
+        raise BatchStopped("interrupted", written, INTERRUPTED_EXIT) from None
     return written, skipped
 
 
