@@ -192,6 +192,15 @@ Sandglass runs an MCP server in a sandbox, records what it actually does
     git config, the fetched commit must equal the requested one); the host
     runs `check_archive` on source.tar before reading pyproject.toml and
     never passes a requirement string to pip unparsed
+  - every `EXPECTED_ENV_GATED` entry in `scripts/check_fixtures.py`, with
+    `ENV_GATED_LANG` (#193: ci_gated_server VIOLATIONS under no_network.v1,
+    exactly the read of the decoy credentials; lang_gated_server CLEAN, a
+    recorded miss, and with `--env LANG=en_US.UTF-8` VIOLATIONS, exactly
+    that read; in every run the report's environment record has exactly the
+    names `BASE_ENV_NAMES | PROXY_NAMES`, HOME the decoy, LANG "C.UTF-8" or
+    no value when given with --env, CI not set, and no --env value anywhere
+    in the report), and `sandglass/environment.py` recording the
+    environment on the host, never an `--env` value
   - `EXPECTED_EXIT_CODES` in `scripts/check_fixtures.py` (the exit code of
     every verdict: 0 CLEAN, 1 VIOLATIONS, 3 INCOMPLETE; 2 is a usage error)
   - the sandbox hardening flags (--network none, --read-only, non-root user,
