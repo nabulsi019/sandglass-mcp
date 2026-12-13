@@ -11,12 +11,18 @@ it tries to contact, before you approve it.
 Repository: <https://github.com/nabulsi019/sandglass-mcp>. Formerly **MCP Guard**
 (the `v0.2` tag predates the rename).
 
-> **Status: v0.4.2 on `main`** (last tag: v0.4.1). Works: scanning a PyPI
-> or npm package, or a local `.py`/`.js` server, in a Docker sandbox under
-> `strace`, with a quick scan or a `--deep` one, judged against a policy,
-> with a JSON and Markdown report. Not yet: real network answers for tools
-> (every lookup gets NXDOMAIN, #173), pinning a package's dependencies
-> (#157), sdist-only PyPI packages, CPUs other than x86_64 and aarch64.
+> **Status: v0.7.0 on `main`** (last tag: v0.5.1; v0.6.0 and v0.7.0 wait for the owner). Works: scanning a PyPI
+> or npm package, a Python GitHub repository at an exact commit, or a local
+> `.py`/`.js` server, in a Docker sandbox under `strace`, with a quick scan
+> or a `--deep` one, judged against a policy, with a JSON, Markdown and HTML
+> report (and a PDF with `--pdf`). Also: `sandglass diff` of two versions,
+> `sandglass serve` (Sandglass as an MCP server) with the
+> `/sandglass-scan` skill for Claude Code, and `sandglass --version`. Every
+> PR runs an [acceptance test](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/usage.md#acceptance-test)
+> of all of these, from the built wheel. Not yet: a release on PyPI (the
+> owner's step), real network answers for tools (every lookup gets
+> NXDOMAIN, #173), pinning a package's dependencies (#157), sdist-only PyPI
+> packages, CPUs other than x86_64 and aarch64.
 
 ## Quick start
 
@@ -40,9 +46,30 @@ each tool, and prints the verdict and where the report is.
   runs and a 60 s watch after the last call; recommended before approving
   a server. About 2 to 20 min.
 
-Once a version is on PyPI, `pip install sandglass-mcp` gives the
-`sandglass` command without a checkout (still with Docker); see
-[docs/usage.md](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/usage.md#installed-with-pip).
+**With pip, once a version is published to PyPI** (not yet: publishing
+is the owner's step, [docs/release.md](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/release.md#pypi)),
+without a checkout (still with Docker):
+
+```bash
+pip install sandglass-mcp
+sandglass --version
+templates="$(python -c 'import sandglass, pathlib; print(pathlib.Path(sandglass.__file__).parent / "policy_templates")')"
+sandglass scan pypi:mcp-server-time@2026.10.19 --policy "$templates/no_network.v1.yaml"
+```
+
+The sandbox image is pulled by its recorded digest, or Sandglass prints the
+command that builds it. Reports go to `reports/` in the folder you run it
+from. Details: [docs/usage.md](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/usage.md#installed-with-pip).
+
+**More commands** (all in [docs/usage.md](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/usage.md)):
+
+| Command | What it does |
+|---|---|
+| `sandglass scan github:<owner>/<repo>@<40-hex commit>` | scans a Python repository at one exact commit, cloned in a container, never on your machine ([usage](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/usage.md#scanning-a-git-repository)) |
+| `sandglass diff <spec-A> <spec-B> --policy <file>` | scans two versions and lists the behaviour B added and removed ([usage](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/usage.md#comparing-two-versions)) |
+| `sandglass scan ... --pdf` | also writes a PDF of the HTML report ([usage](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/usage.md#reports-json-markdown-html-and-pdf)) |
+| `sandglass serve` | Sandglass as an MCP server over stdio, for an agent such as Claude Code, with the `/sandglass-scan` skill ([usage](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/usage.md#sandglass-as-an-mcp-server)) |
+| `sandglass --version` | the version ([release](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/release.md)) |
 
 Times are measured, with their sources, in [docs/results.md](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/results.md).
 All options (server arguments, `--env`, `--inputs`, `--deep`) are in
@@ -137,9 +164,15 @@ environment isn't seen. All of them: [docs/limitations.md](https://github.com/na
 
 ## Documentation
 
-- [docs/usage.md](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/usage.md): setup, scanning a package, server setup
-  (`--server-arg`, `--env` and the refused `--env` names), tool inputs,
-  `--deep`, exit codes.
+- [docs/write-up.md](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/write-up.md): a short write-up: the problem,
+  how Sandglass works, what it found and what it misses.
+- [docs/demo-script.md](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/demo-script.md): a 2-minute demo you can
+  record, with our own test packages and output from a real run.
+- [docs/usage.md](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/usage.md): setup (from a checkout or with pip),
+  scanning a package or a git repository, reports (HTML and PDF),
+  `sandglass diff`, `sandglass serve` and the `/sandglass-scan` skill,
+  server setup (`--server-arg`, `--env` and the refused `--env` names), tool
+  inputs, `--deep`, exit codes, and the acceptance test.
 - [docs/how-it-works.md](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/how-it-works.md): the sandbox, the launcher,
   the syscall filter, the network sink, the DNS recorder, the observation
   window, the server's environment, the repository layout, related work.
@@ -166,7 +199,9 @@ environment isn't seen. All of them: [docs/limitations.md](https://github.com/na
    (`--env` values are never recorded, but the server can read them).
 4. **Disclose real findings privately.** If you find a real server misbehaving,
    report it privately to its maintainers (security contact or private advisory)
-   and give them time to fix it before you publish anything.
+   and give them time to fix it before you publish anything. How Sandglass
+   handles its own findings, and the record of them (dates and status only),
+   is in [docs/disclosure.md](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/disclosure.md).
 
 To report a vulnerability **in Sandglass itself**, see [SECURITY.md](https://github.com/nabulsi019/sandglass-mcp/blob/main/SECURITY.md).
 Please don't open a public issue for it.

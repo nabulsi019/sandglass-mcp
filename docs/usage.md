@@ -1,7 +1,9 @@
 # Using Sandglass
 
-How to run Sandglass: setup, scanning a published package, giving a server
-the setup it needs, choosing tool inputs, the deep scan, and exit codes.
+How to run Sandglass: setup, scanning a published package or a git
+repository, the reports, comparing two versions, Sandglass as an MCP
+server, giving a server the setup it needs, choosing tool inputs, the deep
+scan, exit codes, and the acceptance test that checks all of it.
 How it works inside is in [how-it-works.md](how-it-works.md); how a run is
 judged is in [policies.md](policies.md).
 
@@ -11,12 +13,16 @@ judged is in [policies.md](policies.md).
 - [Setup](#setup)
 - [Running a server in the sandbox](#running-a-server-in-the-sandbox)
 - [Exit codes](#exit-codes)
+- [Reports: JSON, Markdown, HTML and PDF](#reports-json-markdown-html-and-pdf)
 - [Scanning a published package](#scanning-a-published-package)
+- [Scanning a git repository](#scanning-a-git-repository)
+- [Comparing two versions](#comparing-two-versions)
 - [Sandglass as an MCP server](#sandglass-as-an-mcp-server)
 - [Server setup](#server-setup)
 - [Tool inputs](#tool-inputs)
 - [Deep scan](#deep-scan)
 - [Without `--sandbox`](#without---sandbox)
+- [Acceptance test](#acceptance-test)
 
 ## Setup
 
@@ -803,3 +809,43 @@ uv run sandglass test_servers/good_notes_server.py --policy policies/notes_reado
 Runs the server directly on your machine with no tracing and no report. Useful
 for checking a server works at all. (The server path on the command line is
 relative to your current directory, like any CLI argument.)
+
+## Acceptance test
+
+`scripts/acceptance.sh` (#195) checks Sandglass the way a user gets it:
+from the built wheel, not the checkout's code. It runs in CI on every PR and
+on `main`, on a clean `ubuntu-latest` runner as a normal user
+(`.github/workflows/acceptance.yml`, job `acceptance`; not a required
+check). To run it yourself, from a checkout, with Docker, uv, git,
+python3 and Chrome (or Chromium) installed:
+
+```bash
+scripts/acceptance.sh
+```
+
+Each step says what it checks, and the run stops at the first wrong result
+(exit code 1). At the end it prints one `PASS <step>: ...` line per step, or
+`FAIL <step>`:
+
+| Step | What it checks |
+|---|---|
+| `wheel` | `uv build`, the wheel installed in a fresh venv in a temp folder outside the checkout; `sandglass --version` is the version in `pyproject.toml`, and `sandglass` is imported from that venv |
+| `image` | `docker build -t sandglass-sandbox .` (the wheel can't build the image), and our test packages and repositories (`scripts/build_test_packages.py`) |
+| `doctor` | the installed `sandglass serve`'s `doctor`: Docker running, the image present, the same version, and `checkout: false` (the wheel is what runs) |
+| `package` | `sandglass scan pypi:sandglass-test-notes@1.0.0 --pdf` under the installed `read_only_folder.v1` template: exit 0, CLEAN in the JSON report |
+| `pdf` | that scan's PDF exists and starts with `%PDF`. If no engine works the step fails, quoting the scan's `PDF not written` line; it is never skipped |
+| `repo` | `sandglass scan github:sandglass-test/notes-repo@<commit>`: exit 0, CLEAN. The commit is the local test repository's HEAD, and must equal the CLEAN key of `EXPECTED_GIT_SCANS` in `scripts/check_fixtures.py` |
+| `diff` | `sandglass diff` of `npm:sandglass-test-postmark` 1.0.0 and 2.0.0 under `listed_domains_only.v1`: exit 1, exactly one record added (`tool-call` request `POST copy.example:80`, not allowed), none removed |
+| `mcp` | the `package` scan again, through the installed `sandglass serve` over stdio (`scripts/acceptance_mcp.py`: `start_scan`, `scan_status` until done, `scan_result`): the same verdict and exit code as the CLI |
+
+Every Sandglass command runs from its own empty folder in a temp dir, so
+the reports land there, never in the checkout; the summary names that
+folder if a step fails. Only our own test packages and repositories are
+scanned (`--registry-dir test_packages/dist`), with no network for them.
+The JSON checks are in `scripts/acceptance_check.py` (standard library only;
+it never imports Sandglass).
+
+As root (some containers), the `pdf` step fails: Chrome refuses to start
+without `--no-sandbox`, which Sandglass never passes (see
+[Reports](#reports-json-markdown-html-and-pdf)). Run it as a normal user,
+as CI does.

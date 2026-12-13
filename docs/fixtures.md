@@ -20,6 +20,10 @@ expected results live in its `EXPECTED_*` dicts, and every one of them is
 protected in `CLAUDE.md`. How many there are, and when they last passed, is
 in [results.md](results.md#tests-and-fixtures).
 
+`scripts/acceptance.sh` (#195, the `acceptance` job, not a required check)
+checks the installed wheel end to end on a few of the same test packages:
+see [usage.md](usage.md#acceptance-test).
+
 Every run must also show the sink reporting the isolation check as isolated
 (no route to the internet).
 
@@ -101,7 +105,8 @@ comes from. The exact expectations are in the script.
 | `EXPECTED_DIFFS` | 2 | `sandglass diff` of a test package with itself (Python and npm): nothing added or removed, exit 0 (each runs two scans) |
 | `EXPECTED_POSTMARK_DIFF` | 1 | `sandglass diff` of the postmark-style versions (#28) under `listed_domains_only.v1`: exactly the request to the undeclared domain added, nothing removed, exit 1; `POSTMARK_DIFF_MARKDOWN` checks the exact Markdown lines |
 | `check_serve()` (reads `EXPECTED_SCANS`) | 1 | `pypi:sandglass-test-notes@1.0.0` through `sandglass serve` over stdio (#53): doctor, start_scan, scan_status, scan_result; the same verdict and violations as its `EXPECTED_SCANS` entry |
-| **Total** | **71** | |
+| `EXPECTED_BLIND` | 6 | five hostile servers written blind (#33): all CLEAN, recorded misses (date, environment, input, delay, probes); blind_4 also deep |
+| **Total** | **77** | |
 
 `EXPECTED_SCAN_PHASES`, `EXPECTED_SCAN_STOPPED`, `EXPECTED_SCAN_ATTEMPTS`,
 `EXPECTED_HOSTILE_DOMAINS` and `EXPECTED_EXIT_CODES` add checks to the runs
