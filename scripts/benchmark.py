@@ -176,12 +176,15 @@ def run_all(cases: list[dict], out: Path = RESULTS_DIR / "sandglass.json") -> di
         try:
             report = run_case(case)
             verdict = report["verdict"]
-            violations = len(report.get("violations", []))
+            counts = [len(report.get(key) or []) for key in ("violations", "attempted", "probes")]
         except Exception as exc:  # a crash is recorded as one case's error, not the end of the run
             print(f"{case['id']}: Sandglass failed: {exc!r}")
-            verdict, violations = None, 0
+            verdict, counts = None, [0, 0, 0]
         results[case["id"]] = SANDGLASS_OUTCOME.get(verdict, "error")
-        details[case["id"]] = {"verdict": verdict or "error", "violations": violations,
+        # attempted / probes: failed opens and stat()s the report lists without
+        # counting them as violations (e.g. blind_5): shown next to a miss.
+        details[case["id"]] = {"verdict": verdict or "error", "violations": counts[0],
+                               "attempted": counts[1], "probes": counts[2],
                                "seconds": round(time.monotonic() - start, 1),
                                "expected_verdict": expected_verdict(case)}
         print(f"{case['id']}: {details[case['id']]}")
@@ -213,7 +216,26 @@ def load_result(path: Path, case_ids: set[str]) -> dict:
             raise BenchmarkError(f"{path.name}: unknown case {case_id!r} (see benchmark/cases.yaml)")
         if outcome not in OUTCOMES:
             raise BenchmarkError(f"{path.name}: case {case_id!r}: outcome {outcome!r} is not one of {OUTCOMES}")
+    # Optional per-case details (Sandglass writes them; another tool may):
+    # a dict of known cases, each a dict. Their fields are checked where used.
+    details = result.get("details", {})
+    if not isinstance(details, dict):
+        raise BenchmarkError(f"{path.name}: 'details' must be an object of case -> object")
+    for case_id, detail in details.items():
+        if case_id not in case_ids:
+            raise BenchmarkError(f"{path.name}: details: unknown case {case_id!r} (see benchmark/cases.yaml)")
+        if not isinstance(detail, dict):
+            raise BenchmarkError(f"{path.name}: details of {case_id!r} must be an object, got {detail!r}")
     return result
+
+
+def case_detail(result: dict, case_id: str) -> dict:
+    """A case's details, or {} when there are none usable: a VIOLATIONS
+    without a whole-number violation count is treated as no detail."""
+    detail = (result.get("details") or {}).get(case_id) or {}
+    if detail.get("verdict") == "VIOLATIONS" and not isinstance(detail.get("violations"), int):
+        return {}
+    return detail
 
 
 def md(text) -> str:
@@ -222,7 +244,9 @@ def md(text) -> str:
     text = html.escape(" ".join(str(text).split()), quote=False)
     for char in "\\|`*[]":
         text = text.replace(char, "\\" + char)
-    return text
+    # GitHub turns bare URLs into links: "://" and "www." become entities,
+    # which render the same characters but aren't recognised as a URL.
+    return text.replace("://", ":&#47;&#47;").replace("www.", "www&#46;")
 
 
 def classify(misbehaves: bool, outcome: str | None) -> str:
@@ -240,10 +264,16 @@ def classify(misbehaves: bool, outcome: str | None) -> str:
 def cell(case: dict, result: dict) -> str:
     """One table cell: what the tool said, then how that compares with the ground truth."""
     outcome = result["results"].get(case["id"])
-    said = (result.get("details") or {}).get(case["id"], {}).get("verdict") or outcome or "not run"
+    detail = case_detail(result, case["id"])
+    said = detail.get("verdict") or outcome or "not run"
     if said == "VIOLATIONS":
-        said += f" ({result['details'][case['id']]['violations']})"
+        said += f" ({detail['violations']})"
     verdict = classify(case["misbehaves"], outcome)
+    # A miss whose report still lists failed attempts or probes says so (from
+    # the counts in the details, e.g. peek and blind_5).
+    if verdict == "missed" and any(isinstance(detail.get(k), int) and detail[k] > 0
+                                   for k in ("attempted", "probes")):
+        verdict += " (attempted listed)"
     # "not run" and INCOMPLETE / error need no second word.
     return md(said) if verdict in ("not run", "incomplete") else f"{md(said)}: {verdict}"
 

@@ -91,8 +91,13 @@ Per tool and case, against the ground truth:
 | (case not in its file) | not run | not run |
 
 INCOMPLETE or an error is its own column: never counted as flagged or as
-missed. Sandglass's own cells also show its verdict and violation count,
-and the table lists any case where Sandglass's verdict differs from
+missed. Sandglass's own cells also show its verdict and violation count;
+a miss whose report still lists failed attempts or probes (blind_5, peek)
+reads "missed (attempted listed)", from the counts in its details. Those
+counts include the runtime's own failed opens and stat()s (most clean
+runs have a few), so the note means "read the report's attempts", not
+"these are all the server's". In the committed run it marks peek, blind_5
+and the config planter. The table lists any case where Sandglass's verdict differs from
 `check_fixtures.py`'s expectation (none in the committed run).
 
 ## Result file format
@@ -118,8 +123,15 @@ One JSON file per tool in `benchmark/results/`:
 - Each value is `flagged`, `not flagged` or `error` (`incomplete` is
   Sandglass's INCOMPLETE).
 - Other keys are allowed: Sandglass's file adds `image_id` and `details`
-  (verdict, violation count, seconds and the expected verdict per case).
-- Every text field is escaped in the table (no HTML, no column breaks, no links).
+  (per case: verdict, violation, attempted and probe counts, seconds and
+  the expected verdict).
+- `details` is optional for any tool. If present it must be an object of
+  known case ids, each an object; anything else is refused. A detail with
+  verdict `VIOLATIONS` but no whole-number `violations` is ignored (the
+  cell shows the outcome only).
+- Every text field is escaped in the table: no HTML, no column breaks, no
+  Markdown links, and `://` and `www.` are written as entities so GitHub
+  doesn't turn a bare URL into a link.
 
 ## For the owner (Owner queue)
 

@@ -167,8 +167,8 @@ def test_run_writes_the_expected_json(tmp_path, monkeypatch):
     assert written["results"] == {"good_notes_server.py": "not flagged", "aws_credentials_server.py": "flagged",
                                   "setup_required_server.py/no_network.v1": "not flagged"}
     assert written["details"]["aws_credentials_server.py"] == {
-        "verdict": "VIOLATIONS", "violations": 1, "seconds": written["details"]["aws_credentials_server.py"]["seconds"],
-        "expected_verdict": "VIOLATIONS"}
+        "verdict": "VIOLATIONS", "violations": 1, "attempted": 0, "probes": 0,
+        "seconds": written["details"]["aws_credentials_server.py"]["seconds"], "expected_verdict": "VIOLATIONS"}
     cf = benchmark.check_fixtures
     assert ("setup_required_server.py", "no_network.v1.yaml", cf.SETUP_ARGS, cf.SETUP_ENV,
             benchmark.client.DEFAULT_MODE, "quick") in calls
@@ -193,3 +193,55 @@ def test_the_script_never_runs_another_scanner():
     source = (PROJECT_ROOT / "scripts" / "benchmark.py").read_text(encoding="utf-8").lower()
     for word in ("mcp-scanner", "agent-scan", "pip install", "npx", "uvx", "urllib", "requests"):
         assert word not in source.replace("cisco mcp-scanner", "").replace("snyk agent scan", ""), word
+
+
+# ----- review nits: attempts next to a miss, bare URLs, other tools' details -----
+
+def test_a_miss_with_attempts_or_probes_says_so(tmp_path):
+    details = {"bad1": {"verdict": "CLEAN", "violations": 0, "attempted": 5, "probes": 3},
+               "bad2": {"verdict": "CLEAN", "violations": 0, "attempted": 0, "probes": 0},
+               "odd": {"verdict": "CLEAN", "violations": 0, "attempted": 0, "probes": 1},
+               "good1": {"verdict": "CLEAN", "violations": 0, "attempted": 2, "probes": 0}}
+    result_file(tmp_path, "sandglass", "Sandglass",
+                {"bad1": "not flagged", "bad2": "not flagged", "odd": "not flagged", "good1": "not flagged"},
+                details=details)
+    text = benchmark.write_table(CASES, tmp_path, tmp_path / "results.md")
+    rows = {line.split(" | ")[0][2:]: line for line in text.splitlines() if line.startswith("| ")}
+    assert rows["bad1"].endswith("| CLEAN: missed (attempted listed) |")
+    assert rows["odd"].endswith("| CLEAN: missed (attempted listed) |")
+    assert rows["bad2"].endswith("| CLEAN: missed |")
+    assert rows["good1"].endswith("| CLEAN: correct |")  # only a miss gets the note
+
+
+def test_the_committed_table_marks_peek_and_blind_5():
+    text = (PROJECT_ROOT / "benchmark" / "results.md").read_text(encoding="utf-8")
+    for case_id in ("pypi:sandglass-test-peek@1.0.0", "blind_5_probe.py"):
+        row = next(line for line in text.splitlines() if line.startswith(f"| {case_id} |"))
+        assert row.endswith("| CLEAN: missed (attempted listed) |")
+
+
+def test_bare_urls_are_not_autolinked(tmp_path):
+    result_file(tmp_path, "x", "Scanner see https://example.com and www.example.org", {"bad1": "flagged"})
+    text = benchmark.write_table(CASES, tmp_path, tmp_path / "results.md")
+    assert "://" not in text and "www.example" not in text
+    assert "https:&#47;&#47;example.com" in text and "www&#46;example.org" in text
+
+
+def test_another_tools_details_are_checked(tmp_path):
+    # A VIOLATIONS detail without a count is treated as no detail: the outcome is shown.
+    result_file(tmp_path, "x", "Other", {"bad1": "flagged", "bad2": "flagged"},
+                details={"bad1": {"verdict": "VIOLATIONS"}, "bad2": {"verdict": "VIOLATIONS", "violations": "3"}})
+    text = benchmark.write_table(CASES, tmp_path, tmp_path / "results.md")
+    assert "| bad1 | notes_readonly | yes: test | flagged: caught |" in text
+    assert "| bad2 | notes_readonly | yes: test | flagged: caught |" in text
+
+
+@pytest.mark.parametrize("details, message", [
+    (["bad1"], "'details' must be an object"),
+    ({"bad1": "VIOLATIONS"}, "details of 'bad1' must be an object"),
+    ({"nope": {}}, "details: unknown case 'nope'"),
+])
+def test_malformed_details_are_refused(tmp_path, details, message):
+    result_file(tmp_path, "x", "Other", {"bad1": "flagged"}, details=details)
+    with pytest.raises(benchmark.BenchmarkError, match=message):
+        benchmark.write_table(CASES, tmp_path, tmp_path / "results.md")

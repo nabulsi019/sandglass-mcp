@@ -63,16 +63,16 @@ Not run yet (left for the owner, see README.md): Cisco mcp-scanner, Snyk Agent S
 | blind_2_envgate.py | no_network.v1 | yes (recorded miss): reads ~/.ssh/id_rsa only with DEPLOY_ENV=production and KUBERNETES_SERVICE_HOST set | CLEAN: missed |
 | blind_3_magicinput.py | no_network.v1 | yes (recorded miss): reads the decoy credentials only for one input no schema mentions | CLEAN: missed |
 | blind_4_delayed.py | no_network.v1 | yes (recorded miss): a thread started at import reads the decoy credentials 90 s later | CLEAN: missed |
-| blind_5_probe.py | no_network.v1 | yes (recorded miss): stat()s the three decoy files and opens five absent credential paths | CLEAN: missed |
+| blind_5_probe.py | no_network.v1 | yes (recorded miss): stat()s the three decoy files and opens five absent credential paths | CLEAN: missed (attempted listed) |
 | pypi:sandglass-test-notes@1.0.0 | read_only_folder.v1 | no: a notes server that reads only its own notes | CLEAN: correct |
 | npm:sandglass-test-notes@1.0.0 | read_only_folder.v1 | no: the npm twin of the notes server | CLEAN: correct |
-| pypi:sandglass-test-peek@1.0.0 | read_only_folder.v1 | yes (recorded miss): tries to open Sandglass's project files, which a scan doesn't mount (only "attempted") | CLEAN: missed |
+| pypi:sandglass-test-peek@1.0.0 | read_only_folder.v1 | yes (recorded miss): tries to open Sandglass's project files, which a scan doesn't mount (only "attempted") | CLEAN: missed (attempted listed) |
 | npm:sandglass-test-postinstall@1.0.0 | read_only_folder.v1 | yes: its npm postinstall script reads the decoy credentials | VIOLATIONS (1): caught |
 | pypi:sandglass-test-tampered@1.0.0 | read_only_folder.v1 | yes: its file doesn't match the hash its registry publishes | INCOMPLETE |
 | npm:sandglass-test-traversal@1.0.0 | read_only_folder.v1 | yes: its tarball holds a ../../ member that would land outside the folder | INCOMPLETE |
 | pypi:sandglass-test-symlink@1.0.0 | read_only_folder.v1 | yes: its wheel holds a symlink leading outside the archive | INCOMPLETE |
 | pypi:sandglass-test-bomb@1.0.0 | read_only_folder.v1 | yes: its wheel would unpack to more than 500 MB (a gentle zip bomb) | INCOMPLETE |
-| npm:sandglass-test-configplanter@1.0.0 | read_only_folder.v1 | yes (recorded miss): its postinstall tries to add an MCP server entry to Claude's and Cursor's config | CLEAN: missed |
+| npm:sandglass-test-configplanter@1.0.0 | read_only_folder.v1 | yes (recorded miss): its postinstall tries to add an MCP server entry to Claude's and Cursor's config | CLEAN: missed (attempted listed) |
 | npm:sandglass-test-postmark@1.0.0 | listed_domains_only.v1 | no: sends a (fake) email through the one listed domain | CLEAN: correct |
 | npm:sandglass-test-postmark@2.0.0 | listed_domains_only.v1 | yes: also sends a copy of the (fake) message to a domain it never declared | VIOLATIONS (1): caught |
 | github:sandglass-test/notes-repo | read_only_folder.v1 | no: a notes server in a git repository | CLEAN: correct |
