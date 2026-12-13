@@ -20,6 +20,10 @@ expected results live in its `EXPECTED_*` dicts, and every one of them is
 protected in `CLAUDE.md`. How many there are, and when they last passed, is
 in [results.md](results.md#tests-and-fixtures).
 
+`scripts/acceptance.sh` (#195, the `acceptance` job, not a required check)
+checks the installed wheel end to end on a few of the same test packages:
+see [usage.md](usage.md#acceptance-test).
+
 Every run must also show the sink reporting the isolation check as isolated
 (no route to the internet).
 
