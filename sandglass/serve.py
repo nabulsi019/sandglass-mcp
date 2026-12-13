@@ -1,13 +1,19 @@
 """`sandglass serve` (#53): Sandglass itself as an MCP server, over stdio.
 
 An agent (e.g. Claude Code, see docs/usage.md) can ask for a scan instead
-of running the CLI. Five tools:
+of running the CLI. Six tools:
 
-    doctor       is Docker running, is the image there (never pulls or builds)
-    start_scan   check the spec and the policy, queue the scan, return its id at once
-    scan_status  queued / running / done / failed, and for how long
-    scan_result  the verdict and its evidence fields, as structured data
-    diff         what scan B does that scan A doesn't (sandglass diff)
+    doctor          is Docker running, is the image there (never pulls or builds)
+    validate_policy is a policy valid, what it allows in plain words, its risky lines (#220)
+    start_scan      check the spec and the policy, queue the scan, return its id at once
+    scan_status     queued / running / done / failed, and for how long
+    scan_result     the verdict and its evidence fields, as structured data
+    diff            what scan B does that scan A doesn't (sandglass diff)
+
+A custom policy (#220) is a file the person's assistant wrote from their own
+words. validate_policy reads it back and returns its sha256; start_scan
+needs that sha256 for a policy file, copies the file's bytes at that moment
+and scans the copy, so what the person confirmed is what is scanned.
 
 stdio only: there is no network listener. No tool call waits for a scan:
 each scan runs in its own worker process (`python -m sandglass.serve
@@ -28,6 +34,7 @@ Jobs live in memory: restarting `sandglass serve` forgets the scan ids
 
 import argparse
 import contextlib
+import hashlib
 import json
 import os
 import queue
@@ -48,8 +55,8 @@ from typing_extensions import TypedDict
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
-from sandglass import PROJECT_ROOT, __version__, client, compare, diff, is_checkout, sandbox, scan
-from sandglass.policy import PolicyError, check_scan_paths
+from sandglass import PROJECT_ROOT, __version__, client, compare, diff, is_checkout, policy_check, sandbox, scan
+from sandglass.policy import PolicyError
 
 # ---------------------------------------------------------------------------
 # Limits and fixed texts
@@ -100,6 +107,15 @@ def clean(value, limit: int = MAX_STRING) -> str:
     if len(text) > limit or len(str(value)) > limit * 6:
         return text[:limit] + " [cut]"
     return text
+
+
+def text_list(lines) -> list[str]:
+    """Sandglass's own lines (a policy summary, warnings), cleaned. Never
+    silently shortened: past MAX_ITEMS, the last line says how many more."""
+    lines = [clean(line, 1000) for line in (lines if isinstance(lines, list) else [])]
+    if len(lines) > MAX_ITEMS:
+        lines = lines[:MAX_ITEMS] + [f"... and {len(lines) - MAX_ITEMS} more (see the report)"]
+    return lines
 
 
 def capped(items: list, convert) -> dict:
@@ -353,6 +369,10 @@ def safe_result(report: dict, json_path: Path) -> dict:
         "domains": capped(report.get("domains"), _domain),
         "dns_names": capped(report.get("dns_names"), _dns_name),
         "not_tested": capped(_not_tested(report), lambda item: item),
+        # (#220) The policy in plain words and its warnings ([] in reports from before #220).
+        "policy_summary": text_list((report.get("policy_check") or {}).get("summary")),
+        "policy_warnings": text_list((report.get("policy_check") or {}).get("warnings")),
+        "sandbox_note": policy_check.SANDBOX_NOTE,
         "reports": {kind: clean(path, 1000) if path else None for kind, path in report_files(json_path).items()},
         "note": f"{EVIDENCE_NOTE} {UNTRUSTED_NOTE}",
     }
@@ -433,9 +453,22 @@ class Scans:
         self.stop_seconds = WORKER_STOP_SECONDS
         threading.Thread(target=self._work, daemon=True).start()
 
-    def submit(self, spec: scan.PackageSpec, policy: Path, depth: str, pdf: bool) -> str:
+    def submit(self, spec: scan.PackageSpec, policy: Path, depth: str, pdf: bool,
+               policy_bytes: bytes | None = None) -> str:
+        """Queue a scan. `policy_bytes` (a policy file, #220): the bytes the
+        person confirmed; they are written to the job's own copy, which is
+        what the scan reads. The policy to be scanned is checked first:
+        PolicyError with its exact error, and nothing queued, if invalid."""
         scan_id = uuid.uuid4().hex
         self.serve_dir.mkdir(parents=True, exist_ok=True)
+        if policy_bytes is not None:
+            policy = self.paths(scan_id)["policy"]
+            policy.write_bytes(policy_bytes)
+        checked = policy_check.validate(policy)
+        if not checked["valid"]:
+            if policy_bytes is not None:
+                policy.unlink()
+            raise PolicyError(checked["errors"][0])
         with self.lock:
             self.jobs[scan_id] = {"spec": str(spec), "policy": str(policy), "depth": depth, "pdf": pdf,
                                   "state": "queued", "queued_at": time.monotonic(), "started_at": None,
@@ -462,7 +495,8 @@ class Scans:
     def paths(self, scan_id: str) -> dict[str, Path]:
         base = self.serve_dir / scan_id
         return {"job": base.with_suffix(".job.json"), "log": base.with_suffix(".log"),
-                "result": base.with_suffix(".result.json"), "state": base.with_suffix(".state")}
+                "result": base.with_suffix(".result.json"), "state": base.with_suffix(".state"),
+                "policy": base.with_suffix(".policy.yaml")}  # (#220) the copy a policy file's scan reads
 
     def worker_state(self, scan_id: str) -> str | None:
         """What the worker last wrote it was doing (PREPARING_IMAGE, SCANNING)."""
@@ -550,6 +584,15 @@ class Started(TypedDict):
     scan_id: str
 
 
+class PolicyCheck(TypedDict):
+    valid: bool
+    errors: list[str]
+    summary: list[str]
+    warnings: list[str]
+    sha256: str | None
+    note: str
+
+
 class Status(TypedDict):
     scan_id: str
     state: str
@@ -570,6 +613,9 @@ class Result(TypedDict):
     domains: dict[str, Any]
     dns_names: dict[str, Any]
     not_tested: dict[str, Any]
+    policy_summary: list[str]
+    policy_warnings: list[str]
+    sandbox_note: str
     reports: dict[str, Any]
     note: str
 
@@ -598,7 +644,9 @@ def build_server(scans: Scans) -> MCPServer:
     server = MCPServer("sandglass", instructions=(
         "Sandglass runs an MCP server package in a sandbox, records what it does and compares that "
         "with a policy. Call doctor, then start_scan, poll scan_status until done, then scan_result. "
-        + UNTRUSTED_NOTE))
+        "For a policy file the person described in their own words: validate_policy first, show them "
+        "its summary and every warning, and call start_scan (with the sha256 it returned) only after "
+        "they confirm. " + UNTRUSTED_NOTE))
 
     @server.tool()
     def doctor() -> Doctor:
@@ -615,22 +663,56 @@ def build_server(scans: Scans) -> MCPServer:
                 "version": __version__, "checkout": is_checkout(), "note": note}
 
     @server.tool()
-    def start_scan(spec: str, policy: str, depth: str = "quick", pdf: bool = False) -> Started:
+    def validate_policy(policy: str) -> PolicyCheck:
+        """Check a policy as a scan would (#220): valid or the exact error, what it allows in
+        plain words (fixed rules, not a model), a warning for each risky line, and the file's
+        sha256 to pass to start_scan. Show the person the summary and every warning, and start
+        the scan only after they confirm. policy: a template name or an absolute path to a
+        .yaml file the person's own words were written into."""
+        try:
+            path = resolve_policy(policy)
+        except ValueError as exc:
+            checked = {"valid": False, "errors": [str(exc)], "summary": [], "warnings": [], "sha256": None}
+        else:
+            checked = policy_check.validate(path)
+        return {"valid": checked["valid"], "errors": text_list(checked["errors"]),
+                "summary": text_list(checked["summary"]), "warnings": text_list(checked["warnings"]),
+                "sha256": checked["sha256"], "note": policy_check.CHECK_NOTE}
+
+    @server.tool()
+    def start_scan(spec: str, policy: str, depth: str = "quick", pdf: bool = False,
+                   policy_sha256: str | None = None) -> Started:
         """Queue a scan and return its id at once (scans run one at a time).
 
         spec: <pypi|npm>:<package>@<exact-version> or github:<owner>/<repo>@<40-hex commit>.
         policy: a template name (read_only_folder.v1, no_network.v1, listed_domains_only.v1)
         or an absolute path to a .yaml policy. depth: "quick" or "deep". pdf: also write a PDF.
+        policy_sha256: the sha256 validate_policy returned; required for a policy file (the
+        scan reads a copy of the file as it was then), optional for a template.
         """
         try:
             parsed = scan.parse_spec(spec)  # the CLI's parser: an exact version or commit only
             policy_path = resolve_policy(policy)
-            check_scan_paths(policy_path)  # as `sandglass scan`, before Docker (#123)
-        except (scan.SpecError, ValueError, PolicyError) as exc:
+            data = policy_path.read_bytes()
+        except (scan.SpecError, ValueError, OSError) as exc:
             raise tool_error(exc) from None
         if depth not in client.DEPTHS:
             raise tool_error(f"depth must be one of {', '.join(client.DEPTHS)}")
-        return {"scan_id": scans.submit(parsed, policy_path, depth, bool(pdf))}
+        is_file = not POLICY_NAME_RE.fullmatch(policy)
+        if is_file and not policy_sha256:
+            raise tool_error("a policy file needs policy_sha256: call validate_policy on it, show the person "
+                             "its summary and warnings, and pass the sha256 it returned once they confirm")
+        sha256 = hashlib.sha256(data).hexdigest()
+        if policy_sha256 and policy_sha256 != sha256:
+            raise tool_error(f"the policy changed since validate_policy (its sha256 is now {sha256}): "
+                             "call validate_policy again and show the person the new summary and warnings")
+        try:
+            # The scan reads a copy of exactly these bytes (a template is never edited).
+            # Checked as `sandglass scan` loads it, before Docker (#123): nothing queued if invalid.
+            scan_id = scans.submit(parsed, policy_path, depth, bool(pdf), data if is_file else None)
+        except PolicyError as exc:
+            raise tool_error(exc) from None
+        return {"scan_id": scan_id}
 
     @server.tool()
     def scan_status(scan_id: str) -> Status:
@@ -704,7 +786,7 @@ def serve_main(argv: list[str]) -> None:
     parser = argparse.ArgumentParser(
         prog="sandglass serve",
         description="Run Sandglass as an MCP server over stdio (no network listener), with the tools "
-                    "doctor, start_scan, scan_status, scan_result and diff.")
+                    "doctor, validate_policy, start_scan, scan_status, scan_result and diff.")
     parser.add_argument("--registry-dir", type=Path,
                         help="a local folder of test packages (e.g. test_packages/dist) to use instead "
                              "of PyPI/npm, for every scan of this session (no tool can set it)")

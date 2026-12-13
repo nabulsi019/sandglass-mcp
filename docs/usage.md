@@ -494,9 +494,10 @@ packages; no tool argument can set it.
 | Tool | What it does |
 |---|---|
 | `doctor` | Is Docker running, is the `sandglass-sandbox` image there, the version, a checkout or not. Never pulls or builds anything. |
-| `start_scan(spec, policy, depth="quick", pdf=false)` | Checks the spec with the CLI's parser (an exact version, or a 40-hex commit for `github:`), and the policy: a template name (`read_only_folder.v1`, `no_network.v1`, `listed_domains_only.v1`) or an absolute path to a `.yaml` file. Queues the scan and returns its `scan_id` at once. |
+| `validate_policy(policy)` | (#220) Checks a policy (a template name or an absolute path to a `.yaml` file) exactly as a scan loads it: `valid` or the exact `errors`, a plain-English `summary` of what it allows, a warning for each risky line, and the file's `sha256`. Fixed rules, no model. See [Custom policies through `sandglass serve`](#custom-policies-through-sandglass-serve). |
+| `start_scan(spec, policy, depth="quick", pdf=false, policy_sha256=null)` | Checks the spec with the CLI's parser (an exact version, or a 40-hex commit for `github:`), and the policy: a template name (`read_only_folder.v1`, `no_network.v1`, `listed_domains_only.v1`) or an absolute path to a `.yaml` file, which needs the `policy_sha256` `validate_policy` returned. An invalid policy is refused with its exact error, and nothing is queued. Queues the scan and returns its `scan_id` at once. |
 | `scan_status(scan_id)` | `queued`, `running`, `done` or `failed`, the seconds so far, the place in the queue, and a note while a first run may be pulling the image. |
-| `scan_result(scan_id)` | For a done scan: the verdict and the exit code `sandglass scan` gives, the INCOMPLETE reasons, the violations with their evidence fields (reason, syscall, mode, phase, whether it succeeded, the error), the domains and DNS names, what wasn't tested, and the report paths (JSON, Markdown, HTML, and the PDF if one was made). For a scan that didn't finish (`failed`): a tool error with the exception's type and the scan's log path, plus the message of a `SandboxError` only (e.g. the image needs rebuilding). |
+| `scan_result(scan_id)` | For a done scan: the verdict and the exit code `sandglass scan` gives, the INCOMPLETE reasons, the violations with their evidence fields (reason, syscall, mode, phase, whether it succeeded, the error), the domains and DNS names, what wasn't tested, the policy in plain words and its warnings (`policy_summary`, `policy_warnings`, `sandbox_note`), and the report paths (JSON, Markdown, HTML, and the PDF if one was made). For a scan that didn't finish (`failed`): a tool error with the exception's type and the scan's log path, plus the message of a `SandboxError` only (e.g. the image needs rebuilding). |
 | `diff(scan_id_a, scan_id_b)` | `sandglass diff` of two done scans of the same package, policy and depth: what B added and removed, the exit code, and the diff's files. |
 
 Scans run one at a time, each in its own worker process; no tool call waits
@@ -526,10 +527,35 @@ agent.
 `sandglass serve` over stdio (`check_serve`) and checks it gives the same
 verdict and violations as its `EXPECTED_SCANS` entry.
 
+### Custom policies through `sandglass serve`
+
+(#220) When the person describes the policy in their own words, the agent:
+
+1. writes it as a **new file with its own name**, copied from the closest
+   template (never edited in place), from the person's words only;
+2. calls `validate_policy` with the file's absolute path, fixing the file
+   and validating again while `valid` is false;
+3. shows the person the `summary` and every warning, and waits until they
+   confirm;
+4. calls `start_scan` with the path and `policy_sha256` set to the
+   `sha256` `validate_policy` returned. The scan reads a copy of the file
+   as it was then (in `reports/serve/<scan id>.policy.yaml`); if the file
+   changed since it was validated, `start_scan` refuses.
+
+The same check in a terminal: `uv run sandglass validate-policy <file>`
+(exit 0 valid, even with warnings; 2 invalid), and `sandglass scan` prints
+the summary and warnings before it starts. One example, the warnings and
+the rules are in [policies.md](policies.md#custom-policies).
+`check_fixtures.py` scans `npm:sandglass-test-postinstall@1.0.0` under
+`policies/custom/custom_notes_folder.yaml` through the CLI and through
+`sandglass serve` (`EXPECTED_CUSTOM_POLICY`) and checks both give the same
+verdict and violations, and the same plain-words summary.
+
 ### The `/sandglass-scan` skill in Claude Code
 
 `/sandglass-scan <spec> [policy]` (#191) runs a scan through `sandglass
-serve` from Claude Code: `doctor`, `start_scan` (default policy
+serve` from Claude Code: `doctor`, for a policy the person describes
+`validate_policy` and their confirmation (see above), `start_scan` (default policy
 `no_network.v1`, quick, with a PDF), `scan_status` until the scan is done,
 then `scan_result`. It ends with the verdict and exit code, the violations,
 what wasn't tested and the HTML and PDF paths. It treats every

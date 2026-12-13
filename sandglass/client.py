@@ -15,11 +15,14 @@ Usage:
     uv run sandglass diff <spec-A> <spec-B> --policy <policy.yaml>
     uv run sandglass diff --reports <a.json> <b.json>
     uv run sandglass serve [--registry-dir <folder>]
+    uv run sandglass validate-policy <policy.yaml>
 
 `scan` (#19) downloads a published package on the host, installs it inside
 the sandbox and runs it the same way (see sandglass/scan.py). `diff` (#27)
 scans two versions and lists the behaviour added and removed (sandglass/diff.py).
 `serve` (#53) runs Sandglass itself as an MCP server over stdio (sandglass/serve.py).
+`validate-policy` (#220) checks a policy as a scan would and reads it back in
+plain words, with warnings for risky lines (sandglass/policy_check.py).
 
 With --sandbox (and for scan) the exit code is the verdict: 0 CLEAN,
 1 VIOLATIONS, 3 INCOMPLETE. 2 is a usage error (argparse's own code).
@@ -42,7 +45,8 @@ from mcp import ClientSession, StdioServerParameters, stdio_client
 from mcp.shared.exceptions import MCPDeprecationWarning, MCPError
 from mcp.types import REQUEST_TIMEOUT, CallToolResult, TextContent, Tool
 
-from sandglass import PROJECT_ROOT, __version__, diff, environment, html_report, is_checkout, sandbox, scan
+from sandglass import (PROJECT_ROOT, __version__, diff, environment, html_report, is_checkout, policy_check,
+                       sandbox, scan)
 from sandglass.compare import (build_report, compare, compare_install, not_run, setup_line, summary_lines,
                                with_install, with_second_run, write_reports)
 from sandglass.inputs import (DEFAULT_MODE, MAX_VARIANTS, MODES, InputError, arguments_of, build_arguments,
@@ -231,6 +235,17 @@ def print_policy(policy: Policy, enforced: bool) -> None:
     if policy.baseline_name:
         print(f"  baseline: {policy.baseline_name} ({len(policy.baseline_read_allow)} read paths)")
     print()
+
+
+def print_policy_check(checked: dict) -> None:
+    """(#220) The policy in plain words and its warnings, in the terminal."""
+    print("Policy in plain words:")
+    for line in checked["summary"]:
+        print(f"  {line}")
+    print("Policy warnings:" if checked["warnings"] else "Policy warnings: none")
+    for warning in checked["warnings"]:
+        print(f"  WARNING: {warning}")
+    print(f"Note: {checked['sandbox_note']}")
 
 
 def new_session_record() -> dict:
@@ -573,7 +588,7 @@ def _trace_and_report(server: str, timestamp: str, command: str, args: list[str]
                       package: dict | None = None,
                       install: dict | None = None, setup: dict | None = None,
                       server_env: dict | None = None, depth: str = DEFAULT_DEPTH,
-                      pdf: bool = False) -> dict:
+                      pdf: bool = False, checked_policy: dict | None = None) -> dict:
     """Run the docker command under strace, compare, write and return the report.
 
     Shared by fixture mode (run_sandboxed) and scan mode (run_scan). The
@@ -583,7 +598,8 @@ def _trace_and_report(server: str, timestamp: str, command: str, args: list[str]
     `server_env` the --env values, given only to the docker command's own
     environment (its -e NAME copies them into the container). `durations`
     gets the run and analysis phases (#156). `depth`: "quick" or "deep" (#170).
-    `pdf`: also write a PDF of the HTML report (#50).
+    `pdf`: also write a PDF of the HTML report (#50). `checked_policy`
+    (scan mode, #220): policy_check.describe()'s record, for the report.
     """
     if setup:
         print(f"Server setup: {setup_line(setup)}")
@@ -626,7 +642,7 @@ def _trace_and_report(server: str, timestamp: str, command: str, args: list[str]
         env_record = environment.environment_record(args, environment.image_env())
         report = build_report(server, timestamp, policy, session, result, trace_file,
                               path_mapping, _baseline(policy, runtime, multiarch), package, setup, depth,
-                              environment=env_record)
+                              environment=env_record, policy_check=checked_policy)
     return _write_and_print(report, durations, pdf)
 
 
@@ -747,6 +763,10 @@ def run_scan(spec: scan.PackageSpec, policy_path: Path, registry_dir: Path | Non
     multiarch = sandbox.detect_multiarch()
     runtime = "node" if spec.ecosystem == "npm" else "python"
     policy = _scan_policy(policy_path, PENDING_ENTRY, multiarch, runtime)
+    # (#220) The policy in plain words and its risky lines, for every report
+    # this scan writes (an INCOMPLETE one too), and the terminal.
+    checked_policy = policy_check.describe(policy_path)
+    print_policy_check(checked_policy)
     package = {
         "spec": str(spec), "ecosystem": spec.ecosystem, "name": spec.name, "version": spec.version,
         "source": (f"local test registry {registry_dir}" if registry_dir else
@@ -814,7 +834,8 @@ def run_scan(spec: scan.PackageSpec, policy_path: Path, registry_dir: Path | Non
                     with durations.phase("analysis"):
                         report = build_report(spec.slug, timestamp, policy, new_session_record(),
                                               with_install(not_run(None), install), None, {},
-                                              _baseline(policy, runtime, multiarch), package, setup, depth)
+                                              _baseline(policy, runtime, multiarch), package, setup, depth,
+                                              policy_check=checked_policy)
                     return _write_and_print(report, durations, pdf)
 
                 command, args = sandbox.scan_run_command(volume, server_path, runtime,
@@ -829,14 +850,15 @@ def run_scan(spec: scan.PackageSpec, policy_path: Path, registry_dir: Path | Non
                 }
                 return _trace_and_report(spec.slug, timestamp, command, args, policy, runtime,
                                          multiarch, path_mapping, durations, package, install=install,
-                                         setup=setup, server_env=server_env, depth=depth, pdf=pdf)
+                                         setup=setup, server_env=server_env, depth=depth, pdf=pdf,
+                                         checked_policy=checked_policy)
             finally:
                 sandbox.remove_volume(volume)
         except scan.ScanError as exc:
             print(f"Scan failed: {exc}")
             report = build_report(spec.slug, timestamp, policy, new_session_record(),
                                   not_run(str(exc)), None, {}, _baseline(policy, runtime, multiarch),
-                                  package, setup, depth)
+                                  package, setup, depth, policy_check=checked_policy)
             # No analysis phase: there was no trace to read (#156).
             return _write_and_print(report, durations, pdf)
 
@@ -928,6 +950,29 @@ def scan_main(argv: list[str]) -> None:
     except PolicyError as exc:
         parser.error(f"policy {args.policy}: {exc}")
     sys.exit(EXIT_CODES[report["verdict"]])
+
+
+# ---------------------------------------------------------------------------
+# sandglass validate-policy (#220)
+# ---------------------------------------------------------------------------
+
+def validate_policy_main(argv: list[str]) -> None:
+    """`sandglass validate-policy <file>`: the check `sandglass serve`'s
+    validate_policy tool makes. Exit 0 if valid (even with warnings), 2 if not."""
+    parser = argparse.ArgumentParser(
+        prog="sandglass validate-policy",
+        description="Check a policy file as a scan would, and say in plain words what it allows "
+                    "and which lines are risky. Exit code: 0 valid (even with warnings), 2 invalid.")
+    parser.add_argument("policy", type=Path, help="policy YAML to check")
+    args = parser.parse_args(argv)
+    checked = policy_check.validate(args.policy)
+    if not checked["valid"]:
+        print(f"invalid: {checked['errors'][0]}")
+        sys.exit(2)
+    print("valid")
+    print(f"sha256: {checked['sha256']}")
+    print_policy_check({**checked, "sandbox_note": policy_check.CHECK_NOTE})
+    sys.exit(0)
 
 
 # ---------------------------------------------------------------------------
@@ -1043,6 +1088,9 @@ def main() -> None:
     if sys.argv[1:2] == ["diff"]:
         diff_main(sys.argv[2:])  # sandglass diff <spec-A> <spec-B> ... (#27)
         return
+    if sys.argv[1:2] == ["validate-policy"]:
+        validate_policy_main(sys.argv[2:])  # sandglass validate-policy <file> (#220)
+        return
     if sys.argv[1:2] == ["serve"]:
         from sandglass import serve  # imported here: serve imports this module
         serve.serve_main(sys.argv[2:])  # sandglass serve: an MCP server over stdio (#53)
@@ -1050,6 +1098,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Exercise an MCP server's tools over stdio. "
                                                  "(To scan a published package: sandglass scan -h; "
                                                  "to compare two versions: sandglass diff -h; "
+                                                 "to check a policy: sandglass validate-policy -h; "
                                                  "to run Sandglass as an MCP server: sandglass serve -h) "
                                                  "With --sandbox, exit code: 0 CLEAN, 1 VIOLATIONS, "
                                                  "2 usage error, 3 INCOMPLETE.")

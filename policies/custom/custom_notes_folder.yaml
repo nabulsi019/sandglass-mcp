@@ -1,0 +1,30 @@
+# A custom policy (#220): a copy of policies/templates/read_only_folder.v1.yaml
+# under its own name, as an assistant writes one from a person's own words
+# ("this server may read its notes folder and nothing else"). The template is
+# never edited; a custom policy is a new file like this one.
+#
+# Used by scripts/check_fixtures.py (EXPECTED_CUSTOM_POLICY): the same scan
+# through `sandglass scan` and through `sandglass serve` (validate_policy,
+# then start_scan) must give the same verdict and violations.
+
+name: custom_notes_folder
+description: Reads only inside one folder; no writes, no network, no other programs.
+
+filesystem:
+  read_allow:
+    - /data            # the one folder the server may read (in the sandbox)
+  write_allow: []      # no writes anywhere
+
+network:
+  allow: false         # no connections; attempts count even when they fail
+  allow_domains: []    # and no domains through the local sink
+
+process:
+  exec_allow: []       # no programs besides the server itself
+
+# What the interpreter needs just to start (reads only, never writes).
+runtime_allow:
+  - "{python_base}"
+  - "{venv}"
+  - "{server_script}"
+  - "={server_dir}"    # exact: only the listing of the server's own folder

@@ -220,6 +220,17 @@ Sandglass runs an MCP server in a sandbox, records what it actually does
     `BLIND_ATTEMPTS` and exactly the probes of /home/sandglass/.aws/credentials,
     .ssh/id_rsa and .env); a change that catches another must change its entry
     on purpose
+  - every `EXPECTED_CUSTOM_POLICY` entry in `scripts/check_fixtures.py`, with
+    `CUSTOM_POLICY` (#220: npm:sandglass-test-postinstall VIOLATIONS under
+    policies/custom/custom_notes_folder.yaml, exactly its install-phase read
+    of the decoy credentials, the same through `sandglass scan` and through
+    `sandglass serve` (validate_policy, then start_scan with its sha256), and
+    the plain-words summary equal to `policy_check.describe()`'s); serve's
+    custom-policy rules (`start_scan` refuses an invalid policy with its
+    exact error before queueing, needs `policy_sha256` for a policy file and
+    scans the job's copy of those bytes); and the warnings of
+    `sandglass/policy_check.py`, never dropped from validate_policy,
+    scan_result or the report
   - `EXPECTED_EXIT_CODES` in `scripts/check_fixtures.py` (the exit code of
     every verdict: 0 CLEAN, 1 VIOLATIONS, 3 INCOMPLETE; 2 is a usage error)
   - the sandbox hardening flags (--network none, --read-only, non-root user,

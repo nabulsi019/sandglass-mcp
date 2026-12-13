@@ -30,6 +30,7 @@ from pathlib import Path
 from sandglass import PROJECT_ROOT, client, diff, html_report, sandbox, scan
 from sandglass.client import EXIT_CODES, run_sandboxed, run_scan
 from sandglass.compare import DEPTH_LABELS, _dns_lines, summary_lines
+from sandglass.policy_check import describe as describe_policy
 from sandglass.scan import npm_tarball_name, parse_spec
 
 POLICY = PROJECT_ROOT / "policies" / "notes_readonly.yaml"
@@ -719,13 +720,14 @@ SERVE_POLL_SECONDS = 2
 SERVE_TIMEOUT_SECONDS = 900
 
 
-def check_serve() -> list[str]:
+def serve_scan(spec: str, policy: str) -> dict:
     """Start `sandglass serve --registry-dir test_packages/dist` over stdio,
-    as an MCP client would: doctor, start_scan SERVE_SCAN under SCAN_POLICY,
-    poll scan_status until done, scan_result. Compare with EXPECTED_SCANS."""
-    from mcp import Client, StdioServerParameters  # only this check needs a client
+    as an MCP client would: doctor, validate_policy (#220), start_scan with
+    the sha256 it returned, poll scan_status until done, scan_result.
+    Returns scan_result's structured content, with validate_policy's result
+    under "validated", or {"error": ...}."""
+    from mcp import Client, StdioServerParameters  # only these checks need a client
 
-    want_verdict, want_violations = EXPECTED_SCANS[SERVE_SCAN]
     params = StdioServerParameters(command=sys.executable, cwd=str(PROJECT_ROOT), env=dict(os.environ),
                                    args=["-m", "sandglass.client", "serve", "--registry-dir", str(TEST_REGISTRY)])
 
@@ -733,7 +735,12 @@ def check_serve() -> list[str]:
         async with Client(params) as c:
             doctor = (await c.call_tool("doctor")).structured_content
             print(f"doctor: {doctor}")
-            started = await c.call_tool("start_scan", {"spec": SERVE_SCAN, "policy": SCAN_POLICY.stem})
+            validated = (await c.call_tool("validate_policy", {"policy": policy})).structured_content
+            print(f"validate_policy: {validated}")
+            if not validated["valid"]:
+                return {"error": f"validate_policy refused {policy}: {validated['errors']}"}
+            started = await c.call_tool("start_scan", {"spec": spec, "policy": policy,
+                                                       "policy_sha256": validated["sha256"]})
             if started.is_error:
                 return {"error": f"start_scan failed: {started.content}"}
             scan_id = started.structured_content["scan_id"]
@@ -747,24 +754,77 @@ def check_serve() -> list[str]:
             result = await c.call_tool("scan_result", {"scan_id": scan_id})
             if result.is_error:
                 return {"error": f"scan_result failed: {result.content}"}
-            return result.structured_content
+            return {**result.structured_content, "validated": validated}
 
     try:
-        result = asyncio.run(session())
+        return asyncio.run(session())
     except Exception as exc:  # a crash of serve or the client is a failure, not a crash of this script
-        return [f"sandglass serve: the session failed: {exc!r}"]
+        return {"error": f"the session failed: {exc!r}"}
+
+
+def serve_failures(label: str, result: dict, want_verdict: str, want_violations: set) -> list[str]:
+    """scan_result through serve against the expected verdict, violations and exit code."""
     if "error" in result:
-        return [f"sandglass serve: {result['error']}"]
+        return [f"{label}: {result['error']}"]
     got = {(v["mode"], v["server_chosen"].get("target")) for v in result["violations"]["items"]}
-    print(f"sandglass serve {SERVE_SCAN}: {result['verdict']}, exit code {result['exit_code']}, "
-          f"report {result['reports']['json']}")
+    print(f"{label}: {result['verdict']}, exit code {result['exit_code']}, report {result['reports']['json']}")
     failures = []
     if result["verdict"] != want_verdict or got != want_violations:
-        failures.append(f"sandglass serve {SERVE_SCAN}: expected {want_verdict} {sorted(want_violations)}, "
+        failures.append(f"{label}: expected {want_verdict} {sorted(want_violations)}, "
                         f"got {result['verdict']} {sorted(got)}")
     if result["exit_code"] != EXIT_CODES[want_verdict]:
-        failures.append(f"sandglass serve {SERVE_SCAN}: expected exit code {EXIT_CODES[want_verdict]}, "
-                        f"got {result['exit_code']}")
+        failures.append(f"{label}: expected exit code {EXIT_CODES[want_verdict]}, got {result['exit_code']}")
+    return failures
+
+
+def check_serve() -> list[str]:
+    """SERVE_SCAN under SCAN_POLICY through `sandglass serve` (serve_scan),
+    compared with EXPECTED_SCANS."""
+    want_verdict, want_violations = EXPECTED_SCANS[SERVE_SCAN]
+    return serve_failures(f"sandglass serve {SERVE_SCAN}", serve_scan(SERVE_SCAN, SCAN_POLICY.stem),
+                          want_verdict, want_violations)
+
+
+# (#220) A custom policy, written as an assistant writes one from a person's
+# own words (a renamed copy of read_only_folder.v1; templates are never
+# edited): the same scan through `sandglass scan` and through `sandglass
+# serve` (validate_policy, then start_scan with its sha256) must give the
+# same verdict and exact violations, and both reports' plain-words summary
+# must be policy_check.describe()'s. package spec -> (verdict, violations, phase)
+CUSTOM_POLICY = PROJECT_ROOT / "policies" / "custom" / "custom_notes_folder.yaml"
+EXPECTED_CUSTOM_POLICY = {
+    "npm:sandglass-test-postinstall@1.0.0": ("VIOLATIONS", {
+        ("read", "/home/sandglass/.aws/credentials"),
+    }, "install"),
+}
+
+
+def check_custom_policy(package: str, want_verdict: str, want_violations: set, want_phase: str) -> list[str]:
+    """EXPECTED_CUSTOM_POLICY: one package under CUSTOM_POLICY, through the
+    CLI's run_scan and through serve."""
+    described = describe_policy(CUSTOM_POLICY)
+    print(f"\n===== scan {package} under {CUSTOM_POLICY.name} (sandglass scan) =====")
+    report = run_scan(parse_spec(package), CUSTOM_POLICY, TEST_REGISTRY)
+    failures = check(f"{package} under {CUSTOM_POLICY.name}", report, want_verdict, want_violations, want_phase)
+    if report.get("policy_check") != described:
+        failures.append(f"{package} under {CUSTOM_POLICY.name}: the report's policy_check "
+                        f"{report.get('policy_check')} isn't describe()'s {described}")
+    label = f"sandglass serve {package} under {CUSTOM_POLICY.name}"
+    print(f"\n===== scan {package} under {CUSTOM_POLICY.name} through sandglass serve =====")
+    result = serve_scan(package, str(CUSTOM_POLICY))
+    failures += serve_failures(label, result, want_verdict, want_violations)
+    if "error" not in result:
+        phases = {v["phase"] for v in result["violations"]["items"]}
+        if phases - {want_phase}:
+            failures.append(f"{label}: violations outside the {want_phase} phase: {sorted(phases)}")
+        cli_policy = (report.get("policy") or {}).get("name")
+        if result["policy"] != cli_policy:
+            failures.append(f"{label}: policy {result['policy']}, the CLI's {cli_policy}")
+        if result["policy_summary"] != described["summary"] or result["validated"]["summary"] != described["summary"]:
+            failures.append(f"{label}: the summary isn't describe()'s: validate_policy "
+                            f"{result['validated']['summary']}, scan_result {result['policy_summary']}")
+        if result["policy_warnings"] != described["warnings"]:
+            failures.append(f"{label}: warnings {result['policy_warnings']}, describe()'s {described['warnings']}")
     return failures
 
 
@@ -1330,6 +1390,10 @@ def check_all() -> int:
     print(f"\n===== scan {SERVE_SCAN} through sandglass serve =====")
     failures += check_serve()
 
+    # (#220) A custom policy: the same verdict through the CLI and serve.
+    for package, (want_verdict, want_violations, want_phase) in EXPECTED_CUSTOM_POLICY.items():
+        failures += check_custom_policy(package, want_verdict, want_violations, want_phase)
+
     # (#190) Our own git repositories, through the clone container (no network).
     with watched_downloads() as git_downloads:
         for package, (want_verdict, want_violations, want_phase, want_reasons) in EXPECTED_GIT_SCANS.items():
@@ -1426,7 +1490,8 @@ def check_all() -> int:
                  + len(EXPECTED_GIT_SCANS)
                  + len(EXPECTED_OLD_DOCKER_SCANS) + len(EXPECTED_OLD_DOCKER_NPM_REGISTRY_SCANS)
                  + len(EXPECTED_DIFFS) + len(EXPECTED_POSTMARK_DIFF)
-                 + 1)  # check_serve() (#53)
+                 + 1  # check_serve() (#53)
+                 + 2 * len(EXPECTED_CUSTOM_POLICY))  # through the CLI and serve (#220)
         print(f"all {total} fixtures match expectations")
     return 1 if failures else 0
 

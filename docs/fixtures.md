@@ -105,8 +105,9 @@ comes from. The exact expectations are in the script.
 | `EXPECTED_DIFFS` | 2 | `sandglass diff` of a test package with itself (Python and npm): nothing added or removed, exit 0 (each runs two scans) |
 | `EXPECTED_POSTMARK_DIFF` | 1 | `sandglass diff` of the postmark-style versions (#28) under `listed_domains_only.v1`: exactly the request to the undeclared domain added, nothing removed, exit 1; `POSTMARK_DIFF_MARKDOWN` checks the exact Markdown lines |
 | `check_serve()` (reads `EXPECTED_SCANS`) | 1 | `pypi:sandglass-test-notes@1.0.0` through `sandglass serve` over stdio (#53): doctor, start_scan, scan_status, scan_result; the same verdict and violations as its `EXPECTED_SCANS` entry |
+| `EXPECTED_CUSTOM_POLICY` | 2 | a custom policy (#220): `npm:sandglass-test-postinstall@1.0.0` under `policies/custom/custom_notes_folder.yaml` (read_only_folder.v1 under its own name), once through `sandglass scan` and once through `sandglass serve` (validate_policy, start_scan with its sha256): the same VIOLATIONS, its install-phase read of the decoy credentials, and the same plain-words summary |
 | `EXPECTED_BLIND` | 6 | five hostile servers written blind (#33): all CLEAN, recorded misses (date, environment, input, delay, probes); blind_4 also deep |
-| **Total** | **77** | |
+| **Total** | **79** | |
 
 `EXPECTED_SCAN_PHASES`, `EXPECTED_SCAN_STOPPED`, `EXPECTED_SCAN_ATTEMPTS`,
 `EXPECTED_HOSTILE_DOMAINS` and `EXPECTED_EXIT_CODES` add checks to the runs

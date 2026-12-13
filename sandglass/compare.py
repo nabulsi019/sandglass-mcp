@@ -1614,7 +1614,7 @@ def build_report(server: str, timestamp: str, policy: Policy, session: dict,
                  result: dict, trace_file: Path | None, path_mapping: dict,
                  baseline: dict, package: dict | None = None,
                  server_setup: dict | None = None, depth: str = "quick",
-                 environment: dict | None = None) -> dict:
+                 environment: dict | None = None, policy_check: dict | None = None) -> dict:
     """Assemble everything into the final report dict.
 
     `package` (scan mode, #19): what was scanned, downloaded and installed.
@@ -1624,6 +1624,9 @@ def build_report(server: str, timestamp: str, policy: Policy, session: dict,
     `environment` (#193): sandglass/environment.py's record of the server's
     environment, worked out on the host; None if it wasn't recorded (the
     server never ran).
+    `policy_check` (#220, scans): policy_check.describe()'s plain-words
+    summary of the policy, its warnings and the sandbox note; None in a
+    fixture run.
     """
     cov = coverage(session)
     report = {
@@ -1644,6 +1647,9 @@ def build_report(server: str, timestamp: str, policy: Policy, session: dict,
         "policy": {k: (v if v is None or isinstance(v, (str, bool))
                        else [p if isinstance(p, dict) else str(p) for p in v])
                    for k, v in asdict(policy).items()},
+        # (#220) The policy read back in plain words, and its risky lines.
+        # Outside "policy", so `sandglass diff` compares only the policy itself.
+        "policy_check": policy_check,
         "baseline": baseline,  # which container baseline was applied, and how
         "path_mapping": path_mapping,
         "trace_file": str(trace_file) if trace_file else None,
@@ -1738,6 +1744,7 @@ def _markdown(r: dict) -> str:
     if r["incomplete_reasons"]:
         out += ["", "## Why INCOMPLETE", ""]
         out += [f"- {reason}" for reason in r["incomplete_reasons"]]
+    out += _policy_check_section(r)
     out += _package_section(r)
 
     out += ["", "## Tools exercised", ""]
@@ -1781,6 +1788,22 @@ def _markdown(r: dict) -> str:
     counts = ", ".join(f"{k}: {v}" for k, v in r["event_counts"].items())
     out += ["", f"Event counts: {counts}", ""]
     return "\n".join(out)
+
+
+# (#220) Above a policy's warnings, in the Markdown and HTML reports.
+POLICY_WARNINGS_INTRO = "Warnings (a policy that allows too much gives a CLEAN that means little):"
+
+
+def _policy_check_section(r: dict) -> list[str]:
+    """(#220) "## Policy in plain words": what the policy allows, its risky
+    lines and the sandbox note. Only in scan reports that have it."""
+    check = r.get("policy_check")
+    if not check:
+        return []
+    lines = ["", "## Policy in plain words", ""] + [f"- {line}" for line in check["summary"]]
+    lines += ["", POLICY_WARNINGS_INTRO, ""]
+    lines += [f"- {w}" for w in check["warnings"]] or ["None."]
+    return lines + ["", f"Note: {check['sandbox_note']}"]
 
 
 # (#193) Shown when a report has no environment record (e.g. a scan that
