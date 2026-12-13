@@ -42,8 +42,14 @@ def doctor_failures(doctor: dict, version: str) -> list[str]:
 
 async def run_scan(call, spec: str, policy: str, cli_exit: int) -> list[str]:
     """start_scan, scan_status until done or failed, scan_result, through
-    `call(tool, arguments) -> CallToolResult`. Compared with the CLI's exit code."""
-    started = await call("start_scan", {"spec": spec, "policy": policy})
+    `call(tool, arguments) -> CallToolResult`. Compared with the CLI's exit code.
+    The policy goes through validate_policy first (#220), and start_scan gets
+    the sha256 it returned, as the /sandglass-scan skill does."""
+    validated = (await call("validate_policy", {"policy": policy})).structured_content
+    if not validated.get("valid"):
+        return [f"validate_policy refused {policy}: {validated.get('errors')}"]
+    started = await call("start_scan", {"spec": spec, "policy": policy,
+                                        "policy_sha256": validated["sha256"]})
     if started.is_error:
         return [f"start_scan failed: {started.content}"]
     scan_id = started.structured_content["scan_id"]

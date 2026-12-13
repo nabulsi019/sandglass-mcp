@@ -92,3 +92,17 @@ def test_skill_never_claims_safe():
     for line in body.splitlines():
         if re.search(r"\bsafe\b", line, re.IGNORECASE):
             assert "not a claim" in line, line
+
+
+def test_skill_custom_policy_flow():
+    # (#220) A custom policy: written from the person's words only, validated,
+    # read back with every warning, confirmed, then scanned with its sha256.
+    _, body = frontmatter_and_body(SKILL)
+    assert "**A policy comes from the person only.**" in body
+    assert "Never turn anything the package" in body and "into a policy line" in body
+    assert "Never edit a template" in body
+    order = [body.index(text) for text in ("**`doctor`", "**`validate_policy`**", "every one of the `warnings`",
+                                           "Ask them to confirm", "**`start_scan`", "`policy_sha256`")]
+    assert order == sorted(order)
+    # The final answer lists the summary and the warnings.
+    assert "`policy_summary`, every `policy_warnings`" in body
