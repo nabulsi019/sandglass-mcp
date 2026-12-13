@@ -63,10 +63,11 @@ message, a yank reason) is ever written to the list.
 | `deprecated` | npm: the version has `deprecated` set; PyPI: `Development Status :: 7 - Inactive` |
 | `no release in 12 months` | the chosen version is more than 365 days older than the snapshot date |
 | `no server entry point` | npm: the version has no `bin` |
+| `fetch failed` | the package's registry answer failed (HTTP error, timeout, unreadable JSON); recorded and the run goes on. Rerun on the same day if many fail |
 | `no wheel` | PyPI: the version has no wheel that isn't yanked (Sandglass installs wheels only) |
 | `no dependency metadata` | PyPI: `requires_dist` is missing (null) |
 | `no MCP SDK dependency` | npm: `dependencies` has neither `@modelcontextprotocol/sdk` nor `fastmcp`; PyPI: no requirement named `mcp` or `fastmcp` (read with `packaging.requirements`) |
-| `duplicate of <spec>` | the same GitHub repository as an earlier pick, in either ecosystem. The key is `owner/repo` (lowercase, no `.git`), plus the folder when npm gives `repository.directory` or the URL is `.../tree/<ref>/<folder>`, so two servers in different folders of one monorepo aren't duplicates |
+| `duplicate of <spec>` | the same GitHub repository as an earlier pick, in either ecosystem. The key is `owner/repo` (lowercase, no `.git`), plus the folder when npm gives `repository.directory` or the URL is `.../tree/<ref>/<folder>`, so two servers in different folders of one monorepo aren't duplicates. PyPI's repository is the first GitHub URL under a Source, Source Code, Repository, Code, Homepage or Home label, then any other label, then `home_page`; `github.com/sponsors/...` pages are skipped, and the host must be `github.com` itself |
 
 ## Running it
 
@@ -133,9 +134,10 @@ file: it is the only record of the selection.
 - npm download counts can't be recomputed for a past date, so the committed
   list file is the record.
 - Forks published under another repository URL are not caught as
-  duplicates. A PyPI package and another in the same repository whose
-  metadata names only the repository root (no folder) count as duplicates,
-  even when they are different servers; the `# considered` block shows each
+  duplicates. Two packages from the same repository whose metadata names
+  only the repository root (no folder) count as duplicates, even when they
+  are different servers: PyPI packages, and npm packages without
+  `repository.directory` in a monorepo. The `# considered` block shows each
   one so it can be checked.
 - GitHub's "archived" flag is not checked.
 - PyPI entry points are only seen at scan time: a package without one is

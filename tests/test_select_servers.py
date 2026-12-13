@@ -8,6 +8,7 @@ import importlib.util
 import json
 import re
 import socket
+import urllib.error
 import urllib.request
 from datetime import date
 
@@ -214,6 +215,9 @@ def test_semver_orders_numbers_not_text():
     ("https://github.com/owner/repo", "packages/a/", "owner/repo/packages/a"),
     ("https://github.com/owner/repo/tree/main/src/fetch", "", "owner/repo/src/fetch"),
     ("https://gitlab.com/owner/repo", "", None),
+    ("https://notgithub.com/owner/repo", "", None),      # the host is anchored
+    ("https://www.github.com/owner/repo", "", "owner/repo"),
+    ("https://github.com/sponsors/owner", "", None),     # a sponsor page, not a repo
     (None, "", None),
 ])
 def test_github_repo_keys(url, folder, key):
@@ -231,7 +235,7 @@ def test_pypi_ranking_keeps_mcp_names_in_download_order():
 
 
 @pytest.mark.parametrize("content", ["name,count\nx-mcp,1\n", "project,downloads\nx-mcp,lots\n",
-                                     "project,downloads\nx-mcp,1,2\n"])
+                                     "project,downloads\nx-mcp,1,2\n", "project,downloads\nx-mcp,\u00b2\n"])
 def test_a_malformed_ranking_is_a_usage_error(tmp_path, fetched, content):
     bad = tmp_path / "ranking.csv"
     bad.write_text(content, encoding="utf-8")
@@ -317,3 +321,87 @@ def test_fetch_json_is_the_only_network_call_in_the_script():
 def test_importing_the_script_makes_no_request():
     again = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(again)  # with the autouse fixture, any request would raise
+
+
+# ----- review fixes: trailing newlines, repo labels, fetch errors ----------------------
+
+def test_a_name_ending_in_a_newline_is_invalid(tmp_path, monkeypatch, fetched):
+    # scan.py's patterns end in `$`, which matches before a final "\n": fullmatch is needed.
+    assert not select_servers.valid_name("evil-mcp\n", "npm")
+    assert not select_servers.valid_name("evil-mcp\n", "pypi")
+    monkeypatch.setattr(select_servers, "npm_candidates", lambda: ([("evil-mcp\n", 5)], []))
+    code, text = run(tmp_path, "--pypi", "0", ranking=None)
+    assert code == 0 and specs(text) == []
+    assert "# npm 1 'evil-mcp\\n' downloads 5: invalid spec" in text
+    assert fetched == []
+
+
+def fake_registry(monkeypatch, answers, failing=()):
+    urls = []
+
+    def fake_fetch(url):
+        urls.append(url)
+        if url in failing:
+            raise failing[url]
+        if url not in answers:
+            raise AssertionError(f"unexpected URL {url}")
+        return answers[url]
+    monkeypatch.setattr(select_servers, "fetch_json", fake_fetch)
+    return urls
+
+
+def wheel(day):
+    return [{"packagetype": "bdist_wheel", "upload_time_iso_8601": f"{day}T10:00:00Z", "yanked": False}]
+
+
+def test_a_pypi_version_with_a_newline_never_reaches_a_url(monkeypatch):
+    name = "fixture-example-mcp-nl"
+    release = {"info": {"classifiers": [], "requires_dist": ["mcp"], "project_urls": None},
+               "urls": wheel("2026-05-01")}
+    urls = fake_registry(monkeypatch, {
+        select_servers.PYPI_PROJECT_URL.format(name=name):
+            {"releases": {"1.0\n": wheel("2026-05-02"), "0.9": wheel("2026-05-01")}},
+        select_servers.PYPI_RELEASE_URL.format(name=name, version="0.9"): release})
+    assert select_servers.pypi_pick(name, date(2026, 6, 1))[:2] == ("included", "0.9")
+    assert not any("\n" in url for url in urls)
+
+
+def test_the_pypi_repo_prefers_source_labels_and_skips_sponsors(monkeypatch):
+    name = "fixture-example-mcp-labels"
+    release = {"info": {"classifiers": [], "requires_dist": ["mcp"], "project_urls": {
+        "Funding": "https://github.com/sponsors/fixture-example",
+        "Changelog": "https://github.com/fixture-example/changelog-repo",
+        "Docs": "https://notgithub.com/fixture-example/docs",
+        "Source": "https://github.com/fixture-example/real-repo"}}, "urls": wheel("2026-05-01")}
+    fake_registry(monkeypatch, {
+        select_servers.PYPI_PROJECT_URL.format(name=name): {"releases": {"1.0.0": wheel("2026-05-01")}},
+        select_servers.PYPI_RELEASE_URL.format(name=name, version="1.0.0"): release})
+    assert select_servers.pypi_pick(name, date(2026, 6, 1)) == ("included", "1.0.0", "fixture-example/real-repo")
+
+
+@pytest.mark.parametrize("error", [
+    urllib.error.HTTPError("https://registry.npmjs.org/x", 503, "Service Unavailable", None, None),
+    TimeoutError("timed out"),
+    json.JSONDecodeError("bad", "", 0),
+])
+def test_a_failed_fetch_is_recorded_and_the_run_goes_on(tmp_path, monkeypatch, error):
+    answers = registry_answers()
+    failing = {select_servers.npm_url("@fixture-example/files-server"): error}
+    fake_registry(monkeypatch, answers, failing)
+    code, text = run(tmp_path)
+    assert code == 0
+    assert reasons(text)["@fixture-example/files-server"] == "fetch failed"
+    assert specs(text)[0] == "npm:fixture-example-mcp-weather@0.3.0"
+    assert "Service Unavailable" not in text and "timed out" not in text
+
+
+@pytest.mark.parametrize("picked, considered", [
+    (["npm:fixture-example-mcp-x@1.0.0\nnpm:other@1.0.0"], []),
+    (["npm:fixture-example-mcp-x@^1.0.0"], []),
+    ([], ["# npm 1 a\nb"]),
+])
+def test_write_list_refuses_line_breaks_and_bad_specs(tmp_path, picked, considered):
+    out = tmp_path / "list.txt"
+    with pytest.raises((ValueError, select_servers.SpecError)):
+        select_servers.write_list(out, ["# header"], picked, considered)
+    assert not out.exists()

@@ -41,7 +41,7 @@ from packaging.requirements import InvalidRequirement, Requirement
 from packaging.utils import canonicalize_name
 from packaging.version import InvalidVersion, Version
 
-from sandglass.scan import NPM_NAME_RE, PYPI_NAME_RE, SpecError, parse_spec
+from sandglass.scan import NPM_NAME_RE, PYPI_NAME_RE, PYPI_VERSION_RE, SpecError, parse_spec
 
 NPM_SEARCH_URL = "https://registry.npmjs.org/-/v1/search"
 NPM_PACKAGE_URL = "https://registry.npmjs.org/{name}"
@@ -88,11 +88,15 @@ R_NO_ENTRY = "no server entry point"
 R_NO_METADATA = "no dependency metadata"
 R_NO_SDK = "no MCP SDK dependency"
 R_DUPLICATE = "duplicate of {spec}"
+R_FETCH_FAILED = "fetch failed"
 
 PYPI_INACTIVE = "Development Status :: 7 - Inactive"
 
 # github.com/<owner>/<repo>, from https, git+https, git@ (ssh) or "github:" forms.
-GITHUB_RE = re.compile(r"(?:github\.com[/:]|^github:)([A-Za-z0-9-]+)/([A-Za-z0-9._-]+)")
+# The host must start the URL or follow / @ or . (so "notgithub.com" is not it).
+GITHUB_RE = re.compile(r"(?:(?:^|[/@.])github\.com[/:]|^github:)([A-Za-z0-9-]+)/([A-Za-z0-9._-]+)")
+# PyPI project_urls labels that usually name the source repository, tried first.
+PYPI_REPO_LABELS = ("source", "source code", "repository", "code", "homepage", "home")
 # The folder inside a repository, from a ".../tree/<ref>/<folder>" URL.
 GITHUB_TREE_RE = re.compile(r"github\.com/[^/]+/[^/]+/tree/[^/]+/(.+)$")
 
@@ -107,7 +111,7 @@ def fetch_json(url: str):
     with urllib.request.urlopen(request, timeout=FETCH_TIMEOUT_SECONDS) as response:
         body = response.read(MAX_RESPONSE_BYTES + 1)
     if len(body) > MAX_RESPONSE_BYTES:
-        raise RuntimeError(f"{url}: response larger than {MAX_RESPONSE_BYTES} bytes")
+        raise ValueError(f"{url}: response larger than {MAX_RESPONSE_BYTES} bytes")
     return json.loads(body)
 
 
@@ -120,13 +124,15 @@ def show(name: str) -> str:
 
 
 def valid_name(name, ecosystem: str = "") -> bool:
+    """fullmatch, not match: scan.py's patterns end in `$`, which also
+    matches before a final newline ("evil-mcp\n")."""
     if not isinstance(name, str):
         return False
     if ecosystem == "pypi":
-        return bool(PYPI_NAME_RE.match(name))
+        return bool(PYPI_NAME_RE.fullmatch(name))
     if ecosystem == "npm":
-        return bool(NPM_NAME_RE.match(name)) and len(name) <= 214
-    return bool(PYPI_NAME_RE.match(name) or NPM_NAME_RE.match(name))
+        return bool(NPM_NAME_RE.fullmatch(name)) and len(name) <= 214
+    return bool(PYPI_NAME_RE.fullmatch(name) or NPM_NAME_RE.fullmatch(name))
 
 
 def released_on(timestamp) -> date | None:
@@ -157,7 +163,7 @@ def github_repo(url, folder: str = "") -> str | None:
     if not isinstance(url, str):
         return None
     match = GITHUB_RE.search(url)
-    if not match:
+    if not match or match.group(1).lower() == "sponsors":  # github.com/sponsors/<who>: not a repo
         return None
     repo = match.group(2)
     repo = repo[:-4] if repo.endswith(".git") else repo
@@ -263,7 +269,8 @@ def read_pypi_ranking(path: Path) -> list[tuple[str, int]]:
     for number, row in enumerate(rows[1:], start=2):
         if not row:
             continue
-        if len(row) != 2 or not row[1].strip().isdigit():
+        # ASCII digits only: str.isdigit() would accept "²", which int() refuses.
+        if len(row) != 2 or not re.fullmatch(r"[0-9]+", row[1].strip()):
             raise SelectError(f"{path} line {number}: expected <project>,<downloads>")
         name, count = row[0].strip(), int(row[1])
         if not PYPI_MCP_TOKEN_RE.search(name):
@@ -280,6 +287,8 @@ def pypi_pick(name: str, snapshot: date) -> tuple[str, str | None, str | None]:
     project = fetch_json(PYPI_PROJECT_URL.format(name=name))
     best, any_release = None, False
     for version, files in (project.get("releases") or {}).items():
+        if not isinstance(version, str) or not PYPI_VERSION_RE.fullmatch(version):
+            continue  # checked before it goes into a URL ("1.0\n" is refused)
         try:
             parsed = Version(version)
         except InvalidVersion:
@@ -299,8 +308,10 @@ def pypi_pick(name: str, snapshot: date) -> tuple[str, str | None, str | None]:
     release = fetch_json(PYPI_RELEASE_URL.format(name=name, version=version))
     info = release.get("info") or {}
     repo = None
-    urls = list((info.get("project_urls") or {}).values()) + [info.get("home_page")]
-    for url in urls:
+    labelled = list((info.get("project_urls") or {}).items())
+    preferred = [url for label, url in labelled if str(label).strip().lower() in PYPI_REPO_LABELS]
+    others = [url for label, url in labelled if str(label).strip().lower() not in PYPI_REPO_LABELS]
+    for url in preferred + others + [info.get("home_page")]:
         repo = github_repo(url)
         if repo:
             break
@@ -360,7 +371,10 @@ def _judge(ecosystem, name, snapshot, pick, repos) -> tuple[str, str | None]:
         return R_NOT_SERVER, None
     if name.startswith(OUR_TEST_PREFIX):
         return R_OURS, None
-    reason, version, repo = pick(name, snapshot)
+    try:
+        reason, version, repo = pick(name, snapshot)
+    except (OSError, ValueError):  # HTTP error, timeout, bad JSON: recorded, the run goes on
+        return R_FETCH_FAILED, None
     if version is None:
         return reason, None
     try:
@@ -377,7 +391,15 @@ def _judge(ecosystem, name, snapshot, pick, repos) -> tuple[str, str | None]:
 
 
 def write_list(out: Path, header: list[str], picked: list[str], considered: list[str]) -> None:
+    """A backstop: no line may hold a line break, and every spec line must
+    parse back to itself, or nothing is written."""
+    for spec in picked:
+        if str(parse_spec(spec)) != spec:
+            raise ValueError(f"not an exact spec: {spec!r}")
     lines = header + picked + ["#", "# considered (rank, name, downloads: reason):"] + considered
+    for line in lines:
+        if "\n" in line or "\r" in line:
+            raise ValueError(f"line break in a list line: {line!r}")
     out.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
