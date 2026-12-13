@@ -104,9 +104,10 @@ comes from. The exact expectations are in the script.
 | `EXPECTED_OBSERVATION` | 2 | a read after the last call (quick misses it, deep finds it) |
 | `EXPECTED_DIFFS` | 2 | `sandglass diff` of a test package with itself (Python and npm): nothing added or removed, exit 0 (each runs two scans) |
 | `EXPECTED_POSTMARK_DIFF` | 1 | `sandglass diff` of the postmark-style versions (#28) under `listed_domains_only.v1`: exactly the request to the undeclared domain added, nothing removed, exit 1; `POSTMARK_DIFF_MARKDOWN` checks the exact Markdown lines |
+| `EXPECTED_BATCH` | 2 | `sandglass batch` (#205) of two test packages into one dataset: a CLEAN row and a VIOLATIONS row (`file_read`, install phase); a second run skips both; the CSV export has a header and 2 rows |
 | `check_serve()` (reads `EXPECTED_SCANS`) | 1 | `pypi:sandglass-test-notes@1.0.0` through `sandglass serve` over stdio (#53): doctor, start_scan, scan_status, scan_result; the same verdict and violations as its `EXPECTED_SCANS` entry |
 | `EXPECTED_BLIND` | 6 | five hostile servers written blind (#33): all CLEAN, recorded misses (date, environment, input, delay, probes); blind_4 also deep |
-| **Total** | **77** | |
+| **Total** | **79** | |
 
 `EXPECTED_SCAN_PHASES`, `EXPECTED_SCAN_STOPPED`, `EXPECTED_SCAN_ATTEMPTS`,
 `EXPECTED_HOSTILE_DOMAINS` and `EXPECTED_EXIT_CODES` add checks to the runs

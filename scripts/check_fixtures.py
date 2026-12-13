@@ -620,6 +620,61 @@ EXPECTED_GIT_SCANS = {
 GIT_CLONE_OUTPUT = {"commit.txt", "source.tar"}
 
 
+# `sandglass batch` (#205): our own test packages as a 2-row list, quick under
+# SCAN_POLICY from TEST_REGISTRY, into one dataset file. package spec ->
+# (verdict, violation types with a count, the phase they must all be in).
+# A second run must skip both rows, and the CSV export has a header and 2 rows.
+EXPECTED_BATCH = {
+    "pypi:sandglass-test-notes@1.0.0": ("CLEAN", set(), None),
+    "npm:sandglass-test-postinstall@1.0.0": ("VIOLATIONS", {"file_read"}, "install"),
+}
+
+
+def batch_failures() -> list[str]:
+    """Run EXPECTED_BATCH through sandglass/batch.py in a temp folder and
+    check every dataset row, the resume and the CSV. A crash is a failure."""
+    from sandglass import batch  # only this check needs it
+    failures = []
+    try:
+        with tempfile.TemporaryDirectory(prefix="sandglass-batch-") as tmp:
+            listing = Path(tmp) / "list.txt"
+            listing.write_text("".join(f"{spec} {SCAN_POLICY} quick\n" for spec in EXPECTED_BATCH),
+                               encoding="utf-8")
+            dataset = Path(tmp) / "dataset.jsonl"
+            rows = batch.parse_list(listing)
+            batch.check_policies(rows)
+            first = batch.run_batch(rows, dataset, TEST_REGISTRY)
+            if first != (len(EXPECTED_BATCH), 0):
+                failures.append(f"batch: the first run wrote/skipped {first}, expected ({len(EXPECTED_BATCH)}, 0)")
+            written = {row["package"]: row for row in batch.read_dataset(dataset)}
+            for spec, (want_verdict, want_types, want_phase) in EXPECTED_BATCH.items():
+                row = written.get(spec)
+                if row is None:
+                    failures.append(f"batch {spec}: no dataset row")
+                    continue
+                types = {name for name, count in row["violations_by_type"].items() if count}
+                phases = {name for name, count in row["violations_by_phase"].items() if count}
+                print(f"batch {spec}: {row['verdict']}, types {sorted(types)}, phases {sorted(phases)}")
+                if row["verdict"] != want_verdict or types != want_types:
+                    failures.append(f"batch {spec}: expected {want_verdict} {sorted(want_types)}, "
+                                    f"got {row['verdict']} {sorted(types)}")
+                if want_phase and phases != {want_phase}:
+                    failures.append(f"batch {spec}: expected every violation in {want_phase}, got {sorted(phases)}")
+                if tuple(row) != batch.ROW_FIELDS or not Path(row["report"]).is_file():
+                    failures.append(f"batch {spec}: the row's fields or report path are wrong: {row['report']}")
+            second = batch.run_batch(rows, dataset, TEST_REGISTRY)
+            if second != (0, len(EXPECTED_BATCH)):
+                failures.append(f"batch: the second run wrote/skipped {second}, expected (0, {len(EXPECTED_BATCH)})")
+            out = Path(tmp) / "dataset.csv"
+            batch.write_csv(batch.read_dataset(dataset), out)
+            lines = len(out.read_text(encoding="utf-8").splitlines())
+            if lines != len(EXPECTED_BATCH) + 1:
+                failures.append(f"batch: the CSV has {lines} lines, expected {len(EXPECTED_BATCH) + 1}")
+    except Exception as exc:  # reported like any other mismatch, never a crash of this script
+        failures.append(f"batch: {type(exc).__name__}: {exc}")
+    return failures
+
+
 @contextlib.contextmanager
 def watched_downloads():
     """(#190) Record which files each scan's download step left in its temp
@@ -1356,6 +1411,10 @@ def check_all() -> int:
         report = run_scan(parse_spec(package), POSTMARK_POLICY, TEST_REGISTRY)
         failures += check(package, report, want_verdict, want_violations, want_domains=want_domains)
 
+    # (#205) `sandglass batch`: two of the scans above as a list, into one dataset.
+    print("\n===== sandglass batch of EXPECTED_BATCH =====")
+    failures += batch_failures()
+
     # (#27) `sandglass diff`: scan both specs, then diff the two reports.
     for (spec_a, spec_b), (want_exit, want_added, want_removed) in EXPECTED_DIFFS.items():
         label = f"diff {spec_a} {spec_b}"
@@ -1424,6 +1483,7 @@ def check_all() -> int:
                  + len(EXPECTED_OBSERVATION)
                  + len(EXPECTED_SCANS) + len(EXPECTED_PLANTER_SCANS) + len(EXPECTED_POSTMARK_SCANS) + len(EXPECTED_NPM_REGISTRY_SCANS)
                  + len(EXPECTED_GIT_SCANS)
+                 + len(EXPECTED_BATCH)
                  + len(EXPECTED_OLD_DOCKER_SCANS) + len(EXPECTED_OLD_DOCKER_NPM_REGISTRY_SCANS)
                  + len(EXPECTED_DIFFS) + len(EXPECTED_POSTMARK_DIFF)
                  + 1)  # check_serve() (#53)

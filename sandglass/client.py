@@ -15,11 +15,13 @@ Usage:
     uv run sandglass diff <spec-A> <spec-B> --policy <policy.yaml>
     uv run sandglass diff --reports <a.json> <b.json>
     uv run sandglass serve [--registry-dir <folder>]
+    uv run sandglass batch <list.txt> [--policy <policy.yaml>] [--dataset <file.jsonl>]
 
 `scan` (#19) downloads a published package on the host, installs it inside
 the sandbox and runs it the same way (see sandglass/scan.py). `diff` (#27)
 scans two versions and lists the behaviour added and removed (sandglass/diff.py).
 `serve` (#53) runs Sandglass itself as an MCP server over stdio (sandglass/serve.py).
+`batch` (#205) scans a list of packages into one dataset file (sandglass/batch.py).
 
 With --sandbox (and for scan) the exit code is the verdict: 0 CLEAN,
 1 VIOLATIONS, 3 INCOMPLETE. 2 is a usage error (argparse's own code).
@@ -1047,10 +1049,15 @@ def main() -> None:
         from sandglass import serve  # imported here: serve imports this module
         serve.serve_main(sys.argv[2:])  # sandglass serve: an MCP server over stdio (#53)
         return
+    if sys.argv[1:2] == ["batch"]:
+        from sandglass import batch  # imported here: batch imports this module
+        batch.batch_main(sys.argv[2:])  # sandglass batch <list> ...: one dataset file (#205)
+        return
     parser = argparse.ArgumentParser(description="Exercise an MCP server's tools over stdio. "
                                                  "(To scan a published package: sandglass scan -h; "
                                                  "to compare two versions: sandglass diff -h; "
-                                                 "to run Sandglass as an MCP server: sandglass serve -h) "
+                                                 "to run Sandglass as an MCP server: sandglass serve -h; "
+                                                 "to scan a list into a dataset: sandglass batch -h) "
                                                  "With --sandbox, exit code: 0 CLEAN, 1 VIOLATIONS, "
                                                  "2 usage error, 3 INCOMPLETE.")
     # (#189) Before the required `server`: `sandglass --version` works alone.

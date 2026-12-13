@@ -21,6 +21,7 @@ judged is in [policies.md](policies.md).
 - [Server setup](#server-setup)
 - [Tool inputs](#tool-inputs)
 - [Deep scan](#deep-scan)
+- [Batch scans and the dataset](#batch-scans-and-the-dataset)
 - [Without `--sandbox`](#without---sandbox)
 - [Acceptance test](#acceptance-test)
 
@@ -799,6 +800,112 @@ line) and in the Markdown header:
 The label describes the scan, never the server: a deep scan that reports
 CLEAN still only covers what ran, and a person makes the decision. The
 verdict and the exit code never depend on the label.
+
+## Batch scans and the dataset
+
+```bash
+uv run sandglass batch <list.txt> [--policy <policy.yaml>] [--deep] [--dataset <file.jsonl>] \
+    [--registry-dir <folder>] [--inputs <mode>] [--retry-incomplete]
+uv run sandglass batch export <file.jsonl> [--output <file.csv>]
+```
+
+`sandglass batch` (#205) scans a list of packages one after another and
+writes every result as one row of one dataset file, for research across many
+servers. Each scan is exactly a `sandglass scan` (same download, sandbox,
+policy check and reports); the batch only adds the rows. No model is called:
+the verdict is the report's own. How the owner runs a study on his Mac:
+[research/running-the-study.md](research/running-the-study.md).
+
+**The list file**: one scan per line, up to three columns separated by spaces.
+
+```text
+# SPEC                               [POLICY|-]                                   [quick|deep]
+pypi:sandglass-test-notes@1.0.0
+npm:sandglass-test-notes@1.0.0       policies/templates/no_network.v1.yaml       deep
+npm:sandglass-test-notes@1.0.0       policies/templates/read_only_folder.v1.yaml
+```
+
+- SPEC is a `sandglass scan` spec: `pypi:`, `npm:` or `github:`, at an exact version or commit.
+- POLICY missing or `-` means `--policy`. Paths are relative to the folder
+  you run the command from, and the policy's own paths must be absolute (as for a scan).
+- The depth is `quick` if missing; `--deep` makes every row deep.
+- Blank lines and everything after a `#` are skipped. One server under two
+  policies is two lines.
+
+Every line, every policy (loaded as the scan will load it) and the dataset
+file are checked before the first scan: a mistake stops the batch with exit 2
+and names the line, e.g. `list.txt line 4: depth must be quick or deep, got 'slow'`.
+`--registry-dir` and `--inputs` apply to every row, as for `sandglass scan`.
+
+**Rows and resuming.** Every report, CLEAN, VIOLATIONS or INCOMPLETE,
+becomes one JSON line appended to the dataset (default
+`reports/dataset.jsonl`), written to disk (flushed and fsynced) before the
+next scan starts. A row's key is (spec, the policy file's sha256, depth,
+inputs): running the same command again skips every row whose key is already
+in the dataset, so a stopped batch carries on where it stopped. An edited
+policy has a new sha256 and is scanned again. An INCOMPLETE row counts as
+done; `--retry-incomplete` scans again the rows whose latest row is
+INCOMPLETE and appends a new row, so a key can have several rows: the
+latest one is the one that counts. A last line cut off by an interrupted
+write is removed (with a note) before anything is appended; any other line
+that isn't a row of schema 1 or 2 stops the batch with exit 2.
+
+| Exit code | Meaning |
+|---|---|
+| `0` | every row of the list has a row in the dataset (not "all CLEAN": look at the verdicts) |
+| `2` | usage error: a bad line, a missing or broken policy, a broken dataset file |
+| `3` | a sandbox error stopped the batch (no row is written for that scan), or a row has no dataset row |
+| `130` | stopped with Ctrl-C |
+
+When it stops early it prints `stopped: N rows written; run the same command
+to resume`.
+
+**The row** (schema 1), one JSON object with these fields in this order:
+
+| Field | What it holds |
+|---|---|
+| `schema` | the row format: 1 (#209 adds a score and makes it 2; both are read) |
+| `package` | the spec as given, e.g. `npm:sandglass-test-notes@1.0.0` |
+| `ecosystem`, `name`, `version` | the spec's parts (for `github:`, `owner/repo` and the commit) |
+| `policy` | the policy file's path as given |
+| `policy_name` | the `name:` inside the policy |
+| `policy_sha256` | the sha256 of the policy file's bytes (part of the key) |
+| `depth` | `quick` or `deep` |
+| `inputs` | the input mode (`--inputs`) |
+| `verdict` | CLEAN, VIOLATIONS or INCOMPLETE, from the report |
+| `incomplete_reasons` | the report's INCOMPLETE reasons (a list) |
+| `violations_total` | how many violation events |
+| `violation_entries` | how many entries the report lists them as (one per domain, file, program...) |
+| `violations_by_type` | always `file_read` (reads and listings), `file_write`, `exec`, `network` (socket calls and domains), `other` (e.g. evasion attempts), 0 if none |
+| `violations_by_phase` | violation events per phase: `install`, `startup`, `tool-call`, `observation`, `unknown` |
+| `domains` | every host the server asked the network sink for, sorted |
+| `domains_not_allowed` | the ones the policy doesn't allow |
+| `dns_names` | the names the DNS recorder recorded |
+| `programs` | the paths of programs run outside the install, without those the report explains (a baseline note or Sandglass's own helpers) |
+| `install_programs` | the same for the install phase |
+| `coverage` | the report's coverage totals: `ran`, `returned_error`, `failed`, `timed_out`, `not_called`, `skipped`, `total` |
+| `stability` | deep only: `stable` or `unstable` between the two runs; null for quick |
+| `observation_events` | deep only: events in the observation window; null for quick |
+| `durations` | wall-clock seconds: `total`, `download`, `install`, `run`, `analysis` (null if a phase didn't happen) |
+| `environment` | `host_os` and `host_arch` (the machine the batch ran on), the image's `multiarch` and the `runtime`, and the server's environment `variables` (names only, never values; null for an older report or a server that never ran) |
+| `sandglass_version` | the Sandglass version that wrote the row |
+| `scanned_at` | the report's timestamp (`YYYYMMDD-HHMMSS`, local time) |
+| `report` | the path of the JSON report, for everything the row leaves out |
+| `score` | always null in schema 1 (reserved for #209) |
+
+**CSV.** `sandglass batch export <file.jsonl>` writes every row, in order,
+to `<file>.csv` (or `--output`), without Docker and without changing the
+dataset. A dict field becomes one column per key (`violations_by_type.network`,
+`coverage.ran`, `environment.host_os`...), a list is joined with `;`, and
+null is an empty cell. A cell that starts with `=`, `+`, `-`, `@`, a tab or a
+carriage return gets a leading `'`, so a spreadsheet shows it as text instead
+of running it as a formula: program paths and DNS names are chosen by the
+server.
+
+`check_fixtures.py` runs a batch of `pypi:sandglass-test-notes@1.0.0` (CLEAN)
+and `npm:sandglass-test-postinstall@1.0.0` (VIOLATIONS, one `file_read` in
+the install phase) under `read_only_folder.v1` (`EXPECTED_BATCH`), checks
+that a second run writes nothing and skips both, and exports the CSV.
 
 ## Without `--sandbox`
 

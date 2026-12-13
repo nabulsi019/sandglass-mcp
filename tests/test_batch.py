@@ -1,0 +1,360 @@
+"""`sandglass batch` (#205): the list file, dataset rows, resume and CSV export.
+
+No Docker: client.run_scan is replaced with a fake that returns a report.
+"""
+
+import csv
+import importlib.util
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+from sandglass import PROJECT_ROOT, batch, client, sandbox
+from sandglass.batch import BatchError, BatchRow, BatchStopped, parse_list, row_from_report
+from sandglass.scan import parse_spec
+
+POLICY = PROJECT_ROOT / "policies" / "templates" / "no_network.v1.yaml"
+OTHER_POLICY = PROJECT_ROOT / "policies" / "templates" / "read_only_folder.v1.yaml"
+POSTMARK = json.loads((PROJECT_ROOT / "examples" / "npm_sandglass-test-postmark_2.0.0.json")
+                      .read_text(encoding="utf-8"))
+HOST = {"os": "Darwin", "arch": "arm64"}
+
+
+def write(path: Path, text: str) -> Path:
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def violation(syscall: str, target: str, mode: str | None, phase: str = "tool-call") -> dict:
+    return {"syscall": syscall, "target": target, "mode": mode, "phase": phase}
+
+
+def fake_report(spec: str, verdict: str = "CLEAN", violations=(), depth: str = "quick", **extra) -> dict:
+    """A minimal report, the keys a scan report always has."""
+    s = parse_spec(spec)
+    return {"server": s.slug, "timestamp": "20261213-120000", "verdict": verdict, "depth": depth,
+            "incomplete_reasons": [] if verdict != "INCOMPLETE" else ["the server was not run"],
+            "package": {"spec": spec, "ecosystem": s.ecosystem, "name": s.name, "version": s.version},
+            "policy": {"name": "no_network_v1"}, "input_mode": "described",
+            "violations": list(violations), "violation_groups": [], "domains": [], "dns_names": [],
+            "programs": [], "coverage": {"totals": {"ran": 1, "total": 1}},
+            "durations": {"total": 1.0}, **extra}
+
+
+# --- the list file -------------------------------------------------------------------
+
+def test_parse_list_defaults_comments_and_columns(tmp_path):
+    listing = write(tmp_path / "list.txt",
+                    "# packages to scan\n"
+                    "\n"
+                    "pypi:sandglass-test-notes@1.0.0\n"
+                    f"npm:sandglass-test-notes@1.0.0 {OTHER_POLICY} deep  # a comment\n"
+                    "npm:sandglass-test-notes@1.0.0 - quick\n")
+    rows = parse_list(listing, POLICY)
+    assert rows == [
+        BatchRow(3, parse_spec("pypi:sandglass-test-notes@1.0.0"), POLICY, "quick"),
+        BatchRow(4, parse_spec("npm:sandglass-test-notes@1.0.0"), OTHER_POLICY, "deep"),
+        BatchRow(5, parse_spec("npm:sandglass-test-notes@1.0.0"), POLICY, "quick"),
+    ]
+
+
+@pytest.mark.parametrize("line, message", [
+    ("pypi:pkg@latest", "list.txt line 2: 'pypi:pkg@latest': 'latest' is not allowed"),
+    ("pypi:pkg@1.0 nowhere.yaml", "list.txt line 2: policy file not found: nowhere.yaml"),
+    (f"pypi:pkg@1.0 {POLICY} slow", "list.txt line 2: depth must be quick or deep, got 'slow'"),
+    (f"pypi:pkg@1.0 {POLICY} quick extra", "list.txt line 2: expected SPEC [POLICY|-] [quick|deep], got 4"),
+])
+def test_parse_list_errors_name_the_line(tmp_path, line, message):
+    listing = write(tmp_path / "list.txt", f"pypi:ok@1.0\n{line}\n")
+    with pytest.raises(BatchError, match=message.replace("[", r"\[").replace("|", r"\|")):
+        parse_list(listing, POLICY)
+
+
+def test_parse_list_needs_a_policy(tmp_path):
+    with pytest.raises(BatchError, match="line 1: no policy"):
+        parse_list(write(tmp_path / "list.txt", "pypi:ok@1.0 -\n"))
+
+
+def test_parse_list_refuses_a_relative_policy_path(tmp_path):
+    policy = write(tmp_path / "relative.yaml", POLICY.read_text(encoding="utf-8")
+                   .replace("read_allow:", "read_allow:\n    - data", 1))
+    with pytest.raises(BatchError, match="line 1: policy path 'data' is relative"):
+        parse_list(write(tmp_path / "list.txt", f"pypi:ok@1.0 {policy}\n"))
+
+
+def test_a_broken_policy_is_refused_before_any_scan(tmp_path, monkeypatch, capsys):
+    broken = write(tmp_path / "broken.yaml", "name: broken\n")
+    listing = write(tmp_path / "list.txt", f"pypi:ok@1.0 {broken}\n")
+    monkeypatch.setattr(client, "run_scan", lambda *a, **k: pytest.fail("no scan may start"))
+    with pytest.raises(SystemExit) as exc:
+        batch.batch_main([str(listing), "--dataset", str(tmp_path / "d.jsonl")])
+    assert exc.value.code == 2
+    assert f"policy {broken}" in capsys.readouterr().err
+
+
+# --- a report -> a row ---------------------------------------------------------------
+
+def test_row_from_the_postmark_example():
+    row = row_from_report(POSTMARK, "npm:sandglass-test-postmark@2.0.0", POLICY, "abc", HOST)
+    assert tuple(row) == batch.ROW_FIELDS
+    assert row["schema"] == 1 and row["score"] is None
+    assert (row["package"], row["ecosystem"], row["name"], row["version"]) == (
+        "npm:sandglass-test-postmark@2.0.0", "npm", "sandglass-test-postmark", "2.0.0")
+    assert row["verdict"] == "VIOLATIONS" and row["violations_total"] == 1 and row["violation_entries"] == 1
+    assert row["violations_by_type"] == {"file_read": 0, "file_write": 0, "exec": 0, "network": 1, "other": 0}
+    assert row["violations_by_phase"]["tool-call"] == 1
+    assert row["domains"] == ["api.example.com", "copy.example"]
+    assert row["domains_not_allowed"] == ["copy.example"]
+    # Programs the report explains (the launcher, the helpers, the installer's shell) are left out.
+    assert row["programs"] == ["/usr/bin/node"]
+    assert row["install_programs"] == ["/usr/bin/cp", "/usr/bin/node", "/usr/bin/npm"]
+    assert row["coverage"]["ran"] == 1 and row["durations"]["total"] == 3.25
+    assert row["environment"] == {"host_os": "Darwin", "host_arch": "arm64", "multiarch": "x86_64-linux-gnu",
+                                  "runtime": "node", "variables": None}  # an older report: no environment
+    assert row["stability"] is None and row["observation_events"] is None  # quick
+    assert row["report"].endswith("npm_sandglass-test-postmark_2.0.0_20261212-205018.json")
+
+
+def test_row_from_a_deep_report():
+    report = fake_report("pypi:deep@1.0", "VIOLATIONS", [
+        violation("execve", "/bin/sh", None),
+        violation("openat", "/tmp/work/out.txt", "write", "observation"),
+    ], depth="deep",
+        stability={"status": "unstable", "verdicts": ["CLEAN", "VIOLATIONS"]},
+        observation={"seconds": 60, "ended_early": False, "events": 2},
+        environment={"variables": [{"name": "HOME", "value": "/home/sandglass"}, {"name": "LANG", "value": None}]})
+    row = row_from_report(report, "pypi:deep@1.0", POLICY, "abc", HOST)
+    assert row["depth"] == "deep" and row["stability"] == "unstable" and row["observation_events"] == 2
+    assert row["violations_by_type"] == {"file_read": 0, "file_write": 1, "exec": 1, "network": 0, "other": 0}
+    assert row["violations_by_phase"]["observation"] == 1 and row["violations_by_phase"]["tool-call"] == 1
+    assert row["environment"]["variables"] == ["HOME", "LANG"]  # names only, never values
+
+
+def test_row_from_a_report_whose_server_never_ran():
+    from sandglass.compare import not_run
+    result = not_run("package hash mismatch")
+    report = {**fake_report("pypi:tampered@1.0", "INCOMPLETE"), **result,
+              "coverage": {"tools": [], "totals": {"ran": 0, "total": 0}}, "durations": None}
+    row = row_from_report(report, "pypi:tampered@1.0", POLICY, "abc", HOST)
+    assert row["verdict"] == "INCOMPLETE" and row["incomplete_reasons"] == ["package hash mismatch"]
+    assert row["violations_total"] == 0 and row["programs"] == [] and row["durations"] is None
+
+
+@pytest.mark.parametrize("record, bucket", [
+    (violation("openat", "/home/sandglass/.aws/credentials", "read"), "file_read"),
+    (violation("openat", "/home", "list"), "file_read"),
+    (violation("openat", "/tmp/x", "write"), "file_write"),
+    (violation("execve", "/bin/sh", None), "exec"),
+    (violation("proxy request", "copy.example", "domain"), "network"),
+    (violation("connect", "1.1.1.1:443", None), "network"),
+    (violation("io_uring_setup", "io_uring", "evade"), "other"),
+])
+def test_violation_type_buckets(record, bucket):
+    assert batch.violation_type(record) == bucket
+
+
+# --- run_batch: resume, retry, stop --------------------------------------------------
+
+class FakeScans:
+    """Stands in for client.run_scan: records each call, returns a report."""
+
+    def __init__(self, verdicts=None, fail_on=None):
+        self.calls = []
+        self.verdicts = verdicts or {}
+        self.fail_on = fail_on
+
+    def __call__(self, spec, policy, registry_dir=None, entry=None, server_args=(), server_env=None,
+                 inputs_mode="described", depth="quick", pdf=False):
+        self.calls.append((str(spec), Path(policy).name, depth))
+        if str(spec) == self.fail_on:
+            raise sandbox.SandboxError("docker is not running")
+        return fake_report(str(spec), self.verdicts.get(str(spec), "CLEAN"), depth=depth)
+
+
+def rows_of(*specs, policy=POLICY, depth="quick"):
+    return [BatchRow(i, parse_spec(spec), policy, depth) for i, spec in enumerate(specs, start=1)]
+
+
+def test_run_batch_writes_one_row_per_scan_and_resumes(tmp_path, monkeypatch):
+    scans = FakeScans({"npm:b@1.0.0": "VIOLATIONS"})
+    monkeypatch.setattr(client, "run_scan", scans)
+    dataset = tmp_path / "out" / "dataset.jsonl"
+    rows = rows_of("pypi:a@1.0", "npm:b@1.0.0")
+    assert batch.run_batch(rows, dataset) == (2, 0)
+    lines = dataset.read_text(encoding="utf-8").splitlines()
+    assert [json.loads(line)["verdict"] for line in lines] == ["CLEAN", "VIOLATIONS"]
+    # The same command again: nothing scanned, nothing written.
+    assert batch.run_batch(rows, dataset) == (0, 2)
+    assert len(scans.calls) == 2 and len(dataset.read_text(encoding="utf-8").splitlines()) == 2
+
+
+def test_an_edited_policy_is_scanned_again(tmp_path, monkeypatch):
+    scans = FakeScans()
+    monkeypatch.setattr(client, "run_scan", scans)
+    policy = write(tmp_path / "policy.yaml", POLICY.read_text(encoding="utf-8"))
+    dataset = tmp_path / "dataset.jsonl"
+    assert batch.run_batch(rows_of("pypi:a@1.0", policy=policy), dataset) == (1, 0)
+    write(policy, policy.read_text(encoding="utf-8") + "# edited\n")
+    assert batch.run_batch(rows_of("pypi:a@1.0", policy=policy), dataset) == (1, 0)
+
+
+def test_another_input_mode_or_depth_is_another_row(tmp_path, monkeypatch):
+    monkeypatch.setattr(client, "run_scan", FakeScans())
+    dataset = tmp_path / "dataset.jsonl"
+    assert batch.run_batch(rows_of("pypi:a@1.0"), dataset) == (1, 0)
+    assert batch.run_batch(rows_of("pypi:a@1.0"), dataset, inputs_mode="minimal") == (1, 0)
+    assert batch.run_batch(rows_of("pypi:a@1.0", depth="deep"), dataset) == (1, 0)
+
+
+def test_deep_flag_makes_every_row_deep(tmp_path, monkeypatch):
+    scans = FakeScans()
+    monkeypatch.setattr(client, "run_scan", scans)
+    listing = write(tmp_path / "list.txt", "pypi:a@1.0\nnpm:b@1.0.0 - quick\n")
+    dataset = tmp_path / "dataset.jsonl"
+    with pytest.raises(SystemExit) as exc:
+        batch.batch_main([str(listing), "--policy", str(POLICY), "--deep", "--dataset", str(dataset)])
+    assert exc.value.code == 0
+    assert [depth for _, _, depth in scans.calls] == ["deep", "deep"]
+
+
+def test_a_sandbox_error_keeps_the_rows_written_and_resume_scans_the_rest(tmp_path, monkeypatch, capsys):
+    listing = write(tmp_path / "list.txt", "pypi:a@1.0\nnpm:b@1.0.0\n")
+    dataset = tmp_path / "dataset.jsonl"
+    argv = [str(listing), "--policy", str(POLICY), "--dataset", str(dataset)]
+    monkeypatch.setattr(client, "run_scan", FakeScans(fail_on="npm:b@1.0.0"))
+    with pytest.raises(SystemExit) as exc:
+        batch.batch_main(argv)
+    assert exc.value.code == 3
+    assert "stopped: 1 rows written; run the same command to resume" in capsys.readouterr().err
+    assert len(dataset.read_text(encoding="utf-8").splitlines()) == 1
+    scans = FakeScans()
+    monkeypatch.setattr(client, "run_scan", scans)
+    with pytest.raises(SystemExit) as exc:
+        batch.batch_main(argv)
+    assert exc.value.code == 0 and scans.calls == [("npm:b@1.0.0", POLICY.name, "quick")]
+
+
+def test_ctrl_c_stops_with_130(tmp_path, monkeypatch, capsys):
+    def interrupted(*args, **kwargs):
+        raise KeyboardInterrupt
+    monkeypatch.setattr(client, "run_scan", interrupted)
+    listing = write(tmp_path / "list.txt", "pypi:a@1.0\n")
+    with pytest.raises(SystemExit) as exc:
+        batch.batch_main([str(listing), "--policy", str(POLICY), "--dataset", str(tmp_path / "d.jsonl")])
+    assert exc.value.code == 130
+    assert "stopped: 0 rows written; run the same command to resume" in capsys.readouterr().err
+
+
+def test_retry_incomplete_uses_the_latest_row_per_key(tmp_path, monkeypatch):
+    dataset = tmp_path / "dataset.jsonl"
+    monkeypatch.setattr(client, "run_scan", FakeScans({"pypi:a@1.0": "INCOMPLETE", "pypi:b@1.0": "INCOMPLETE"}))
+    assert batch.run_batch(rows_of("pypi:a@1.0", "pypi:b@1.0"), dataset) == (2, 0)
+    # Without --retry-incomplete an INCOMPLETE row is done like any other.
+    assert batch.run_batch(rows_of("pypi:a@1.0", "pypi:b@1.0"), dataset) == (0, 2)
+    # a is retried and now CLEAN; b stays INCOMPLETE.
+    monkeypatch.setattr(client, "run_scan", FakeScans({"pypi:b@1.0": "INCOMPLETE"}))
+    assert batch.run_batch(rows_of("pypi:a@1.0", "pypi:b@1.0"), dataset, retry_incomplete=True) == (2, 0)
+    # a's latest row is CLEAN (its earlier INCOMPLETE row doesn't count): only b is retried.
+    scans = FakeScans()
+    monkeypatch.setattr(client, "run_scan", scans)
+    assert batch.run_batch(rows_of("pypi:a@1.0", "pypi:b@1.0"), dataset, retry_incomplete=True) == (1, 1)
+    assert [spec for spec, _, _ in scans.calls] == ["pypi:b@1.0"]
+    verdicts = [json.loads(line)["verdict"] for line in dataset.read_text(encoding="utf-8").splitlines()]
+    assert verdicts == ["INCOMPLETE", "INCOMPLETE", "CLEAN", "INCOMPLETE", "CLEAN"]
+
+
+# --- the dataset file ----------------------------------------------------------------
+
+def test_a_cut_off_last_line_is_trimmed_and_the_dataset_still_loads(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(client, "run_scan", FakeScans())
+    dataset = tmp_path / "dataset.jsonl"
+    batch.run_batch(rows_of("pypi:a@1.0"), dataset)
+    with open(dataset, "a", encoding="utf-8") as f:
+        f.write('{"schema": 1, "package": "pypi:b@1.0", "verd')  # an interrupted write
+    assert batch.run_batch(rows_of("pypi:a@1.0", "pypi:b@1.0"), dataset) == (1, 1)
+    assert "cut off by an interrupted write" in capsys.readouterr().err
+    lines = dataset.read_text(encoding="utf-8").splitlines()
+    assert [json.loads(line)["package"] for line in lines] == ["pypi:a@1.0", "pypi:b@1.0"]
+    # A third run still loads it, and has nothing to do.
+    assert batch.run_batch(rows_of("pypi:a@1.0", "pypi:b@1.0"), dataset) == (0, 2)
+
+
+@pytest.mark.parametrize("bad_line, message", [
+    ("not json", "line 2: not a JSON row"),
+    ('{"schema": 3}', "line 2: not a dataset row of schema 1 or 2"),
+    ('["a list"]', "line 2: not a dataset row"),
+])
+def test_a_bad_line_in_the_middle_is_refused(tmp_path, bad_line, message):
+    good = json.dumps(row_from_report(fake_report("pypi:a@1.0"), "pypi:a@1.0", POLICY, "abc", HOST))
+    dataset = write(tmp_path / "dataset.jsonl", f"{good}\n{bad_line}\n{good}\n")
+    with pytest.raises(BatchError, match=message):
+        batch.load_done(dataset)
+
+
+def test_schema_2_rows_are_read(tmp_path):
+    # (#209) adds a score and makes the schema 2: no migration needed.
+    row = row_from_report(fake_report("pypi:a@1.0"), "pypi:a@1.0", POLICY, "abc", HOST)
+    dataset = write(tmp_path / "dataset.jsonl", json.dumps({**row, "schema": 2, "score": 0.5}) + "\n")
+    assert len(batch.load_done(dataset)) == 1
+
+
+# --- CSV export ----------------------------------------------------------------------
+
+def test_csv_header_flattening_and_joins(tmp_path):
+    row = row_from_report(POSTMARK, "npm:sandglass-test-postmark@2.0.0", POLICY, "abc", HOST)
+    out = tmp_path / "out.csv"
+    batch.write_csv([row], out)
+    with open(out, encoding="utf-8", newline="") as f:
+        header, values = list(csv.reader(f))
+    assert tuple(header) == batch.CSV_COLUMNS
+    cells = dict(zip(header, values))
+    assert cells["domains"] == "api.example.com;copy.example"
+    assert cells["install_programs"] == "/usr/bin/cp;/usr/bin/node;/usr/bin/npm"
+    assert cells["violations_by_type.network"] == "1" and cells["coverage.ran"] == "1"
+    assert cells["stability"] == "" and cells["score"] == ""  # null -> empty
+
+
+def test_csv_escapes_formula_cells(tmp_path):
+    row = row_from_report(fake_report("pypi:a@1.0"), "pypi:a@1.0", POLICY, "abc", HOST)
+    row["dns_names"] = ["=HYPERLINK(\"x\")"]
+    row["programs"] = ["@cmd", "+1", "-2", "\tx", "/bin/ok"]
+    out = tmp_path / "out.csv"
+    batch.write_csv([row], out)
+    with open(out, encoding="utf-8", newline="") as f:
+        cells = dict(zip(*csv.reader(f)))
+    assert cells["dns_names"] == "'=HYPERLINK(\"x\")"
+    assert cells["programs"] == "'@cmd;+1;-2;\tx;/bin/ok"  # the joined cell starts with @
+    assert batch._cell("+1") == "'+1" and batch._cell("-2") == "'-2" and batch._cell("\rx") == "'\rx"
+    assert batch._cell("/bin/ok") == "/bin/ok"
+
+
+def test_export_command(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(client, "run_scan", FakeScans())
+    dataset = tmp_path / "dataset.jsonl"
+    batch.run_batch(rows_of("pypi:a@1.0", "pypi:b@1.0"), dataset)
+    monkeypatch.setattr(sys, "argv", ["sandglass", "batch", "export", str(dataset)])
+    client.main()
+    assert len((tmp_path / "dataset.csv").read_text(encoding="utf-8").splitlines()) == 3
+    assert "2 rows" in capsys.readouterr().out
+
+
+# --- docs and the fixture check ------------------------------------------------------
+
+def test_usage_docs_name_every_field():
+    usage = (PROJECT_ROOT / "docs" / "usage.md").read_text(encoding="utf-8")
+    section = usage[usage.index("## Batch scans and the dataset"):]
+    for field in batch.ROW_FIELDS:
+        assert f"`{field}`" in section, f"docs/usage.md doesn't explain the dataset field {field}"
+
+
+def test_the_batch_fixture_is_protected():
+    spec = importlib.util.spec_from_file_location("check_fixtures", PROJECT_ROOT / "scripts" / "check_fixtures.py")
+    check_fixtures = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(check_fixtures)
+    claude_md = (PROJECT_ROOT / "CLAUDE.md").read_text(encoding="utf-8")
+    protected = claude_md[claude_md.index("**Merging**"):claude_md.index("After every merge")]
+    assert "`EXPECTED_BATCH`" in protected
+    for package in check_fixtures.EXPECTED_BATCH:
+        assert package.split("@")[0] in protected
