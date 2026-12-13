@@ -536,6 +536,16 @@ def test_bin_names_must_be_plain_file_names(monkeypatch, tmp_path, name):
         scan.download(NPM_SPEC, tmp_path, "x86_64-linux-gnu", None)
 
 
+@pytest.mark.parametrize("bins", [["server.js"], 5])
+def test_a_bin_that_is_not_a_string_or_an_object_is_refused(monkeypatch, tmp_path, bins):
+    _fake_clone(monkeypatch, _tar({"src/package.json": _package_json(bin=bins)}))
+    _no_container(monkeypatch)
+    with pytest.raises(ScanError, match="package.json's bin is not a string or an object; not installed"):
+        scan.download(NPM_SPEC, tmp_path, "x86_64-linux-gnu", None)
+    reason = "package.json's bin is not a string or an object; not installed"
+    assert serve.trusted_reason(reason) == reason
+
+
 def _cache_tgz(members: dict[str, bytes]) -> bytes:
     """An npm tarball (gzipped tar) of {name: content}."""
     return gzip.compress(_tar(members))

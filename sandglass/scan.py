@@ -1021,6 +1021,8 @@ def _prepare_npm_repo(spec: PackageSpec, folder: Path, tar: Path, registry_dir: 
     package_json = _package_json_from_tar(tar)
     requirements = npm_requirements(package_json)
     name = package_json["name"]
+    if not isinstance(package_json.get("bin") or {}, (str, dict)):  # e.g. a list or a number
+        raise ScanError("package.json's bin is not a string or an object; not installed")
     bins = _package_bins(name, package_json)
     for bin_name in bins:  # each becomes a file name, and is shown in the terminal and the report
         if not SCRIPT_NAME_RE.fullmatch(bin_name) or bin_name in (".", ".."):

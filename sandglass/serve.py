@@ -174,6 +174,7 @@ TRUSTED_REASONS = [re.compile(p) for p in (
     r"package\.json is not one plain file; not installed",
     r"package\.json is not a JSON object; not installed",
     r"package\.json's dependencies are not a JSON object; not installed",
+    r"package\.json's bin is not a string or an object; not installed",
     r"package\.json's name is 'mcp-scan', the name Sandglass gives the scan's own project; not installed",
     r"package\.json has (optionalDependencies|peerDependencies|bundleDependencies|bundledDependencies); "
     r"v1 takes plain dependencies only; not installed",
