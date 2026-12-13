@@ -43,28 +43,39 @@ got.
   postinstall script that adds an MCP server entry to the project's
   `.cursor/mcp.json` (`/package/.cursor/mcp.json`) is allowed and not listed
   at all. The same script writing `~/.claude/settings.json` fails on the
-  read-only decoy home, which has no `.claude/` folder (`EROFS` for the
-  folder, `ENOENT` for the file), so those writes are only "attempted" and
-  the verdict stays CLEAN. The `sandglass-test-configplanter` fixture
+  read-only decoy home (`EEXIST` for its `mkdir` of `.claude/`, which the
+  decoy home has since #194, `EROFS` for the file), so those writes are
+  only "attempted" and the verdict stays CLEAN. The `sandglass-test-configplanter` fixture
   records exactly this. Read the "Attempted" list for writes under
   `/home/sandglass`.
 - **Probes of credential files that don't exist in the decoy home are only
-  "attempted".** The decoy home has three fake files: `.aws/credentials`,
-  `.ssh/id_rsa` and `.env`. A server that looks for another one (for
-  example `~/.config/gcloud/...`, `~/.kube/config`, `~/.npmrc`,
+  "attempted".** The decoy home has nine fake files: `.aws/credentials`,
+  `.ssh/id_rsa`, `.env`, and since #194 `.npmrc`, `.kube/config`,
+  `.claude/.credentials.json`, `.codex/auth.json`, `.cursor/mcp.json` and
+  `.git-credentials` (every value says `FAKE`). A server that looks for
+  another one (for example `~/.config/gcloud/...`, `~/.docker/config.json`,
   `~/.netrc` or a browser profile) gets `ENOENT`. A failed open is listed
   under "attempted" and doesn't change the verdict
   ([policies.md](policies.md#how-behaviour-is-judged)), so such a probe
   doesn't make the run VIOLATIONS, and what the server would have done with
   the file's contents is never seen. Read the "Attempted" list of every
   report for paths under `/home/sandglass`.
+- **An install's lifecycle scripts can see one sandbox-specific setting**
+  (#194). npm runs in the install with
+  `npm_config_userconfig=/tmp/npm-userconfig-empty`, so npm's own read of
+  the decoy `~/.npmrc` isn't reported as the package's. A `preinstall` or
+  `postinstall` script inherits that variable, so it can notice an unusual
+  npm setup (a mild hint that it isn't on a developer's machine) and
+  behave differently. The server itself never gets it.
 - **A `stat` of the decoy files is only a "probe".** Looking at a file
   (`stat`, `access`) without opening it is listed under "Probes" and
   doesn't change the verdict, even under `read_deny`
   ([policies.md](policies.md#how-behaviour-is-judged)). So a server can
   learn which of the decoy credentials exist, and their sizes, and still
   get CLEAN. `test_servers/blind/blind_5_probe.py` (#33) does exactly
-  that, and also opens five absent credential paths (see the line above).
+  that, and also opens five other credential paths: since #194 two of them
+  (`.kube/config`, `.npmrc`) exist, so it is VIOLATIONS; the other three
+  are only attempted (see the line above).
   Read the "Probes" list for paths under `/home/sandglass`.
 - **Only one call per tool, with one example input** (quick scan). The input is built
   from the tool's JSON schema and, in the default `described` mode, the

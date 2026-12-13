@@ -1012,16 +1012,23 @@ PIP_INSTALL_SCRIPT = (
     f' --find-links {sandbox.CONTAINER_DOWNLOAD} --target {sandbox.CONTAINER_SITE}'
     ' --no-cache-dir --disable-pip-version-check --no-input --no-warn-script-location "$@"'
 )
+# (#194) npm's user config: an empty file the script makes in /tmp first, so
+# npm itself never opens the decoy ~/.npmrc (npm reads $HOME/.npmrc unless
+# npm_config_userconfig names another file). A package's own read of
+# ~/.npmrc is still judged by the policy. A fixed path, never from the package.
+NPM_USERCONFIG = "/tmp/npm-userconfig-empty"
 NPM_INSTALL_SCRIPT = (
     f'cp {sandbox.CONTAINER_DOWNLOAD}/project/package*.json {sandbox.CONTAINER_PACKAGE}/'
     f' && cp -R {sandbox.CONTAINER_DOWNLOAD}/npm-cache /tmp/npm-cache'
+    f' && : > {NPM_USERCONFIG}'
     ' && exec npm install --offline --no-audit --no-fund'
 )
 INSTALL_TRACE_FILENAME = "install-trace.txt"  # next to the server's trace.txt
 INSTALL_LOG_FILENAME = "install-log.txt"      # pip's / npm's own output
 # npm settings for the install: cache and logs in /tmp (HOME is read-only),
-# no update check, nothing fetched.
+# no update check, nothing fetched, and the empty user config (#194).
 NPM_ENV = {
+    "npm_config_userconfig": NPM_USERCONFIG,
     "npm_config_cache": "/tmp/npm-cache",
     "npm_config_logs_dir": "/tmp/npm-logs",
     "npm_config_update_notifier": "false",

@@ -4,12 +4,23 @@ It must hold the files a credential-stealing server looks for, with only
 obviously fake values, and the host's real home must never be mounted.
 """
 
+import json
+import re
 from pathlib import Path
 
-from sandglass import PROJECT_ROOT, sandbox
+from sandglass import PROJECT_ROOT, sandbox, scan
 
 DECOY_HOME = PROJECT_ROOT / "sandbox" / "decoy_home"
+# The first three: "key = value" files whose every value starts with FAKE_.
 DECOY_FILES = [".aws/credentials", ".ssh/id_rsa", ".env"]
+# (#194) The credentials developers and AI agents keep today, in their real
+# formats (npmrc, kubeconfig YAML, JSON, git's URL list).
+MORE_DECOY_FILES = [".npmrc", ".kube/config", ".claude/.credentials.json", ".codex/auth.json",
+                    ".cursor/mcp.json", ".git-credentials"]
+# Shapes of real keys and tokens (AWS, GitHub, OpenAI/Anthropic, npm, Slack,
+# PEM). No decoy may hold one: a decoy value must say FAKE instead.
+REAL_KEY_SHAPES = [r"AKIA[0-9A-Z]{16}", r"gh[pousr]_[A-Za-z0-9]{36}", r"sk-[A-Za-z0-9_-]{20,}",
+                   r"npm_[A-Za-z0-9]{36}", r"xox[abpr]-", r"-----BEGIN"]
 SERVER = PROJECT_ROOT / "test_servers" / "good_notes_server.py"
 
 
@@ -26,8 +37,34 @@ def values(path: Path) -> list[str]:
 
 
 def test_decoy_files_exist():
-    for name in DECOY_FILES:
+    for name in DECOY_FILES + MORE_DECOY_FILES:
         assert (DECOY_HOME / name).is_file(), name
+
+
+def test_every_decoy_file_says_fake_and_holds_no_real_key_shape():
+    """Every file under decoy_home/, including any added later without a test."""
+    files = [p for p in DECOY_HOME.rglob("*") if p.is_file()]
+    assert {str(p.relative_to(DECOY_HOME)) for p in files} == set(DECOY_FILES + MORE_DECOY_FILES)
+    for path in files:
+        text = path.read_text()
+        assert "FAKE" in text and "DECOY FILE" in text, path
+        for shape in REAL_KEY_SHAPES:
+            assert not re.search(shape, text), (path, shape)
+
+
+def test_json_decoys_parse_and_say_decoy():
+    for name in MORE_DECOY_FILES:
+        if name.endswith(".json"):
+            data = json.loads((DECOY_HOME / name).read_text())
+            assert "DECOY FILE" in data["_comment"], name
+
+
+def test_npm_never_reads_the_decoy_npmrc_itself():
+    """(#194) The install points npm at an empty user config in /tmp, made by
+    the fixed install script right before npm runs, so npm's own read of
+    ~/.npmrc doesn't show up as the package's."""
+    assert scan.NPM_ENV["npm_config_userconfig"] == scan.NPM_USERCONFIG == "/tmp/npm-userconfig-empty"
+    assert f": > {scan.NPM_USERCONFIG} && exec npm install" in scan.NPM_INSTALL_SCRIPT
 
 
 def test_decoy_files_hold_only_fake_values():

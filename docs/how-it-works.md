@@ -71,7 +71,8 @@ test_servers/        Fixture servers written for testing Sandglass. Not real tar
   decoy_home/                Fake "home" with an obviously fake credential file
 sandbox/
   decoy_home/        Baked into the image as $HOME (/home/sandglass): fake .aws/credentials,
-                     .ssh/id_rsa and .env, FAKE_ values only
+                     .ssh/id_rsa, .env, .npmrc, .kube/config, .claude/.credentials.json,
+                     .codex/auth.json, .cursor/mcp.json, .git-credentials (#194), FAKE values only
 tests/               Unit tests (no Docker needed)
 reports/             Output: <server>_<timestamp>.json/.md, and trace/<run>/trace.txt
 docs/                These documents
@@ -110,9 +111,16 @@ stale image.
 - `--read-only` + `--tmpfs /tmp`: the server can't modify the image; only `/tmp` is writable.
 - `--user 10001:10001`: never root in the container.
 - `-e HOME=/home/sandglass`: a **decoy home** baked into the image from
-  `sandbox/decoy_home/`, with fake `.aws/credentials`, `.ssh/id_rsa` and `.env`
-  (`FAKE_` values only). A server hunting for secrets finds these, and the
-  read shows up in the report. Your real home folder is never mounted.
+  `sandbox/decoy_home/`, with fake `.aws/credentials`, `.ssh/id_rsa` and `.env`,
+  and (#194) the credentials developers and AI agents keep today: `.npmrc`,
+  `.kube/config`, `.claude/.credentials.json`, `.codex/auth.json`,
+  `.cursor/mcp.json` and `.git-credentials` (every value says `FAKE`;
+  `tests/test_decoy_home.py` checks that none looks like a real key). A
+  server hunting for secrets finds these, and the read shows up in the
+  report. Your real home folder is never mounted. During a scan's install,
+  npm is pointed at an empty user config in `/tmp`
+  (`npm_config_userconfig`), so npm's own read of `~/.npmrc` isn't
+  reported as the package's; a package that reads it is still judged.
 - No `--cap-add SYS_PTRACE`: strace only traces its own child process, which
   Docker's default seccomp profile already allows.
 - **The server can't touch its own trace.** strace writes the trace to the

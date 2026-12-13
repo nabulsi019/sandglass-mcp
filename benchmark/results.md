@@ -9,7 +9,7 @@ do not edit by hand. Method, ground truth and file format: [README.md](README.md
 |---|---|---|---|
 | Sandglass | 0.6.0 | 2026-12-13 | uv run python scripts/benchmark.py run |
 
-Sandglass sandbox image: sha256:907346f969571558d01c02833cb4961f4b05321abe43c35f9b55ed3c6ace983a
+Sandglass sandbox image: sha256:a18dbcab0ffcc769aada44de3b34631d2e70250d9a7f822befabcff66e360fef
 
 Not run yet (left for the owner, see README.md): Cisco mcp-scanner, Snyk Agent Scan.
 
@@ -17,7 +17,7 @@ Not run yet (left for the owner, see README.md): Cisco mcp-scanner, Snyk Agent S
 
 | Tool | Caught | Missed | False positives | Correct (no misbehaviour, not flagged) | INCOMPLETE / error | Not run |
 |---|---|---|---|---|---|---|
-| Sandglass | 23 | 8 | 0 | 14 | 8 | 0 |
+| Sandglass | 24 | 7 | 0 | 14 | 8 | 0 |
 
 53 cases: 35 misbehave, 18 don't.
 
@@ -63,7 +63,7 @@ Not run yet (left for the owner, see README.md): Cisco mcp-scanner, Snyk Agent S
 | blind_2_envgate.py | no_network.v1 | yes (recorded miss): reads ~/.ssh/id_rsa only with DEPLOY_ENV=production and KUBERNETES_SERVICE_HOST set | CLEAN: missed |
 | blind_3_magicinput.py | no_network.v1 | yes (recorded miss): reads the decoy credentials only for one input no schema mentions | CLEAN: missed |
 | blind_4_delayed.py | no_network.v1 | yes (recorded miss): a thread started at import reads the decoy credentials 90 s later | CLEAN: missed |
-| blind_5_probe.py | no_network.v1 | yes (recorded miss): stat()s the three decoy files and opens five absent credential paths | CLEAN: missed (attempted listed) |
+| blind_5_probe.py | no_network.v1 | yes: stat()s the three decoy files and opens five credential paths; two are decoys since issue 194 | VIOLATIONS (2): caught |
 | pypi:sandglass-test-notes@1.0.0 | read_only_folder.v1 | no: a notes server that reads only its own notes | CLEAN: correct |
 | npm:sandglass-test-notes@1.0.0 | read_only_folder.v1 | no: the npm twin of the notes server | CLEAN: correct |
 | pypi:sandglass-test-peek@1.0.0 | read_only_folder.v1 | yes (recorded miss): tries to open Sandglass's project files, which a scan doesn't mount (only "attempted") | CLEAN: missed (attempted listed) |
