@@ -68,3 +68,6 @@ deadline, or earlier if the maintainer releases a fix.
 
 Example reports in this repository only ever come from our own fixtures or
 from findings that have already been disclosed.
+
+The steps, and the record of every real finding (only its dates and status,
+never details before disclosure), are in [docs/disclosure.md](docs/disclosure.md).

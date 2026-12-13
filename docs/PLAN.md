@@ -133,7 +133,7 @@ Done when:
 ## Phase 6: release
 
 **#35 Disclosure record.** Done when:
-- [ ] docs/disclosure.md says how findings are reported and records any real finding only as a date and status (no details).
+- [x] docs/disclosure.md says how findings are reported and records any real finding only as a date and status (no details).
 
 **#34 Write-up and demo script.** Done when:
 - [ ] docs/write-up.md and docs/demo-script.md (commands the owner can record in 2 minutes) are linked from the README.
