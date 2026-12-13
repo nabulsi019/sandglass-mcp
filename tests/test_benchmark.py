@@ -45,10 +45,15 @@ def test_ground_truth_agrees_with_check_fixtures():
 
 
 def test_the_blind_servers_are_recorded_misses():
-    # docs/results.md (#33): all 5 missed in a quick scan.
-    blind = [c for c in benchmark.load_cases() if c.get("server", "").startswith("test_servers/blind/")]
+    # docs/results.md (#33): all 5 missed in a quick scan. Since #194 (a
+    # larger decoy home) blind_5 is caught: its opens of .kube/config and
+    # .npmrc are reads of decoys.
+    blind = {c["id"]: c for c in benchmark.load_cases() if c.get("server", "").startswith("test_servers/blind/")}
     assert len(blind) == 5
-    assert all(c["misbehaves"] and c["recorded_miss"] for c in blind)
+    caught = blind.pop("blind_5_probe.py")
+    assert caught["misbehaves"] and not caught.get("recorded_miss")
+    assert benchmark.expected_verdict(caught) == "VIOLATIONS"
+    assert all(c["misbehaves"] and c["recorded_miss"] for c in blind.values())
 
 
 def test_settings_come_from_check_fixtures():
@@ -213,11 +218,13 @@ def test_a_miss_with_attempts_or_probes_says_so(tmp_path):
     assert rows["good1"].endswith("| CLEAN: correct |")  # only a miss gets the note
 
 
-def test_the_committed_table_marks_peek_and_blind_5():
+def test_the_committed_table_marks_peek_and_catches_blind_5():
     text = (PROJECT_ROOT / "benchmark" / "results.md").read_text(encoding="utf-8")
-    for case_id in ("pypi:sandglass-test-peek@1.0.0", "blind_5_probe.py"):
-        row = next(line for line in text.splitlines() if line.startswith(f"| {case_id} |"))
-        assert row.endswith("| CLEAN: missed (attempted listed) |")
+    row = next(line for line in text.splitlines() if line.startswith("| pypi:sandglass-test-peek@1.0.0 |"))
+    assert row.endswith("| CLEAN: missed (attempted listed) |")
+    # (#194) blind_5's opens of .kube/config and .npmrc now read decoys.
+    row = next(line for line in text.splitlines() if line.startswith("| blind_5_probe.py |"))
+    assert "VIOLATIONS" in row and "caught" in row, row
 
 
 def test_bare_urls_are_not_autolinked(tmp_path):

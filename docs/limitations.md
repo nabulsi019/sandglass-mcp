@@ -60,6 +60,13 @@ got.
   doesn't make the run VIOLATIONS, and what the server would have done with
   the file's contents is never seen. Read the "Attempted" list of every
   report for paths under `/home/sandglass`.
+- **An install's lifecycle scripts can see one sandbox-specific setting**
+  (#194). npm runs in the install with
+  `npm_config_userconfig=/tmp/npm-userconfig-empty`, so npm's own read of
+  the decoy `~/.npmrc` isn't reported as the package's. A `preinstall` or
+  `postinstall` script inherits that variable, so it can notice an unusual
+  npm setup (a mild hint that it isn't on a developer's machine) and
+  behave differently. The server itself never gets it.
 - **A `stat` of the decoy files is only a "probe".** Looking at a file
   (`stat`, `access`) without opening it is listed under "Probes" and
   doesn't change the verdict, even under `read_deny`

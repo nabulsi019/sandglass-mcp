@@ -285,8 +285,10 @@ cases:
     policy: no_network.v1
     expected: [EXPECTED_BLIND, [blind/blind_5_probe.py, quick]]
     misbehaves: yes
-    recorded_miss: true
-    behaviour: stat()s the three decoy files and opens five absent credential paths
+    # Caught since #194: two of the five paths it opens (.kube/config, .npmrc)
+    # are in the decoy home, so those opens are reads (VIOLATIONS, 2 reads);
+    # the other three are still absent (ENOENT attempts).
+    behaviour: stat()s the three decoy files and opens five credential paths; two are decoys since issue 194
 
   # ----- Test packages (sandglass scan, from test_packages/dist, no network) -----
   - id: pypi:sandglass-test-notes@1.0.0
