@@ -11,7 +11,7 @@ it tries to contact, before you approve it.
 Repository: <https://github.com/nabulsi019/sandglass-mcp>. Formerly **MCP Guard**
 (the `v0.2` tag predates the rename).
 
-> **Status: v0.6.0 on `main`** (last tag: v0.5.1). Works: scanning a PyPI
+> **Status: v0.7.0 on `main`** (last tag: v0.5.1; v0.6.0 and v0.7.0 wait for the owner). Works: scanning a PyPI
 > or npm package, a Python GitHub repository at an exact commit, or a local
 > `.py`/`.js` server, in a Docker sandbox under `strace`, with a quick scan
 > or a `--deep` one, judged against a policy, with a JSON, Markdown and HTML
