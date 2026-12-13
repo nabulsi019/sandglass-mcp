@@ -1,10 +1,10 @@
 # Results
 
-Last updated: 2026-12-13, main after v0.6.0 (phase 5, not tagged)
+Last updated: 2026-12-13, version v0.7.0
 
 Every number Sandglass's documents quote, with where it comes from and when
 it was measured. The test and fixture numbers below are from `main` at
-`d6f1c00` (2026-12-13, the merge of PR #228, the last change of phase 5;
+`90af374` (2026-12-13, the merge of PR #232, the last change of v0.7.0;
 this page's PR changes documents only). The other numbers are unchanged
 since v0.4.2 and come from the two real-scan documents this page links to. Anything not measured is marked
 "not measured yet".
@@ -23,8 +23,8 @@ since v0.4.2 and come from the two real-scan documents this page links to. Anyth
 
 | Number | Value | Source | Date |
 |---|---|---|---|
-| Unit tests | 1235 passed | `uv run pytest` at `d6f1c00` in CI ([CI run 49054536691](https://github.com/nabulsi019/sandglass-mcp/actions/runs/49054536691): `1235 passed, 8 warnings in 86.68s`) | 2026-12-13 |
-| Fixture runs | 77, all match | `uv run python scripts/check_fixtures.py` at `d6f1c00` in CI ([Sandbox run 49054536570](https://github.com/nabulsi019/sandglass-mcp/actions/runs/49054536570)): `all 77 fixtures match expectations`. Not yet rerun on the owner's Mac. | 2026-12-13 |
+| Unit tests | 1256 passed | `uv run pytest` at `90af374` in CI ([CI run 49060272987](https://github.com/nabulsi019/sandglass-mcp/actions/runs/49060272987): `1256 passed, 8 warnings in 87.70s`) | 2026-12-13 |
+| Fixture runs | 77, all match | `uv run python scripts/check_fixtures.py` at `90af374` in CI ([Sandbox run 49060272957](https://github.com/nabulsi019/sandglass-mcp/actions/runs/49060272957)): `all 77 fixtures match expectations`. Not yet rerun on the owner's Mac. | 2026-12-13 |
 
 The unit tests check the parser, the policy rules and the report on
 hand-written traces, without Docker. The 77 fixture runs are servers and
@@ -70,6 +70,13 @@ recorded misses), false positives 0, correct 14, INCOMPLETE 8 (Sandglass
 until the owner adds them (benchmark/README.md).
 
 The full list, with every expected verdict, is in [fixtures.md](fixtures.md).
+
+**Acceptance test** (v0.7.0, #195): `scripts/acceptance.sh` on a clean
+GitHub runner installs the built wheel and, from an empty folder, runs
+doctor, scans our test package (with a PDF) and our test repository,
+diffs the postmark versions, and gets the same verdict through
+`sandglass serve` as through the CLI: `acceptance: all 8 steps passed`
+at `90af374` ([Acceptance run 49060272972](https://github.com/nabulsi019/sandglass-mcp/actions/runs/49060272972), 2026-12-13).
 
 Since v0.5.1 every fixture run also writes a self-contained HTML report,
 and `check_fixtures.py` checks it (the content-security meta is present; no
