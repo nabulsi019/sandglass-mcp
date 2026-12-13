@@ -252,3 +252,13 @@ def test_the_custom_policy_fixture_is_protected():
         assert item in PROTECTED, f"{item!r} is not in CLAUDE.md's protected items"
     for package in check_fixtures.EXPECTED_CUSTOM_POLICY:
         assert package.split("@")[0] in PROTECTED
+
+
+def test_every_npm_git_scan_is_protected():
+    # (#215) the npm test repositories and what their scans may leave on the host.
+    for item in ("`EXPECTED_NPM_GIT_SCANS`", "`NPM_GIT_OUTPUT`", "`npm_requirements`", "`--ignore-scripts`",
+                 "`check_archive`"):
+        assert item in PROTECTED, f"{item!r} is not in CLAUDE.md's protected items"
+    for package in check_fixtures.EXPECTED_NPM_GIT_SCANS:
+        assert package.split("@")[0] in PROTECTED, \
+            f"EXPECTED_NPM_GIT_SCANS entry {package} is not in CLAUDE.md's protected items"

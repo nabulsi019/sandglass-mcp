@@ -167,7 +167,7 @@ got.
   bigger than 500 MB unpacked, or with more than 20,000 files, can't be
   scanned.
 
-- **Git repositories, v1** (#190): Python repositories only (a
+- **Git repositories, v1** (#190): Python repositories (a
   `pyproject.toml` with a `[build-system]` at the root), from GitHub, at a
   full commit hash. A repository whose build needs `.git` (setuptools-scm,
   hatch-vcs) fails to build (INCOMPLETE): the tar has no `.git`. GitHub
@@ -175,9 +175,18 @@ got.
   dependencies or scripts, and requirements with a URL, a path or an option,
   are refused. The clone container has network access, like the npm
   download container. Dependency markers (`; python_version < "3.12"`) are
-  judged on your machine's platform by pip, as for PyPI scans. npm
-  repositories come later (#215); `sandglass diff` doesn't take `github:`
-  specs yet.
+  judged on your machine's platform by pip, as for PyPI scans.
+  `sandglass diff` doesn't take `github:` specs yet.
+- **npm git repositories, v1** (#215): plain `dependencies` only, each an
+  exact version, one simple range or `*`, from the registry. A repository
+  with git, URL, `file:`, alias or workspace dependencies, or with
+  optional, peer or bundled dependencies, is refused (INCOMPLETE). Real
+  dependencies come from the real npm registry, through the download
+  container (with network, like an npm package scan); with
+  `--registry-dir`, a repository with dependencies is refused. A
+  repository whose `prepare` or build step needs dev dependencies or `.git`
+  fails to install (INCOMPLETE). Monorepos (package.json below the root,
+  workspaces) are not supported.
 
 - **Fixture runs mount the whole project read-only**, so a fixture server
   can read `sandglass/`, `policies/` and the other fixtures. That is acceptable for
