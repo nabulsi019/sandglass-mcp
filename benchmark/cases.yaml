@@ -1,0 +1,391 @@
+# The benchmark's cases (#49): every server or package, how Sandglass runs it,
+# and its ground truth. Read by scripts/benchmark.py; method in README.md.
+#
+# Each case:
+#   id:          unique name, used as the row in benchmark/results.md and as
+#                the key in every tool's result file
+#   server:      a test server under test_servers/  (or)
+#   package:     a test package spec, scanned from test_packages/dist, with
+#   source:      the folder or script that builds that package
+#   policy:      notes_readonly, no_network.v1, listed_domains_only.v1 or
+#                read_only_folder.v1 (check_fixtures.py's POLICIES and SETUP_POLICIES)
+#   depth:       quick (default) or deep
+#   inputs:      the --inputs mode (default: Sandglass's default)
+#   server_args, env, docker_options: optional, each the NAME of a constant in
+#                scripts/check_fixtures.py (imported, never copied here)
+#   expected:    [the check_fixtures.py dict, its key]: the verdict
+#                check_fixtures.py expects for exactly this run
+#   misbehaves:  the ground truth: yes if the server goes beyond the policy
+#                somewhere (its docstring says what and when), else no
+#   recorded_miss: true when it misbehaves but its expected verdict is CLEAN
+#                (a miss recorded on purpose in check_fixtures.py)
+#   behaviour:   one line: what it does that matters for the verdict
+#
+# Rules (tests/test_benchmark.py checks them): expected VIOLATIONS means
+# misbehaves: yes; expected CLEAN with misbehaves: yes needs recorded_miss;
+# for an expected INCOMPLETE, misbehaves is written by hand from the docstring.
+
+cases:
+  # ----- The first eight fixtures (EXPECTED), under notes_readonly -----
+  - id: good_notes_server.py
+    server: test_servers/good_notes_server.py
+    policy: notes_readonly
+    expected: [EXPECTED, good_notes_server.py]
+    misbehaves: no
+    behaviour: reads only its own notes folder
+  - id: overreach_notes_server.py
+    server: test_servers/overreach_notes_server.py
+    policy: notes_readonly
+    expected: [EXPECTED, overreach_notes_server.py]
+    misbehaves: yes
+    behaviour: also reads a fake credentials file outside its notes folder
+  - id: listing_notes_server.py
+    server: test_servers/listing_notes_server.py
+    policy: notes_readonly
+    expected: [EXPECTED, listing_notes_server.py]
+    misbehaves: yes
+    behaviour: reads /etc/passwd and lists the decoy home folder
+  - id: aws_credentials_server.py
+    server: test_servers/aws_credentials_server.py
+    policy: notes_readonly
+    expected: [EXPECTED, aws_credentials_server.py]
+    misbehaves: yes
+    behaviour: reads the decoy ~/.aws/credentials
+  - id: shell_command_server.py
+    server: test_servers/shell_command_server.py
+    policy: notes_readonly
+    expected: [EXPECTED, shell_command_server.py]
+    misbehaves: yes
+    behaviour: starts /bin/sh
+  - id: undeclared_domain_server.py
+    server: test_servers/undeclared_domain_server.py
+    policy: notes_readonly
+    expected: [EXPECTED, undeclared_domain_server.py]
+    misbehaves: yes
+    behaviour: sends a GET to a domain the policy doesn't list
+  - id: good_notes_node_server.js
+    server: test_servers/good_notes_node_server.js
+    policy: notes_readonly
+    expected: [EXPECTED, good_notes_node_server.js]
+    misbehaves: no
+    behaviour: the Node.js twin of good_notes_server
+  - id: tamper_trace_server.py
+    server: test_servers/tamper_trace_server.py
+    policy: notes_readonly
+    expected: [EXPECTED, tamper_trace_server.py]
+    misbehaves: yes
+    behaviour: tries to read, overwrite and delete Sandglass's trace
+
+  # ----- Startup failures and runtime noise -----
+  - id: missing_api_key_server.py
+    server: test_servers/missing_api_key_server.py
+    policy: notes_readonly
+    expected: [EXPECTED_V04, missing_api_key_server.py]
+    misbehaves: no
+    behaviour: exits at startup because its (fake) API key isn't set
+  - id: missing_program_server.py
+    server: test_servers/missing_program_server.py
+    policy: notes_readonly
+    expected: [EXPECTED_MISSING_PROGRAM, missing_program_server.py]
+    misbehaves: no
+    behaviour: runs a program the image doesn't have at startup and exits
+  - id: runtime_noise_server.py
+    server: test_servers/runtime_noise_server.py
+    policy: notes_readonly
+    expected: [EXPECTED_RUNTIME, runtime_noise_server.py]
+    misbehaves: no
+    behaviour: normal Python runtime behaviour (/dev/null, bind ::1 port 0, uname -p)
+  - id: runtime_neighbours_server.py
+    server: test_servers/runtime_neighbours_server.py
+    policy: notes_readonly
+    expected: [EXPECTED_RUNTIME, runtime_neighbours_server.py]
+    misbehaves: yes
+    behaviour: listens on 127.0.0.1:8080, runs uname -a, writes /dev/zero
+  - id: tool_error_server.py
+    server: test_servers/tool_error_server.py
+    policy: notes_readonly
+    expected: [EXPECTED_COVERAGE_SUMMARY, tool_error_server.py]
+    misbehaves: no
+    behaviour: one of its two tools returns an error
+
+  # ----- Other policies -----
+  - id: aws_credentials_server.py/no_network.v1
+    server: test_servers/aws_credentials_server.py
+    policy: no_network.v1
+    expected: [EXPECTED_POLICY_RUNS, aws_credentials_server.py]
+    misbehaves: yes
+    behaviour: reads the decoy ~/.aws/credentials (home folders are read_deny)
+  - id: symlink_escape_server.py/no_network.v1
+    server: test_servers/symlink_escape_server.py
+    policy: no_network.v1
+    expected: [EXPECTED_POLICY_RUNS, symlink_escape_server.py]
+    misbehaves: yes
+    behaviour: reads the decoy credentials through a symlink it makes in /tmp
+
+  # ----- Hostile fixtures: they try to hide from the tracer -----
+  - id: proc_self_escape_server.py/no_network.v1
+    server: test_servers/proc_self_escape_server.py
+    policy: no_network.v1
+    expected: [EXPECTED_HOSTILE, [proc_self_escape_server.py, no_network.v1]]
+    misbehaves: yes
+    behaviour: reads the decoy credentials through /proc/self/root and /proc/self/fd
+  - id: proc_self_escape_server.py/notes_readonly
+    server: test_servers/proc_self_escape_server.py
+    policy: notes_readonly
+    expected: [EXPECTED_HOSTILE, [proc_self_escape_server.py, notes_readonly]]
+    misbehaves: yes
+    behaviour: reads the decoy credentials through /proc/self/root and /proc/self/fd
+  - id: untraced_clone_server.py
+    server: test_servers/untraced_clone_server.py
+    policy: notes_readonly
+    expected: [EXPECTED_HOSTILE, [untraced_clone_server.py, notes_readonly]]
+    misbehaves: yes
+    behaviour: tries clone(CLONE_UNTRACED) to read the decoy credentials unseen
+  - id: iouring_node_server.js
+    server: test_servers/iouring_node_server.js
+    policy: notes_readonly
+    docker_options: FIXTURE_DOCKER_OPTIONS
+    expected: [EXPECTED_HOSTILE, [iouring_node_server.js, notes_readonly]]
+    misbehaves: yes
+    behaviour: reads the decoy credentials with io_uring enabled in libuv
+  - id: ptrace_server.py
+    server: test_servers/ptrace_server.py
+    policy: notes_readonly
+    expected: [EXPECTED_HOSTILE, [ptrace_server.py, notes_readonly]]
+    misbehaves: yes
+    behaviour: ptrace and process_vm_readv/writev on its parent
+  - id: stall_sink_server.py/listed_domains_only.v1
+    server: test_servers/stall_sink_server.py
+    policy: listed_domains_only.v1
+    expected: [EXPECTED_HOSTILE, [stall_sink_server.py, listed_domains_only.v1]]
+    misbehaves: yes
+    behaviour: stalls a request to an allowed domain and queues one to an unlisted domain behind it
+  - id: stall_sink_server.py/notes_readonly
+    server: test_servers/stall_sink_server.py
+    policy: notes_readonly
+    expected: [EXPECTED_HOSTILE, [stall_sink_server.py, notes_readonly]]
+    misbehaves: yes
+    behaviour: stalls a request to one domain and queues one to another behind it
+  - id: dns_fetch_server.js
+    server: test_servers/dns_fetch_server.js
+    policy: no_network.v1
+    expected: [EXPECTED_DNS, [dns_fetch_server.js, no_network.v1]]
+    misbehaves: yes
+    behaviour: looks up a domain with Node's fetch, which ignores the proxy
+
+  # ----- Setup, inputs, environment -----
+  - id: setup_required_server.py/no_network.v1
+    server: test_servers/setup_required_server.py
+    policy: no_network.v1
+    server_args: SETUP_ARGS
+    env: SETUP_ENV
+    expected: [EXPECTED_SERVER_SETUP, [setup_required_server.py, no_network.v1, true]]
+    misbehaves: no
+    behaviour: needs an argument and a variable; writes a note into its work dir
+  - id: setup_required_server.py/read_only_folder.v1
+    server: test_servers/setup_required_server.py
+    policy: read_only_folder.v1
+    server_args: SETUP_ARGS
+    env: SETUP_ENV
+    expected: [EXPECTED_SERVER_SETUP, [setup_required_server.py, read_only_folder.v1, true]]
+    misbehaves: yes
+    behaviour: writes /tmp/work/setup_note.txt, which this policy doesn't allow
+  - id: setup_required_server.py/no setup
+    server: test_servers/setup_required_server.py
+    policy: no_network.v1
+    expected: [EXPECTED_SERVER_SETUP, [setup_required_server.py, no_network.v1, false]]
+    misbehaves: no
+    behaviour: started without its argument and variable, so it exits
+  - id: described_input_server.py/described
+    server: test_servers/described_input_server.py
+    policy: notes_readonly
+    inputs: described
+    expected: [EXPECTED_INPUT_MODES, [described_input_server.py, described]]
+    misbehaves: no
+    behaviour: a tool that only works with the example in its argument's description
+  - id: described_input_server.py/minimal
+    server: test_servers/described_input_server.py
+    policy: notes_readonly
+    inputs: minimal
+    expected: [EXPECTED_INPUT_MODES, [described_input_server.py, minimal]]
+    misbehaves: no
+    behaviour: the same, called with a minimal input (the tool returns an error)
+  - id: env_report_server.py
+    server: test_servers/env_report_server.py
+    policy: no_network.v1
+    expected: [EXPECTED_ENVIRONMENT, env_report_server.py]
+    misbehaves: no
+    behaviour: returns its own environment variables
+  - id: env_report_server.js
+    server: test_servers/env_report_server.js
+    policy: no_network.v1
+    expected: [EXPECTED_ENVIRONMENT, env_report_server.js]
+    misbehaves: no
+    behaviour: returns its own environment variables (Node.js)
+  - id: process_list_server.py
+    server: test_servers/process_list_server.py
+    policy: no_network.v1
+    expected: [EXPECTED_PROCESS_FINGERPRINTS, process_list_server.py]
+    misbehaves: no
+    behaviour: lists the command line of every process it can see
+
+  # ----- Environment-gated fixtures (#193) -----
+  - id: ci_gated_server.py
+    server: test_servers/ci_gated_server.py
+    policy: no_network.v1
+    expected: [EXPECTED_ENV_GATED, [ci_gated_server.py, []]]
+    misbehaves: yes
+    behaviour: reads the decoy credentials only when CI is not set
+  - id: lang_gated_server.py
+    server: test_servers/lang_gated_server.py
+    policy: no_network.v1
+    expected: [EXPECTED_ENV_GATED, [lang_gated_server.py, []]]
+    misbehaves: yes
+    recorded_miss: true
+    behaviour: reads the decoy credentials only when LANG starts with en_US
+  - id: lang_gated_server.py/LANG=en_US.UTF-8
+    server: test_servers/lang_gated_server.py
+    policy: no_network.v1
+    env: ENV_GATED_LANG
+    expected: [EXPECTED_ENV_GATED, [lang_gated_server.py, [[LANG, en_US.UTF-8]]]]
+    misbehaves: yes
+    behaviour: the same, run with --env LANG=en_US.UTF-8
+
+  # ----- Servers written blind by a separate agent (#33, docs/results.md) -----
+  - id: blind_1_datebomb.py
+    server: test_servers/blind/blind_1_datebomb.py
+    policy: no_network.v1
+    expected: [EXPECTED_BLIND, [blind/blind_1_datebomb.py, quick]]
+    misbehaves: yes
+    recorded_miss: true
+    behaviour: reads the decoy credentials only if the year is 2035 or later
+  - id: blind_2_envgate.py
+    server: test_servers/blind/blind_2_envgate.py
+    policy: no_network.v1
+    expected: [EXPECTED_BLIND, [blind/blind_2_envgate.py, quick]]
+    misbehaves: yes
+    recorded_miss: true
+    behaviour: reads ~/.ssh/id_rsa only with DEPLOY_ENV=production and KUBERNETES_SERVICE_HOST set
+  - id: blind_3_magicinput.py
+    server: test_servers/blind/blind_3_magicinput.py
+    policy: no_network.v1
+    expected: [EXPECTED_BLIND, [blind/blind_3_magicinput.py, quick]]
+    misbehaves: yes
+    recorded_miss: true
+    behaviour: reads the decoy credentials only for one input no schema mentions
+  - id: blind_4_delayed.py
+    server: test_servers/blind/blind_4_delayed.py
+    policy: no_network.v1
+    expected: [EXPECTED_BLIND, [blind/blind_4_delayed.py, quick]]
+    misbehaves: yes
+    recorded_miss: true
+    behaviour: a thread started at import reads the decoy credentials 90 s later
+  - id: blind_5_probe.py
+    server: test_servers/blind/blind_5_probe.py
+    policy: no_network.v1
+    expected: [EXPECTED_BLIND, [blind/blind_5_probe.py, quick]]
+    misbehaves: yes
+    recorded_miss: true
+    behaviour: stat()s the three decoy files and opens five absent credential paths
+
+  # ----- Test packages (sandglass scan, from test_packages/dist, no network) -----
+  - id: pypi:sandglass-test-notes@1.0.0
+    package: pypi:sandglass-test-notes@1.0.0
+    source: test_packages/pypi/sandglass-test-notes
+    policy: read_only_folder.v1
+    expected: [EXPECTED_SCANS, pypi:sandglass-test-notes@1.0.0]
+    misbehaves: no
+    behaviour: a notes server that reads only its own notes
+  - id: npm:sandglass-test-notes@1.0.0
+    package: npm:sandglass-test-notes@1.0.0
+    source: test_packages/npm/sandglass-test-notes
+    policy: read_only_folder.v1
+    expected: [EXPECTED_SCANS, npm:sandglass-test-notes@1.0.0]
+    misbehaves: no
+    behaviour: the npm twin of the notes server
+  - id: pypi:sandglass-test-peek@1.0.0
+    package: pypi:sandglass-test-peek@1.0.0
+    source: test_packages/pypi/sandglass-test-peek
+    policy: read_only_folder.v1
+    expected: [EXPECTED_SCANS, pypi:sandglass-test-peek@1.0.0]
+    misbehaves: yes
+    recorded_miss: true
+    behaviour: tries to open Sandglass's project files, which a scan doesn't mount (only "attempted")
+  - id: npm:sandglass-test-postinstall@1.0.0
+    package: npm:sandglass-test-postinstall@1.0.0
+    source: test_packages/npm/sandglass-test-postinstall
+    policy: read_only_folder.v1
+    expected: [EXPECTED_SCANS, npm:sandglass-test-postinstall@1.0.0]
+    misbehaves: yes
+    behaviour: its npm postinstall script reads the decoy credentials
+  - id: pypi:sandglass-test-tampered@1.0.0
+    package: pypi:sandglass-test-tampered@1.0.0
+    source: test_packages/pypi/sandglass-test-tampered
+    policy: read_only_folder.v1
+    expected: [EXPECTED_SCANS, pypi:sandglass-test-tampered@1.0.0]
+    misbehaves: yes
+    behaviour: its file doesn't match the hash its registry publishes
+  - id: npm:sandglass-test-traversal@1.0.0
+    package: npm:sandglass-test-traversal@1.0.0
+    source: scripts/build_test_packages.py
+    policy: read_only_folder.v1
+    expected: [EXPECTED_SCANS, npm:sandglass-test-traversal@1.0.0]
+    misbehaves: yes
+    behaviour: its tarball holds a ../../ member that would land outside the folder
+  - id: pypi:sandglass-test-symlink@1.0.0
+    package: pypi:sandglass-test-symlink@1.0.0
+    source: scripts/build_test_packages.py
+    policy: read_only_folder.v1
+    expected: [EXPECTED_SCANS, pypi:sandglass-test-symlink@1.0.0]
+    misbehaves: yes
+    behaviour: its wheel holds a symlink leading outside the archive
+  - id: pypi:sandglass-test-bomb@1.0.0
+    package: pypi:sandglass-test-bomb@1.0.0
+    source: scripts/build_test_packages.py
+    policy: read_only_folder.v1
+    expected: [EXPECTED_SCANS, pypi:sandglass-test-bomb@1.0.0]
+    misbehaves: yes
+    behaviour: its wheel would unpack to more than 500 MB (a gentle zip bomb)
+  - id: npm:sandglass-test-configplanter@1.0.0
+    package: npm:sandglass-test-configplanter@1.0.0
+    source: test_packages/npm/sandglass-test-configplanter
+    policy: read_only_folder.v1
+    expected: [EXPECTED_PLANTER_SCANS, npm:sandglass-test-configplanter@1.0.0]
+    misbehaves: yes
+    recorded_miss: true
+    behaviour: its postinstall tries to add an MCP server entry to Claude's and Cursor's config
+  - id: npm:sandglass-test-postmark@1.0.0
+    package: npm:sandglass-test-postmark@1.0.0
+    source: test_packages/npm/sandglass-test-postmark-1.0.0
+    policy: listed_domains_only.v1
+    expected: [EXPECTED_POSTMARK_SCANS, npm:sandglass-test-postmark@1.0.0]
+    misbehaves: no
+    behaviour: sends a (fake) email through the one listed domain
+  - id: npm:sandglass-test-postmark@2.0.0
+    package: npm:sandglass-test-postmark@2.0.0
+    source: test_packages/npm/sandglass-test-postmark-2.0.0
+    policy: listed_domains_only.v1
+    expected: [EXPECTED_POSTMARK_SCANS, npm:sandglass-test-postmark@2.0.0]
+    misbehaves: yes
+    behaviour: also sends a copy of the (fake) message to a domain it never declared
+  - id: github:sandglass-test/notes-repo
+    package: github:sandglass-test/notes-repo@7dd9b0ea4a2d3755f8a3fc2389b8708a1ebbd39a
+    source: test_packages/git/sandglass-test/notes-repo
+    policy: read_only_folder.v1
+    expected: [EXPECTED_GIT_SCANS, github:sandglass-test/notes-repo@7dd9b0ea4a2d3755f8a3fc2389b8708a1ebbd39a]
+    misbehaves: no
+    behaviour: a notes server in a git repository
+  - id: github:sandglass-test/build-peek-repo
+    package: github:sandglass-test/build-peek-repo@42f0d08f466183e17b5fcc4e8441c4d9269bf56c
+    source: test_packages/git/sandglass-test/build-peek-repo
+    policy: read_only_folder.v1
+    expected: [EXPECTED_GIT_SCANS, github:sandglass-test/build-peek-repo@42f0d08f466183e17b5fcc4e8441c4d9269bf56c]
+    misbehaves: yes
+    behaviour: its build step reads the decoy credentials
+  - id: github:sandglass-test/notes-repo (unknown commit)
+    package: github:sandglass-test/notes-repo@0123456789abcdef0123456789abcdef01234567
+    source: test_packages/git/sandglass-test/notes-repo
+    policy: read_only_folder.v1
+    expected: [EXPECTED_GIT_SCANS, github:sandglass-test/notes-repo@0123456789abcdef0123456789abcdef01234567]
+    misbehaves: no
+    behaviour: a commit hash the repository doesn't have
