@@ -62,13 +62,13 @@ A person makes the decision. Sandglass gives them evidence.
 ## What it found
 
 **Our own test servers.** 77 fixture runs, each a server or package we
-wrote, must give an exact verdict and exact violations; all 77 match. They
+wrote, or had written blind (#33), must give an exact verdict and exact violations; all 77 match. They
 include an install script that reads the decoy credentials, an email
 package whose version 2.0.0 also sends a copy to an undeclared domain
 (`sandglass diff` lists exactly that one added request), hostile archives,
 and escape attempts. 1235 unit tests check the parser, policy rules and
 report without Docker. The benchmark harness runs 53 of these cases:
-caught 23, missed 8 (all recorded on purpose), false positives 0, correct
+caught 23, missed 8 (all recorded misses), false positives 0, correct
 14, INCOMPLETE 8. See [results.md](results.md#tests-and-fixtures).
 
 **An outside review.** An external reviewer described ways a server could

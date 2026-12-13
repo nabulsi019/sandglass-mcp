@@ -6,7 +6,9 @@ test_packages/dist`): no real third-party package, no network, fake
 credentials only. The background is in the [write-up](write-up.md).
 
 Every output line below is copied from a real run of these exact commands
-on 2026-12-13 (Linux x86_64, Docker 29.10.1, not the owner's Mac). Some
+on 2026-12-13, on Linux x86_64 (Docker 29.10.1), not the owner's Mac. The
+image was built from a cloud-runner variant of the Dockerfile: the same
+contents plus proxy setup so the build could download packages there. Some
 lines are left out (marked `...`); nothing is changed. On your machine the
 timestamps, the registry folder path and the durations will
 differ; the verdicts, violations and exit codes must not.
@@ -19,7 +21,7 @@ From a checkout, with Docker (OrbStack) running:
 uv sync
 docker build -t sandglass-sandbox .
 uv run python scripts/build_test_packages.py
-rm -rf reports/*    # optional: so the new report files are easy to find
+mv reports reports.old-$(date +%s)    # optional: moves old reports aside, so the new ones are easy to find
 ```
 
 Make the terminal font large and clear the screen. Each scan below takes
@@ -142,7 +144,11 @@ Then, in Claude Code:
 /sandglass-scan pypi:sandglass-test-notes@1.0.0 read_only_folder.v1
 ```
 
-Point at the verdict and the report paths in Claude's answer. The verdict
+Point at the verdict and the report paths in Claude's answer. The skill
+asks for a PDF too; until a PDF from a normal (non-root) Chrome has been
+checked on the Mac, the answer may say the PDF wasn't made (the HTML
+report is still there). CI's acceptance job now produces one on Ubuntu.
+The verdict
 must be the same as in step 2 (CLEAN); `check_fixtures.py` checks that a
 scan through `sandglass serve` gives the same verdict as the CLI. Claude's
 wording changes from run to run, so no output is copied here: this step was
