@@ -1,0 +1,37 @@
+# Acceptance test (#195) on every PR and on main: scripts/acceptance.sh on a
+# clean runner, as a normal (non-root) user, so Chrome's own sandbox works
+# for the PDF step. Install from the built wheel, doctor, scan our test
+# package and test repository, diff the postmark-style versions, a PDF, and
+# the same verdict through `sandglass serve` as through the CLI.
+# Not a required check: ci.yml, sandbox.yml and the ruleset are unchanged
+# (making it required is the owner's decision).
+name: Acceptance
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.1"   # same uv as local development
+      - name: Check the script (shellcheck)
+        run: shellcheck scripts/acceptance.sh
+      - name: The tools the script needs (Chrome for the PDF, never as root)
+        run: |
+          id -u
+          docker --version
+          git --version
+          python3 --version
+          google-chrome --version
+      - name: Run scripts/acceptance.sh
+        run: scripts/acceptance.sh
