@@ -34,11 +34,12 @@ import shlex
 import sys
 import tempfile
 import time
+import warnings
 from datetime import datetime
 from pathlib import Path
 
 from mcp import ClientSession, StdioServerParameters, stdio_client
-from mcp.shared.exceptions import MCPError
+from mcp.shared.exceptions import MCPDeprecationWarning, MCPError
 from mcp.types import REQUEST_TIMEOUT, CallToolResult, TextContent, Tool
 
 from sandglass import PROJECT_ROOT, __version__, diff, environment, html_report, is_checkout, sandbox, scan
@@ -386,9 +387,17 @@ async def _observe(session: ClientSession, read_stream, session_record: dict) ->
     exits (its output stream closes), the wait ends early."""
     # Recorded before it's sent: a session that dies now still shows the window started.
     session_record["observation"] = {"seconds": OBSERVE_SECONDS, "ended_early": False}
-    # The SDK now warns that roots are deprecated (SEP-2577); the notification
-    # is still a valid message that servers ignore, which is all the marker needs.
-    await session.send_roots_list_changed()
+    # (#184) Roots are deprecated (SEP-2577), so the SDK warns when this is
+    # called, but the notification is still a valid message that servers
+    # ignore, which is all the marker needs. It stays the marker because ping
+    # and notifications/cancelled are already sent after timeouts in both
+    # depths. Only this one warning, for this one call, is silenced: the
+    # coroutine is made inside the filter (the SDK warns at call time) and
+    # awaited outside it, so the filter isn't in place while other tasks run.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", MCPDeprecationWarning)
+        marker = session.send_roots_list_changed()
+    await marker
     print(f"\nObserving: {OBSERVE_SECONDS} s idle after the last call")
     end = time.monotonic() + OBSERVE_SECONDS
     while time.monotonic() < end:
