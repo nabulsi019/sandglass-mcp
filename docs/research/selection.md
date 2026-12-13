@@ -1,0 +1,170 @@
+# Server selection
+
+How the study picks the MCP servers it scans (#204). The servers are picked
+by a stated rule, run by a script, never by hand. The list file the script
+writes is the record: it holds the date, the sources, every exact version,
+and every candidate it looked at, with the reason each one was left out.
+
+- [The rule](#the-rule)
+- [Exclusions](#exclusions)
+- [Running it](#running-it)
+- [The PyPI ranking (BigQuery)](#the-pypi-ranking-bigquery)
+- [The list file](#the-list-file)
+- [Limits](#limits)
+- [Owner decisions](#owner-decisions)
+- [Prior work](#prior-work)
+- [Safety](#safety)
+
+## The rule
+
+On one snapshot date (`--date`):
+
+1. **npm candidates:** every package the npm registry search finds for the
+   keywords `mcp`, `mcp-server` and `modelcontextprotocol`
+   (`/-/v1/search?text=keywords:<k>&size=250&from=<n>`). Each keyword is read
+   page by page until the search's `total`, at most 5,000 results per keyword
+   (the list's header records `total` and the number read for each keyword,
+   and says so if the cap was hit). A package found by several keywords is
+   one candidate. They are ranked by `downloads.monthly` from the search
+   answer, ties by name.
+2. **PyPI candidates:** PyPI has no search API. The ranking is a CSV file,
+   `project,downloads`, made with BigQuery ([below](#the-pypi-ranking-bigquery)).
+   Only names with an `mcp` token are kept: `mcp` at the start or end of the
+   name or between `-`, `_` or `.` (`(^|[-_.])mcp([-_.]|$)`). Names without
+   it are never fetched and don't appear in the list. Ranked by downloads,
+   ties by name.
+3. **Version:** for each candidate, the highest stable version released on or
+   before the snapshot date (the date in UTC): npm's `time[<version>]`,
+   PyPI's first upload time of the release's files. Pre-releases are skipped
+   (npm `1.0.0-rc.1`; PyPI `a`, `b`, `rc`, `.dev`), and so is any later
+   release. npm build metadata (`1.0.0+build`) is still a stable release.
+   The same rule in both ecosystems: `packaging.version` for PyPI, a small
+   semver compare for npm.
+4. **Picks:** npm first, then PyPI, each in rank order: the first candidates
+   that pass every exclusion are picked, up to `--npm N` and `--pypi M`
+   (50 each by default, at most 100 in total; more is a usage error, exit 2).
+   The walk stops at the cap, so candidates after it are not looked at.
+
+Only the chosen version is judged: its own metadata (npm `versions[v]`, PyPI
+`/pypi/<name>/<version>/json`), never the latest version's.
+
+## Exclusions
+
+Each reason is a fixed string; no text from a registry (a deprecation
+message, a yank reason) is ever written to the list.
+
+| Reason | When |
+|---|---|
+| `invalid spec` | the name fails Sandglass's own name check (`PYPI_NAME_RE` / `NPM_NAME_RE` in `sandglass/scan.py`), checked before any URL is built; or the chosen version doesn't make a valid spec. The name is shown escaped (`'a\nb'`) in a comment |
+| `SDK/tool, not a server` | the name is in `EXCLUDED_NAMES` (hand-picked: `mcp`, `fastmcp`, `@modelcontextprotocol/sdk`, `@modelcontextprotocol/inspector`, `sandglass-mcp`) |
+| `our own test package` | the name starts with `sandglass-test-` |
+| `no stable release on or before the date` | no stable version released by the snapshot date |
+| `yanked` | PyPI: every release by the date is yanked (a release counts as yanked only when all its files are) |
+| `deprecated` | npm: the version has `deprecated` set; PyPI: `Development Status :: 7 - Inactive` |
+| `no release in 12 months` | the chosen version is more than 365 days older than the snapshot date |
+| `no server entry point` | npm: the version has no `bin` |
+| `no wheel` | PyPI: the version has no wheel that isn't yanked (Sandglass installs wheels only) |
+| `no dependency metadata` | PyPI: `requires_dist` is missing (null) |
+| `no MCP SDK dependency` | npm: `dependencies` has neither `@modelcontextprotocol/sdk` nor `fastmcp`; PyPI: no requirement named `mcp` or `fastmcp` (read with `packaging.requirements`) |
+| `duplicate of <spec>` | the same GitHub repository as an earlier pick, in either ecosystem. The key is `owner/repo` (lowercase, no `.git`), plus the folder when npm gives `repository.directory` or the URL is `.../tree/<ref>/<folder>`, so two servers in different folders of one monorepo aren't duplicates |
+
+## Running it
+
+Run it **on the snapshot date**: npm only gives today's monthly download
+count, so a list can't be rebuilt for a past date. `--fetched-on` (default:
+today) is recorded in the header, and the script refuses a `--date` more
+than one day from it.
+
+```bash
+# 1. The PyPI ranking (BigQuery, below), saved as pypi-mcp-30d.csv.
+# 2. The selection:
+uv run python scripts/select_servers.py --date 2026-12-01 \
+    --pypi-ranking pypi-mcp-30d.csv --out servers.txt
+# 3. The scans (#205):
+uv run sandglass batch servers.txt --policy policies/templates/no_network.v1.yaml
+```
+
+`--npm N` and `--pypi M` change the caps; `--pypi 0` needs no ranking file.
+Only the owner runs it, on his own machine: never in CI, and the tests never
+reach a registry (`fetch_json` is the script's only network call, with a
+30 s timeout and the User-Agent `sandglass-select-servers`).
+
+## The PyPI ranking (BigQuery)
+
+Downloads in the 30 days ending on the snapshot date, from the public PyPI
+download table. It needs the owner's Google Cloud account, and BigQuery bills
+the bytes the query reads to his quota: the `timestamp` filter keeps that to
+30 days of the table (check the estimate before running).
+
+```sql
+SELECT file.project AS project, COUNT(*) AS downloads
+FROM `bigquery-public-data.pypi.file_downloads`
+WHERE timestamp >= TIMESTAMP(DATE_SUB(DATE '2026-12-01', INTERVAL 29 DAY))
+  AND timestamp <  TIMESTAMP(DATE_ADD(DATE '2026-12-01', INTERVAL 1 DAY))
+  AND REGEXP_CONTAINS(LOWER(file.project), r'(^|[-_.])mcp([-_.]|$)')
+GROUP BY project
+ORDER BY downloads DESC, project
+```
+
+Save the result as CSV with the header `project,downloads`. The script
+applies the same name filter again, and records the file's name and sha256
+in the list's header.
+
+## The list file
+
+The format of `sandglass batch` (#205): one exact spec per line,
+full-line `#` comments. The header gives the snapshot and fetch dates, the
+npm search totals per keyword, the ranking file and its sha256, the caps and
+the counts. After the specs, a `# considered` block has one line per
+candidate looked at, in rank order: ecosystem, rank, name, downloads, and
+`included` or the reason, with the spec when a version was chosen. The same
+registry answers and arguments always give the same bytes. Commit the list
+file: it is the only record of the selection.
+
+## Limits
+
+- The npm search finds only packages that declare one of the keywords; a
+  server without them is never a candidate.
+- The PyPI name filter misses servers without an `mcp` token in their name.
+- A server that bundles the SDK instead of depending on it is excluded
+  (`no MCP SDK dependency`).
+- Download counts include CI, bots and mirrors; they measure installs, not
+  users.
+- npm download counts can't be recomputed for a past date, so the committed
+  list file is the record.
+- Forks published under another repository URL are not caught as
+  duplicates. A PyPI package and another in the same repository whose
+  metadata names only the repository root (no folder) count as duplicates,
+  even when they are different servers; the `# considered` block shows each
+  one so it can be checked.
+- GitHub's "archived" flag is not checked.
+- PyPI entry points are only seen at scan time: a package without one is
+  scanned and reported INCOMPLETE.
+- `EXCLUDED_NAMES` is hand-picked.
+- The result is a behavioural sample of popular servers, not a census of
+  every MCP server.
+
+## Owner decisions
+
+- The 12-month staleness window (`STALE_DAYS`).
+- The npm keyword set (`NPM_KEYWORDS`).
+- `EXCLUDED_NAMES`.
+- The duplicate key: one repository folder = one server.
+
+## Prior work
+
+Other tools in [how-it-works.md](../how-it-works.md#related-work)
+(mcp-sec-audit, *Auditing MCP Servers for Over-Privileged Tool
+Capabilities*; SandScope; OpenSSF Package Analysis) and the research notes'
+study of eight scanners over about 37,000 MCP servers cover scale and static
+signals; this study's contribution is behaviour against a policy, on a
+smaller, stated sample. To read and verify before the paper cites any of
+them; the study's title and citation are not in the repo yet.
+
+## Safety
+
+The README's [safety rules](../../README.md#safety-rules) apply: only scan
+packages you may test, only fake credentials, disclose real findings
+privately first ([disclosure.md](../disclosure.md)), and a CLEAN verdict
+never means a server is safe: only that nothing beyond the policy was seen
+in this run.
