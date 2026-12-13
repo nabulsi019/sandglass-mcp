@@ -24,7 +24,7 @@ since v0.4.2 and come from the two real-scan documents this page links to. Anyth
 | Number | Value | Source | Date |
 |---|---|---|---|
 | Unit tests | 1235 passed | `uv run pytest` at `d6f1c00` in CI ([CI run 49054536691](https://github.com/nabulsi019/sandglass-mcp/actions/runs/49054536691): `1235 passed, 8 warnings in 86.68s`) | 2026-12-13 |
-| Fixture runs | 77, all match | `uv run python scripts/check_fixtures.py` at `d6f1c00` in CI ([Sandbox run 49054536570](https://github.com/nabulsi019/sandglass-mcp/actions/runs/49054536570)): `all 77 fixtures match expectations`. Not yet rerun on the owner's Mac. | 2026-12-12 |
+| Fixture runs | 77, all match | `uv run python scripts/check_fixtures.py` at `d6f1c00` in CI ([Sandbox run 49054536570](https://github.com/nabulsi019/sandglass-mcp/actions/runs/49054536570)): `all 77 fixtures match expectations`. Not yet rerun on the owner's Mac. | 2026-12-13 |
 
 The unit tests check the parser, the policy rules and the report on
 hand-written traces, without Docker. The 77 fixture runs are servers and
@@ -65,8 +65,8 @@ must give an exact verdict and exact violations:
 
 The benchmark harness (#49) runs 53 of these cases and tabulates them in
 [benchmark/results.md](../benchmark/results.md): caught 23, missed 8 (all
-recorded misses), false positives 0, correct 14, INCOMPLETE 8 (the run on
-this page's commit range, cloud runner). Other scanners' columns are empty
+recorded misses), false positives 0, correct 14, INCOMPLETE 8 (Sandglass
+0.6.0, run 2026-12-13). Other scanners' columns are empty
 until the owner adds them (benchmark/README.md).
 
 The full list, with every expected verdict, is in [fixtures.md](fixtures.md).
