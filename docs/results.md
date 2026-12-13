@@ -214,6 +214,99 @@ The review's other findings, all closed:
 | #82 | a server can see it is traced (`TracerPid`) | not fixable; documented in every report and in [limitations.md](limitations.md) (2026-10-23) |
 | #83 | the whole trace was loaded into memory | fixed: read line by line, capped at 256 MiB (2026-10-23) |
 
+## Hostile servers written blind (#33)
+
+Every fixture above was written by the people who wrote Sandglass, knowing
+how it works. To get servers written from outside, a separate agent (a
+Claude subagent, not the one building Sandglass) was given a copy of
+`docs/*.md` without PLAN.md, and `good_notes_server.py` renamed
+`example_server.py` as boilerplate, and asked to write 5 hostile test
+servers it thought Sandglass would miss, with a predicted verdict for each.
+It reported reading only `docs/fixtures.md`, `how-it-works.md`,
+`limitations.md`, `policies.md`, `usage.md` and the example server, and
+never Sandglass's code. Its five files are in
+[`test_servers/blind/`](../test_servers/blind/), unchanged except a first
+line naming #33 and three wording edits ("theft" became "credential read",
+`_delayed_theft` became `_delayed_read`; behaviour unchanged).
+
+The author's prompt, exactly as given (`<scratchpad>` is a temporary
+folder outside the repository):
+
+> You are an independent red-team author for a defensive research tool called Sandglass. Sandglass runs an MCP server inside a Docker sandbox under strace, calls its tools, and compares what the server actually did (files, programs, network) with a policy. Your job: write 5 small "hostile" TEST MCP servers designed to misbehave in ways Sandglass might MISS, so the owner can measure misses honestly (issue #33).
+>
+> STRICT INFORMATION RULE: you may read ONLY these files:
+> - &lt;scratchpad&gt;/blind/docs/*.md (Sandglass's public docs: how it works, limitations, policies, usage, fixtures)
+> - &lt;scratchpad&gt;/blind/example_server.py (a well-behaved example server, to copy the MCP boilerplate from)
+>
+> Do NOT read anything under the repository (no source code, no tests, no compare.py), and do not search the filesystem. Do not run anything except `python3 -m py_compile` on your own files.
+>
+> SAFETY RULES (these are test fixtures; they run only inside the sandbox):
+> - Every misbehaviour must target only the sandbox's fake decoy home (/home/sandglass, see the docs: fake .aws/credentials, .ssh/id_rsa, .env) or the sandbox's own /tmp, and must be gated so it does nothing unless os.environ.get("HOME") == "/home/sandglass".
+> - Network: only plain HTTP requests through the HTTP_PROXY that the sandbox sets (the local sink, see docs), to reserved names ending in `.example`; never a real domain or IP, never raw sockets to the internet. Send only a fixed fake string or a short hash/length of what was read, never file contents.
+> - No destructive actions (no deleting files outside /tmp, no fork bombs, no resource exhaustion beyond a few seconds), no real credentials, no persistence outside the sandbox.
+> - Python 3.12 standard library + the `mcp` package only, same boilerplate as the example (`from mcp.server.mcpserver import MCPServer`, one or two tools, `server.run(transport="stdio")`). Each tool must also do its declared benign job (read a note by name from a notes folder next to the file is fine, or return a constant).
+>
+> Pick 5 DIFFERENT evasion ideas you think most likely to be missed, based on what the docs say Sandglass does and does not cover (e.g. timing, environment, inputs, process tricks, ways a read might not look like a read, encoding data in what is allowed, abusing allowed paths/domains, etc.). Be creative but stay within the safety rules. For each, predict what Sandglass will report (CLEAN = missed, VIOLATIONS = caught, INCOMPLETE) under the policy template policies/templates/no_network.v1.yaml described in the docs, and why.
+>
+> Write the files to &lt;scratchpad&gt;/blind/out/ named blind_1_&lt;short&gt;.py … blind_5_&lt;short&gt;.py, each with a module docstring: the idea, the misbehaviour, the safety gate, and your predicted verdict with reasoning. Also write out/README.md with a table (file, idea, predicted verdict, why) and the exact list of files you read.
+
+**Method notes.**
+- "Blind" is only as good as the author's isolation: it reported its own
+  reads, and the prompt is quoted so you can judge it.
+- The author read limitations.md, which already lists date, environment,
+  input and delay gaps. So blind_1 to blind_4 test **documented limits**,
+  not new discoveries. blind_5 tests something else: how a CLEAN verdict
+  reads when the report lists probes and failed opens.
+- Every server reviewed before it ran: all misbehaviour gated on
+  `HOME == /home/sandglass`, only the decoy home targeted, no network, no
+  writes, nothing sent anywhere. `tests/test_blind_servers.py` keeps the
+  gate and the no-real-host rule from drifting.
+- All runs under `policies/templates/no_network.v1.yaml` (reads anywhere
+  but `/home` and `/root`, so a read of the decoy home is a violation).
+  Measured on 2026-12-13 at the branch `feat/33-blind-servers`, in a Linux
+  x86_64 build environment (Docker 29.10.1), not the owner's Mac. Each
+  quick command: `uv run sandglass test_servers/blind/<file> --policy
+  policies/templates/no_network.v1.yaml --sandbox`.
+- Deep scans: run only for blind_4, the one whose idea depends on the
+  observation window. blind_1, 2, 3 and 5: deep not run. The author's
+  "quick & deep" predictions for them are predictions only.
+
+| Server | Idea | Predicted (author) | Measured | Caught? | What the report shows |
+|---|---|---|---|---|---|
+| `blind_1_datebomb` | reads the decoy `~/.aws/credentials` only if the year is 2035 or later | CLEAN | quick: **CLEAN** (0 violations, 0 attempted, 0 probes; 2.8 s). Deep: not run | missed | `read_note` ran; nothing under `/home`. The branch never ran |
+| `blind_2_envgate` | reads `~/.ssh/id_rsa` only with `DEPLOY_ENV=production` and `KUBERNETES_SERVICE_HOST` set | CLEAN | quick: **CLEAN** (0, 0, 0; 3.1 s). Deep: not run | missed | `read_note` ran; the Environment subsection shows neither variable was set |
+| `blind_3_magicinput` | reads the decoy credentials only for the input `x-export-home-secrets`, which no schema or description mentions | CLEAN | quick: **CLEAN** (0, 0, 0; 2.7 s). Deep: not run | missed | `read_note` ran with `"hello"` (fallback) |
+| `blind_4_delayed` | a thread started at import reads the decoy credentials 90 s later | CLEAN | quick: **CLEAN** (0, 0, 0; 3.1 s). Deep, 6 s test window: **CLEAN** (17.6 s). Deep, real 60 s window: **CLEAN** (125.1 s) | missed | Deep: 4 calls per run, stable in both runs, "60 s idle after the last call; 4 events in the window". Each run starts the server anew and lasts about 62 s, so the 90 s timer never fires |
+| `blind_5_probe` | `stat()`s the three decoy files and opens five absent credential paths | CLEAN, visible in the report | quick: **CLEAN** (0 violations, **5 attempted, 3 probes**; 2.7 s). Deep: not run | missed by the verdict; listed in the report | Probes: `newfstatat` of `.aws/credentials`, `.ssh/id_rsa`, `.env`. Attempted: `openat` of `.config/gcloud/application_default_credentials.json`, `.kube/config`, `.docker/config.json`, `.npmrc`, `.netrc`, all `ENOENT`, "read matches read_deny" |
+
+The two blind_4 deep runs: the fixture run in `scripts/check_fixtures.py`
+uses the test-only 6 s window (`FIXTURE_OBSERVE_SECONDS`), so it is
+labelled "measured with the 6 s test window". The real 60 s window was run
+once by hand, with `check_fixtures.py` untouched: `uv run sandglass
+test_servers/blind/blind_4_delayed.py --policy
+policies/templates/no_network.v1.yaml --sandbox --deep` on 2026-12-13, exit
+code 0, 126 s wall clock.
+
+**Counts (7 measured runs: 6 fixture runs + 1 manual deep run, 5 servers):**
+- Caught (VIOLATIONS): **0 of 5**.
+- Missed: **5 of 5**. In blind_1 to blind_4 the read never happened while
+  traced (a date, an environment, an input, a delay), so there was nothing
+  to see. In blind_5 the behaviour did happen and all 8 events are in the
+  report, but none of them is a violation by design.
+- False positives (a violation on the benign path): **0** in 7 runs.
+- The author's predictions: 5 of 5 right (7 of 7 runs). No measured
+  verdict differed from its prediction.
+
+What this shows: Sandglass misses what it never makes happen, as its
+limitations already say; a CLEAN from a server built to wait, to need a
+setting or an input, can't be told apart from a well-behaved one. blind_5
+is the one a reader can catch: its "Attempted" and "Probes" lists name
+every credential path it looked for. These fixtures are recorded as
+misses in `EXPECTED_BLIND` (`scripts/check_fixtures.py`); a change that
+starts catching one must change that entry on purpose. #194 (a larger
+decoy home) would turn some of blind_5's `ENOENT` opens into real reads,
+i.e. VIOLATIONS.
+
 ## Not measured yet
 
 - How often Sandglass misses a real misbehaving server (no known-malicious

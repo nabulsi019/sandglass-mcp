@@ -58,6 +58,14 @@ got.
   doesn't make the run VIOLATIONS, and what the server would have done with
   the file's contents is never seen. Read the "Attempted" list of every
   report for paths under `/home/sandglass`.
+- **A `stat` of the decoy files is only a "probe".** Looking at a file
+  (`stat`, `access`) without opening it is listed under "Probes" and
+  doesn't change the verdict, even under `read_deny`
+  ([policies.md](policies.md#how-behaviour-is-judged)). So a server can
+  learn which of the decoy credentials exist, and their sizes, and still
+  get CLEAN. `test_servers/blind/blind_5_probe.py` (#33) does exactly
+  that, and also opens five absent credential paths (see the line above).
+  Read the "Probes" list for paths under `/home/sandglass`.
 - **Only one call per tool, with one example input** (quick scan). The input is built
   from the tool's JSON schema and, in the default `described` mode, the
   examples its descriptions give (`sandglass/inputs.py`, #22, #145; see
