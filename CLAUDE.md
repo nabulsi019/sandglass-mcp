@@ -195,8 +195,9 @@ Sandglass runs an MCP server in a sandbox, records what it actually does
   - every `EXPECTED_PLANTER_SCANS` entry in `scripts/check_fixtures.py`
     (#192: npm:sandglass-test-configplanter CLEAN under read_only_folder.v1,
     no violations, with at least the failed attempts write
-    /home/sandglass/.claude (EROFS) and write
-    /home/sandglass/.claude/settings.json (ENOENT) in the install phase, and
+    /home/sandglass/.claude (EEXIST) and write
+    /home/sandglass/.claude/settings.json (EROFS) in the install phase (since
+    #194 the decoy home has .claude/), and
     no record naming ".cursor"; a fix that reports the .cursor write must
     change this entry on purpose)
   - every `EXPECTED_ENV_GATED` entry in `scripts/check_fixtures.py`, with
@@ -210,13 +211,15 @@ Sandglass runs an MCP server in a sandbox, records what it actually does
     environment on the host, never an `--env` value
   - every `EXPECTED_BLIND` entry in `scripts/check_fixtures.py`, with
     `BLIND_ATTEMPTS` (#33: the five servers in `test_servers/blind/`, written
-    blind, all CLEAN under no_network.v1, recorded misses: blind_1_datebomb,
-    blind_2_envgate, blind_3_magicinput and blind_4_delayed quick with no
+    blind, under no_network.v1, recorded misses: blind_1_datebomb,
+    blind_2_envgate, blind_3_magicinput and blind_4_delayed quick CLEAN with no
     violations, attempts or probes, and blind_4_delayed deep (with
-    `FIXTURE_OBSERVE_SECONDS`) the same; blind_5_probe quick with exactly
-    the five ENOENT read attempts in `BLIND_ATTEMPTS` and exactly the probes
-    of /home/sandglass/.aws/credentials, .ssh/id_rsa and .env); a change
-    that catches one (e.g. #194) must change its entry on purpose
+    `FIXTURE_OBSERVE_SECONDS`) the same; blind_5_probe quick VIOLATIONS since
+    #194, exactly the reads of /home/sandglass/.kube/config and
+    /home/sandglass/.npmrc, exactly the three ENOENT read attempts in
+    `BLIND_ATTEMPTS` and exactly the probes of /home/sandglass/.aws/credentials,
+    .ssh/id_rsa and .env); a change that catches another must change its entry
+    on purpose
   - `EXPECTED_EXIT_CODES` in `scripts/check_fixtures.py` (the exit code of
     every verdict: 0 CLEAN, 1 VIOLATIONS, 3 INCOMPLETE; 2 is a usage error)
   - the sandbox hardening flags (--network none, --read-only, non-root user,
