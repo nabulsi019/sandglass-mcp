@@ -665,3 +665,11 @@ def test_every_report_of_a_scan_has_the_policy_check_even_a_stopped_one(tmp_path
         "process.exec_allow: '/bin/sh' lets the server run this program without a violation"]
     markdown = client.report_path(report_).with_suffix(".md").read_text(encoding="utf-8")
     assert "## Policy in plain words" in markdown and "'/bin/sh' lets the server run" in markdown
+
+
+def test_a_released_template_by_its_path_needs_no_sha256(scans):
+    # e.g. scripts/acceptance.sh passes the wheel's policy_templates/ file by path.
+    scan_id = call(serve.build_server(scans), "start_scan", {"spec": SPEC, "policy": str(POLICY)}
+                   ).structured_content["scan_id"]
+    assert scans.jobs[scan_id]["policy"] == str(POLICY)  # scanned in place, no copy
+    assert serve.is_template(POLICY) and not serve.is_template(CUSTOM)

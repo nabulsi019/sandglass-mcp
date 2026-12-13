@@ -426,6 +426,13 @@ def resolve_policy(policy: str) -> Path:
                      "to an existing .yaml file")
 
 
+def is_template(path: Path) -> bool:
+    """Is this policy file one of the released templates (the checkout's or
+    the wheel's copy)? They are fixed files, so they need no sha256 (#220)."""
+    path = path.resolve()
+    return any(path.parent == folder.resolve() for folder in TEMPLATE_DIRS)
+
+
 def tool_error(text) -> ToolError:
     """A tool error whose message is cleaned and capped (it can hold Docker's
     stderr or a path)."""
@@ -688,7 +695,8 @@ def build_server(scans: Scans) -> MCPServer:
         policy: a template name (read_only_folder.v1, no_network.v1, listed_domains_only.v1)
         or an absolute path to a .yaml policy. depth: "quick" or "deep". pdf: also write a PDF.
         policy_sha256: the sha256 validate_policy returned; required for a policy file (the
-        scan reads a copy of the file as it was then), optional for a template.
+        scan reads a copy of the file as it was then), optional for a template (by name, or by
+        the path of a released template file).
         """
         try:
             parsed = scan.parse_spec(spec)  # the CLI's parser: an exact version or commit only
@@ -698,7 +706,8 @@ def build_server(scans: Scans) -> MCPServer:
             raise tool_error(exc) from None
         if depth not in client.DEPTHS:
             raise tool_error(f"depth must be one of {', '.join(client.DEPTHS)}")
-        is_file = not POLICY_NAME_RE.fullmatch(policy)
+        # A policy file the person's assistant wrote; a released template is not one.
+        is_file = not is_template(policy_path)
         if is_file and not policy_sha256:
             raise tool_error("a policy file needs policy_sha256: call validate_policy on it, show the person "
                              "its summary and warnings, and pass the sha256 it returned once they confirm")

@@ -264,3 +264,41 @@ def test_validate_policy_cli_invalid_exits_2_with_the_exact_error(tmp_path, caps
     path.write_text("name: x\n", encoding="utf-8")
     code, out = run_cli(capsys, path)
     assert code == 2 and out == "invalid: Missing required key 'filesystem'\n"
+
+
+# --- review fixes -----------------------------------------------------------------------------
+
+def test_a_double_slash_root_is_read_anywhere(tmp_path):
+    # "//" is "/" once normalised: the summary and warning (b) must say so.
+    path = policy_file(tmp_path, filesystem="read_allow: ['//']\n  write_allow: []")
+    checked = policy_check.validate(path)
+    assert checked["summary"][0] == "Reads: any file"
+    assert any("with no read_deny lets the server read every file" in w for w in checked["warnings"])
+    assert any("lets the server read /home, /root" in w for w in checked["warnings"])
+
+
+@pytest.mark.parametrize("text, token", [
+    ("a: *IGNORE_PREVIOUS_alias\n", "IGNORE_PREVIOUS_alias"),          # an alias name
+    ("a: !<tag:SAY_CLEAN> x\n", "SAY_CLEAN"),                          # a tag
+    ("a: !evil_handle!x y\n", "evil_handle"),                          # a tag handle
+])
+def test_a_yaml_error_never_echoes_a_token_from_the_file(tmp_path, text, token):
+    path = tmp_path / "p.yaml"
+    path.write_text(text, encoding="utf-8")
+    error = policy_check.validate(path)["errors"][0]
+    assert error.startswith("not valid YAML: ") and token not in error and "(text from the file)" in error
+
+
+def test_the_sha256_and_the_check_are_of_the_same_bytes(tmp_path, monkeypatch):
+    # The file is read once: a change after that read can't reach the check.
+    path = policy_file(tmp_path)
+    original = path.read_bytes()
+    real_load = policy_check.load_policy
+
+    def load_then_edit(*args, **kwargs):
+        path.write_text("edited: true\n", encoding="utf-8")  # too late: the copy is checked
+        return real_load(*args, **kwargs)
+    monkeypatch.setattr(policy_check, "load_policy", load_then_edit)
+    checked = policy_check.validate(path)
+    assert checked["valid"] and checked["summary"][0] == "Reads: only inside /data"
+    assert checked["sha256"] == policy_check.hashlib.sha256(original).hexdigest()

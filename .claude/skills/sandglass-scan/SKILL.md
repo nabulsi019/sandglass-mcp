@@ -52,9 +52,12 @@ Tools (of the `sandglass` server): `doctor`, `validate_policy`, `start_scan`, `s
 3. **A custom policy** (when the person describes in their own words what
    the server may do, e.g. "it may read my notes folder and contact
    api.notion.com, nothing else", or gives a policy file):
-   - Copy the closest template (`policies/templates/` in the checkout) to a
-     new file with its own name and `name:`, change only what the person
-     asked for, with absolute paths. A path means that path inside the
+   - Copy the closest template to a new file with its own name and
+     `name:`, change only what the person asked for, with absolute paths.
+     The templates are in `policies/templates/` in a checkout; with the
+     wheel (`pip install sandglass-mcp`), in the installed package's
+     `policy_templates/` folder (`python -c "import sandglass, pathlib;
+     print(pathlib.Path(sandglass.__file__).parent / 'policy_templates')"`). A path means that path inside the
      sandbox, which has stand-in files, not the person's real folders.
    - **`validate_policy`** with the file's absolute path. If `valid` is
      false, show the `errors`, fix the file and validate again.

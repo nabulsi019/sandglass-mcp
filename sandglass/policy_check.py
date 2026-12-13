@@ -18,6 +18,8 @@ the guard, so `sandglass serve` and the report always show them.
 
 import hashlib
 import posixpath
+import re
+import tempfile
 from pathlib import Path
 
 import yaml
@@ -68,19 +70,28 @@ def validate(path: str | Path) -> dict:
     has exactly one error and no summary or warnings."""
     result = {"valid": False, "errors": [], "summary": [], "warnings": [], "sha256": None}
     try:
-        result["sha256"] = hashlib.sha256(Path(path).read_bytes()).hexdigest()
-        # The scan's load (client._scan_policy before the download): it
-        # refuses relative paths first (check_scan_paths), then checks every
-        # key and type, and fills the placeholders with container paths.
-        policy = load_policy(path, in_sandbox=True, multiarch=STAND_IN_MULTIARCH,
-                             container_script=STAND_IN_ENTRY, package_dir=str(sandbox.CONTAINER_PACKAGE))
-        raw = _raw(path)
-    except yaml.YAMLError as exc:
-        result["errors"] = [_yaml_error(exc)]
-        return result
-    except (PolicyError, OSError, UnicodeDecodeError) as exc:
+        data = Path(path).read_bytes()  # read ONCE: the sha256 and the check are of these bytes
+    except OSError as exc:
         result["errors"] = [str(exc)]
         return result
+    result["sha256"] = hashlib.sha256(data).hexdigest()
+    with tempfile.TemporaryDirectory(prefix="sandglass-policy-") as tmp:
+        copy = Path(tmp) / "policy.yaml"
+        copy.write_bytes(data)
+        try:
+            # The scan's load (client._scan_policy before the download): it
+            # refuses relative paths first (check_scan_paths), then checks every
+            # key and type, and fills the placeholders with container paths.
+            policy = load_policy(copy, in_sandbox=True, multiarch=STAND_IN_MULTIARCH,
+                                 container_script=STAND_IN_ENTRY, package_dir=str(sandbox.CONTAINER_PACKAGE))
+            raw = _raw(copy)
+        except yaml.YAMLError as exc:
+            result["errors"] = [_yaml_error(exc)]
+            return result
+        except (PolicyError, OSError, UnicodeDecodeError) as exc:
+            # An error that names the file names the person's file, not the copy.
+            result["errors"] = [str(exc).replace(str(copy), str(path))]
+            return result
     result.update(valid=True, summary=summary(policy), warnings=warnings(policy, raw))
     return result
 
@@ -98,10 +109,20 @@ def _raw(path: str | Path) -> dict:
         return yaml.safe_load(f)
 
 
+# A quoted token in PyYAML's problem text ('alias', "tag", '\t'): text from the file.
+QUOTED_RE = re.compile(r"'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\"")
+# What may remain of PyYAML's own words once quoted tokens are gone.
+UNSAFE_PROBLEM_RE = re.compile(r"[^A-Za-z0-9 <>,.:()-]")
+
+
 def _yaml_error(exc: yaml.YAMLError) -> str:
-    """A YAML error as the problem and where it is, never the file's text
-    (PyYAML's own message quotes the lines around the error)."""
+    """A YAML error as the problem and where it is, never the file's text:
+    PyYAML's message quotes the lines around the error, and its problem
+    can quote a token from the file (an alias, anchor or tag name), so
+    quoted tokens become "(text from the file)" and anything else odd goes."""
     problem = getattr(exc, "problem", None) or "the file can't be parsed"
+    problem = QUOTED_RE.sub("(text from the file)", str(problem))
+    problem = " ".join(UNSAFE_PROBLEM_RE.sub(" ", problem).split())[:120]
     mark = getattr(exc, "problem_mark", None)
     where = f" (line {mark.line + 1}, column {mark.column + 1})" if mark else ""
     return f"not valid YAML: {problem}{where}"
@@ -119,7 +140,7 @@ def _where(allow: list, deny: list) -> str:
     """'any file', 'any file except under /home, /root', 'only inside /data', 'none'."""
     if not allow:
         return "none"
-    text = "any file" if any(str(p) == "/" for p in allow) else f"only inside {_paths(allow)}"
+    text = "any file" if any(_normal(p) == "/" for p in allow) else f"only inside {_paths(allow)}"
     if deny:
         text += (" except under " if text == "any file" else ", except under ") + _paths(deny)
     return text
@@ -184,7 +205,7 @@ def warnings(policy: Policy, raw: dict) -> list[str]:
                        "(home folders, where credentials live) without a violation; add them to "
                        "read_deny or allow a narrower folder")
         # (b) everything
-        if str(entry) == "/" and not policy.read_deny:
+        if _normal(entry) == "/" and not policy.read_deny:
             out.append("filesystem.read_allow: '/' with no read_deny lets the server read every file "
                        "in the sandbox without a violation")
     # (c) wildcard domains
