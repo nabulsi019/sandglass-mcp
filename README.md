@@ -65,7 +65,7 @@ from. Details: [docs/usage.md](https://github.com/nabulsi019/sandglass-mcp/blob/
 
 | Command | What it does |
 |---|---|
-| `sandglass scan github:<owner>/<repo>@<40-hex commit>` | scans a Python repository at one exact commit, cloned in a container, never on your machine ([usage](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/usage.md#scanning-a-git-repository)) |
+| `sandglass scan github:<owner>/<repo>@<40-hex commit>` | scans a Python or npm repository at one exact commit, cloned in a container, never on your machine ([usage](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/usage.md#scanning-a-git-repository)) |
 | `sandglass diff <spec-A> <spec-B> --policy <file>` | scans two versions and lists the behaviour B added and removed ([usage](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/usage.md#comparing-two-versions)) |
 | `sandglass batch <list.txt> --policy <file>` | scans a list of packages one after another into one dataset file (JSON Lines, CSV export), resuming where it stopped ([usage](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/usage.md#batch-scans-and-the-dataset)) |
 | `sandglass scan ... --pdf` | also writes a PDF of the HTML report ([usage](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/usage.md#reports-json-markdown-html-and-pdf)) |
@@ -187,6 +187,9 @@ environment isn't seen. All of them: [docs/limitations.md](https://github.com/na
 - [docs/release.md](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/release.md): the version number, the release
   workflow, and how Sandglass finds its sandbox image (local, pulled by
   digest, or built).
+- [docs/research/selection.md](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/research/selection.md): how the
+  study picks the servers it scans: the rule, the exclusions, the PyPI
+  ranking query and the limits (`scripts/select_servers.py`).
 
 ## Safety rules
 

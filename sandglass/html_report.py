@@ -26,8 +26,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from sandglass.compare import (ENVIRONMENT_NOT_RECORDED, INSTALL_ENVIRONMENT_NOTE, PHASES, TRACING_NOTE,
-                               coverage_summary, depth_line,
+from sandglass.compare import (ENVIRONMENT_NOT_RECORDED, INSTALL_ENVIRONMENT_NOTE, PHASES,
+                               POLICY_WARNINGS_INTRO, TRACING_NOTE, coverage_summary, depth_line,
                                duration_line, group_attempted, group_violations, observation_line,
                                setup_line, stability_line, verdict_line)
 
@@ -186,7 +186,19 @@ def _policy(r: dict) -> list[str]:
     if b:
         out.append(f"<p>Baseline: {code(b.get('name'))} ({code(b.get('file'))}, runtime "
                    f"{code(b.get('runtime'))}, multiarch {code(b.get('multiarch'))}; reads only)</p>")
-    return out
+    return out + _policy_check(r)
+
+
+def _policy_check(r: dict) -> list[str]:
+    """(#220) Under the policy table: the policy in plain words, its
+    warnings and the sandbox note (scan reports only), all escaped."""
+    check = r.get("policy_check")
+    if not check:
+        return []
+    out = ["<h3>Policy in plain words</h3>"] + items([e(line) for line in check["summary"]])
+    out.append(f"<p>{e(POLICY_WARNINGS_INTRO)}</p>")
+    out += items([e(w) for w in check["warnings"]]) if check["warnings"] else none()
+    return out + [f"<p>Note: {e(check['sandbox_note'])}</p>"]
 
 
 def _checked(r: dict) -> list[str]:
@@ -379,6 +391,8 @@ def _package(r: dict) -> list[str]:
     if not p:
         return []
     lines = [f"Spec: {code(p['spec'])} (from {e(p['source'])})"]
+    if p.get("repo_type"):  # (#215) a git repository: Python or npm
+        lines.append(f"Repository type: {e(p['repo_type'])}")
     install = p.get("install")
     if install:
         status = "timed out" if install["exit_code"] is None else f"exit {install['exit_code']}"

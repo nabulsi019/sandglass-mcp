@@ -32,6 +32,8 @@ def test_mixed_exec_and_file_violations_are_a_fail_not_a_crash(monkeypatch, caps
     monkeypatch.setattr(check_fixtures, "local_npm_registry", lambda: contextlib.nullcontext([]))
     # `sandglass serve` (#53) starts a real scan: not here.
     monkeypatch.setattr(check_fixtures, "check_serve", lambda: [])
+    # ... nor the custom policy's run through serve (#220).
+    monkeypatch.setattr(check_fixtures, "serve_scan", lambda spec, policy: {"error": "not run in this test"})
     assert check_fixtures.main() == 1
     out = capsys.readouterr().out
     # Every fixture was still checked, and the summary was printed.

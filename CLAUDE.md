@@ -197,6 +197,17 @@ Sandglass runs an MCP server in a sandbox, records what it actually does
     git config, the fetched commit must equal the requested one); the host
     runs `check_archive` on source.tar before reading pyproject.toml and
     never passes a requirement string to pip unparsed
+  - every `EXPECTED_NPM_GIT_SCANS` entry in `scripts/check_fixtures.py`, with
+    `NPM_GIT_OUTPUT` (#215: github:sandglass-test/notes-npm-repo CLEAN;
+    github:sandglass-test/install-peek-npm-repo VIOLATIONS, exactly its
+    install-phase read of the decoy credentials;
+    github:sandglass-test/deps-npm-repo CLEAN with its dependency among the
+    downloaded files), and in `sandglass/scan.py`: pyproject.toml wins over
+    package.json; an npm repository's dependencies only through the npm
+    download container with `--ignore-scripts`, each rebuilt as name@range
+    by `npm_requirements` (never the raw text); `check_archive` on every
+    cached tarball; source.tar's sha256 unchanged by that container; and
+    `--registry-dir` never falling back to the real registry
   - every `EXPECTED_PLANTER_SCANS` entry in `scripts/check_fixtures.py`
     (#192: npm:sandglass-test-configplanter CLEAN under read_only_folder.v1,
     no violations, with at least the failed attempts write
@@ -225,6 +236,17 @@ Sandglass runs an MCP server in a sandbox, records what it actually does
     `BLIND_ATTEMPTS` and exactly the probes of /home/sandglass/.aws/credentials,
     .ssh/id_rsa and .env); a change that catches another must change its entry
     on purpose
+  - every `EXPECTED_CUSTOM_POLICY` entry in `scripts/check_fixtures.py`, with
+    `CUSTOM_POLICY` (#220: npm:sandglass-test-postinstall VIOLATIONS under
+    policies/custom/custom_notes_folder.yaml, exactly its install-phase read
+    of the decoy credentials, the same through `sandglass scan` and through
+    `sandglass serve` (validate_policy, then start_scan with its sha256), and
+    the plain-words summary equal to `policy_check.describe()`'s); serve's
+    custom-policy rules (`start_scan` refuses an invalid policy with its
+    exact error before queueing, needs `policy_sha256` for a policy file and
+    scans the job's copy of those bytes); and the warnings of
+    `sandglass/policy_check.py`, never dropped from validate_policy,
+    scan_result or the report
   - `EXPECTED_EXIT_CODES` in `scripts/check_fixtures.py` (the exit code of
     every verdict: 0 CLEAN, 1 VIOLATIONS, 3 INCOMPLETE; 2 is a usage error)
   - the sandbox hardening flags (--network none, --read-only, non-root user,

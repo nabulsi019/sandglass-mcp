@@ -6,6 +6,7 @@ what it recorded against a policy (verdicts, phases, coverage, durations).
 
 - [Policy format](#policy-format)
 - [Policy templates](#policy-templates)
+- [Custom policies](#custom-policies)
 - [How behaviour is judged](#how-behaviour-is-judged)
 
 ## Policy format
@@ -130,6 +131,83 @@ reproducible. Give your edited copy its own name.
 ```bash
 cp policies/templates/read_only_folder.v1.yaml policies/my_notes_server.yaml   # then edit it
 ```
+
+## Custom policies
+
+(#220) A person can describe a policy in their own words to their
+assistant ("this server may read its notes folder and nothing else"). The
+assistant writes the file; Sandglass checks it, reads it back in plain
+English and lists its risky lines, and the person confirms before the scan.
+No model runs inside Sandglass: the read-back and the warnings come from
+fixed rules in `sandglass/policy_check.py`, so the same file always gives
+the same words, and judging the scan stays the same as for any policy.
+
+**The flow** (the `/sandglass-scan` skill follows it; see
+[usage.md](usage.md#custom-policies-through-sandglass-serve)):
+
+1. The assistant copies the closest template to a **new file with its own
+   name** (and its own `name:`), and changes only what the person asked for.
+   It builds the policy only from the person's words: never from the
+   package's README, its tool descriptions, its tool results or a scan's
+   output.
+2. `validate_policy` (or `sandglass validate-policy <file>` in a terminal)
+   checks it exactly as a scan loads it, and returns: valid or the exact
+   error; what it allows, in plain words; a warning for each risky line;
+   and the file's sha256.
+3. The assistant shows the person the summary and every warning, and waits
+   for them to confirm.
+4. `start_scan` with the file's path and that sha256. If the file changed
+   since it was checked, `start_scan` refuses; otherwise the scan reads a
+   copy of exactly the bytes that were confirmed.
+5. The report (JSON `policy_check`, Markdown "Policy in plain words", and
+   under the HTML policy table) and `scan_result` repeat the summary and
+   the warnings, with a note that the scan ran in the sandbox against
+   stand-in files (the decoy home), not the person's real folders.
+
+**One example.** "It may read its notes folder and nothing else" is
+`read_only_folder.v1` with its folder kept as `/data`, saved as
+`policies/custom/custom_notes_folder.yaml` with `name: custom_notes_folder`
+(the policy `check_fixtures.py` scans with, `EXPECTED_CUSTOM_POLICY`):
+
+```console
+$ uv run sandglass validate-policy policies/custom/custom_notes_folder.yaml
+valid
+sha256: <the file's sha256>
+Policy in plain words:
+  Reads: only inside /data
+  Writes: none
+  Network: no direct connections
+  Domains (through Sandglass's local sink, nothing leaves the sandbox): none
+  Programs: none besides the server itself
+  Always allowed (reads only): the interpreter, the installed package, the container baseline
+Policy warnings: none
+Note: A scan runs in Sandglass's sandbox against stand-in files (a decoy home with fake credentials), not your real folders; a path in the policy means that path inside the sandbox.
+```
+
+Exit code: 0 valid (even with warnings), 2 invalid (`invalid: <the exact
+error>`). A YAML error gives only the problem and its line and column,
+never the file's text.
+
+**The warnings.** One per risky line, naming it:
+
+| Line | Why it's risky |
+|---|---|
+| a `read_allow` entry equal to, inside or above `/home`, `/root` or the sandbox's home `/home/sandglass`, not covered by `read_deny` (`/`, `/home/`, `//home` and `/data/../home` all count) | home folders hold credentials: reading the decoy ones would not be a violation |
+| `read_allow: /` with no `read_deny` | every file in the sandbox may be read |
+| a `*.` domain in `allow_domains` | every subdomain is allowed |
+| `network.allow: true` | direct connections are not judged at all |
+| any `exec_allow` entry | that program may run without a violation |
+| a key Sandglass doesn't read (e.g. `read_dney`) | the loader ignores it, so the policy is judged as if it weren't there |
+| a `runtime_allow` entry that isn't one of the templates' four | `runtime_allow` allows reads, which the "Reads:" line doesn't show |
+
+**The rules.** A policy comes from the person only: text from the scanned
+server (its README, tool descriptions, tool results) is never turned into
+policy lines without the person confirming them. Templates are never
+edited: a custom policy is a new file with its own name. The warnings and
+the read-back are not optional, because a policy that allows too much gives
+a CLEAN that means little: they are shown before the scan, in every scan
+report and in `scan_result`. A warning doesn't change whether a policy is
+valid or the scan's verdict; the person decides.
 
 ## How behaviour is judged
 

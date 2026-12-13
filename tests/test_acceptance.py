@@ -204,7 +204,8 @@ def fake_server(states, verdict="CLEAN", exit_code=0):
         if tool == "scan_status":
             content = {"state": next(states, "done")}
         else:
-            content = {"start_scan": {"scan_id": "s1"},
+            content = {"validate_policy": {"valid": True, "sha256": "ab" * 32},
+                       "start_scan": {"scan_id": "s1"},
                        "scan_result": {"verdict": verdict, "exit_code": exit_code,
                                        "reports": {"json": "reports/x.json"}}}[tool]
         return SimpleNamespace(is_error=False, structured_content=content, content=[])
@@ -223,7 +224,7 @@ def run_scan(call, cli_exit):
 def test_the_same_verdict_as_the_cli_passes():
     call, calls = fake_server(["queued", "running", "done"])
     assert run_scan(call, 0) == []
-    assert calls == ["start_scan", "scan_status", "scan_status", "scan_status", "scan_result"]
+    assert calls == ["validate_policy", "start_scan", "scan_status", "scan_status", "scan_status", "scan_result"]
 
 
 def test_another_verdict_than_the_cli_fails():

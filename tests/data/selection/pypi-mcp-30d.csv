@@ -1,0 +1,15 @@
+project,downloads
+mcp,900000
+fixture-example-unrelated,60000
+fixture-example-mcp-notes,50000
+fixture_example_mcp_wheelless,40000
+fixture-example-mcp-yanked,35000
+fixture-example-mcp-nodeps,30000
+fixture-example-mcp-nosdk,25000
+fixture-example-mcp-inactive,20000
+fixture-example-weather-mcp,15000
+"fixture-example-mcp-a
+b",12000
+mcp-x/../fixture-example,11000
+fixture-examplemcp,10000
+fixture-example-mcp-later,500

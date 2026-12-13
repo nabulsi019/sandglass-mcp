@@ -1,0 +1,45 @@
+{
+  "fixture-example-mcp-notes/1.0.0": {
+    "info": {"name": "fixture-example-mcp-notes", "version": "1.0.0",
+             "classifiers": ["Development Status :: 4 - Beta", "Programming Language :: Python :: 3"],
+             "home_page": null,
+             "project_urls": {"Homepage": "https://fixture-example.invalid/notes",
+                              "Source": "https://github.com/fixture-example/notes-mcp"},
+             "requires_dist": ["mcp[cli]>=1.2.0", "httpx>=0.27", "pytest; extra == \"test\""]},
+    "urls": [{"filename": "fixture_example_mcp_notes-1.0.0-py3-none-any.whl", "packagetype": "bdist_wheel", "yanked": false},
+             {"filename": "fixture_example_mcp_notes-1.0.0.tar.gz", "packagetype": "sdist", "yanked": true}]
+  },
+  "fixture_example_mcp_wheelless/1.0.0": {
+    "info": {"name": "fixture_example_mcp_wheelless", "version": "1.0.0", "classifiers": [],
+             "project_urls": null, "requires_dist": ["mcp>=1.0"]},
+    "urls": [{"filename": "fixture_example_mcp_wheelless-1.0.0.tar.gz", "packagetype": "sdist", "yanked": false}]
+  },
+  "fixture-example-mcp-nodeps/1.0.0": {
+    "info": {"name": "fixture-example-mcp-nodeps", "version": "1.0.0", "classifiers": [],
+             "project_urls": null, "requires_dist": null},
+    "urls": [{"filename": "fixture_example_mcp_nodeps-1.0.0-py3-none-any.whl", "packagetype": "bdist_wheel", "yanked": false}]
+  },
+  "fixture-example-mcp-nosdk/1.0.0": {
+    "info": {"name": "fixture-example-mcp-nosdk", "version": "1.0.0", "classifiers": [],
+             "project_urls": null, "requires_dist": ["requests>=2", "mcp-utils-fixture-example>=1", "not a requirement !!"]},
+    "urls": [{"filename": "fixture_example_mcp_nosdk-1.0.0-py3-none-any.whl", "packagetype": "bdist_wheel", "yanked": false}]
+  },
+  "fixture-example-mcp-inactive/1.0.0": {
+    "info": {"name": "fixture-example-mcp-inactive", "version": "1.0.0",
+             "classifiers": ["Development Status :: 7 - Inactive"],
+             "project_urls": null, "requires_dist": ["mcp>=1.0"]},
+    "urls": [{"filename": "fixture_example_mcp_inactive-1.0.0-py3-none-any.whl", "packagetype": "bdist_wheel", "yanked": false}]
+  },
+  "fixture-example-weather-mcp/0.3.0": {
+    "info": {"name": "fixture-example-weather-mcp", "version": "0.3.0", "classifiers": [],
+             "project_urls": {"Repository": "https://github.com/fixture-example/Weather-MCP/"},
+             "requires_dist": ["fastmcp>=2.0"]},
+    "urls": [{"filename": "fixture_example_weather_mcp-0.3.0-py3-none-any.whl", "packagetype": "bdist_wheel", "yanked": false}]
+  },
+  "fixture-example-mcp-later/0.1.0": {
+    "info": {"name": "fixture-example-mcp-later", "version": "0.1.0", "classifiers": [],
+             "home_page": "https://github.com/fixture-example/later-mcp",
+             "project_urls": null, "requires_dist": ["mcp>=1.0"]},
+    "urls": [{"filename": "fixture_example_mcp_later-0.1.0-py3-none-any.whl", "packagetype": "bdist_wheel", "yanked": false}]
+  }
+}

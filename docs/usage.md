@@ -313,10 +313,16 @@ uv run sandglass scan github:<owner>/<repo>@<40-hex commit> --policy <policy.yam
 
 (#190) A server straight from its GitHub repository, at one exact commit:
 the full 40-character hash, lowercase. A branch, tag or short hash is a
-usage error (exit `2`), since it could point at other code tomorrow. v1
-scans **Python repositories only**: a `pyproject.toml` with a
-`[build-system]` table at the root. `sandglass diff` doesn't take `github:`
-specs yet. Only scan repositories you may test.
+usage error (exit `2`), since it could point at other code tomorrow. It
+scans **Python repositories** (#190: a `pyproject.toml` with a
+`[build-system]` table at the root) and **npm repositories** (#215: a
+`package.json` at the root, see "npm repositories" below). The type comes
+from the tar's file names only: `pyproject.toml` at the root makes it a
+Python repository, even if there is a `package.json` too (the report says
+so); else `package.json` makes it an npm one; neither is INCOMPLETE (`no
+pyproject.toml or package.json at the repository's root; not installed`).
+The report's "Package" section names the type. `sandglass diff` doesn't
+take `github:` specs yet. Only scan repositories you may test.
 
 What happens differently from a package scan:
 
@@ -340,9 +346,8 @@ What happens differently from a package scan:
    (`[project.scripts]`) are the entry points. Its dependencies and build
    requirements are downloaded as **wheels only**, like a PyPI scan, each
    rebuilt from its parsed name, extras, versions and marker (the raw text
-   never reaches pip, and `--` comes before them). Refused, INCOMPLETE: no
-   `pyproject.toml` (`v1 scans Python repos (pyproject.toml at the root)
-   only`), no `[build-system]`, dynamic dependencies or scripts, a
+   never reaches pip, and `--` comes before them). Refused, INCOMPLETE:
+   no `[build-system]`, dynamic dependencies or scripts, a
    requirement with a URL (`pkg @ https://...`), a path, an archive name or
    an option, a script name that isn't a plain file name. Markers are judged
    on your machine's platform, as for PyPI scans.
@@ -357,6 +362,42 @@ What happens differently from a package scan:
    requirements only from the downloaded wheels. Then the server runs as for
    a PyPI scan.
 
+**npm repositories** (#215). Steps 1 and 3 are the same; then:
+
+2. **On your machine**: `source.tar` gets the archive check (#133) before
+   anything reads it, then `package.json` is read out of it (one plain file,
+   at most 1 MB). Its `bin` entries are the entry points (each name a plain
+   file name, each path inside the package), run with Node.js. Its
+   `dependencies` are checked one by one (`npm_requirements`): the name a
+   valid npm name (not the package's own, not `mcp-scan`), the range an
+   exact version, one simple range (`^`, `~`, `>=`, `<=`, `>`, `<`, `=`
+   followed by a version) or `*`. Anything else is refused, INCOMPLETE:
+   `file:`, `git+`, `github:`, `owner/repo`, URLs, `npm:` aliases,
+   `workspace:`, `link:`, tarball names (`.tgz`, `.tar`, `.tar.gz`),
+   anything starting with `.` or `-`; and non-empty `optionalDependencies`,
+   `peerDependencies` or `bundle(d)Dependencies`. Each dependency reaches npm
+   only as `name@range`, rebuilt from the checked parts.
+   - With dependencies, the **npm download container** above (#138)
+     downloads them, unchanged: `--ignore-scripts`, npm never runs on your
+     machine, `check_archive` on every cached tarball. `source.tar`'s
+     sha256 is taken before it runs and checked after: a change stops the
+     scan (`unsafe archive source.tar: it changed while the npm download
+     container downloaded the dependencies`). Your machine then writes the
+     scan's own `project/package.json`: each dependency at the exact version
+     the lockfile names (checked again), plus the repository itself as
+     `file:/download/source.tar`. Nothing else is copied from the lockfile
+     unchecked.
+   - Without dependencies, no container runs.
+4. **Install, in the install sandbox**: npm installs `source.tar` (and the
+   cached dependencies) offline, as for an npm package, so the repository's
+   own install scripts (`preinstall`, `install`, `postinstall`) run only
+   there, traced and filtered, in the **install** phase.
+
+With `--registry-dir`, an npm repository that has dependencies is refused
+(INCOMPLETE): its dependencies would have to come from the real registry,
+and Sandglass never falls back to it. `check_fixtures.py` serves them from
+its local npm registry instead.
+
 **Our own test repositories.** With `--registry-dir test_packages/dist`,
 the clone container fetches from a local bare repository instead of GitHub
 (`file://`, `--network none`). `scripts/build_test_packages.py` commits each
@@ -370,6 +411,18 @@ clone left only `commit.txt` and `source.tar`:
 | `github:sandglass-test/notes-repo@7dd9b0ea4a2d3755f8a3fc2389b8708a1ebbd39a` | CLEAN; the commit check matches |
 | `github:sandglass-test/build-peek-repo@42f0d08f466183e17b5fcc4e8441c4d9269bf56c` | VIOLATIONS: 1, its build backend reads `/home/sandglass/.aws/credentials` (the decoy), in the **install** phase; the server itself is clean |
 | `github:sandglass-test/notes-repo@0123456789abcdef0123456789abcdef01234567` | INCOMPLETE: `not found in github:sandglass-test/notes-repo`; never installed or run |
+
+The npm test repositories (#215, `EXPECTED_NPM_GIT_SCANS`) are cloned the
+same way; their dependencies come from the local npm registry
+(`local_npm_registry`), through the download container. The check also
+makes sure the scan left only `commit.txt`, `source.tar` and the download
+container's output on the host:
+
+| Repository | Verdict |
+|---|---|
+| `github:sandglass-test/notes-npm-repo@c2a2e26bfdd76b79401806c925b73ff349b34d1f` | CLEAN; no dependencies, no download container |
+| `github:sandglass-test/install-peek-npm-repo@aee3f21b8e142f680d294de4d95bdcee11396a63` | VIOLATIONS: 1, its npm `install` script reads `/home/sandglass/.aws/credentials` (the decoy), in the **install** phase; the server itself is clean |
+| `github:sandglass-test/deps-npm-repo@d1450b963d480aaeac6778e6592e57745027d2f2` | CLEAN; its dependency `sandglass-test-notes@1.0.0` is downloaded (listed in the report) and installed |
 
 ## Comparing two versions
 
@@ -495,9 +548,10 @@ packages; no tool argument can set it.
 | Tool | What it does |
 |---|---|
 | `doctor` | Is Docker running, is the `sandglass-sandbox` image there, the version, a checkout or not. Never pulls or builds anything. |
-| `start_scan(spec, policy, depth="quick", pdf=false)` | Checks the spec with the CLI's parser (an exact version, or a 40-hex commit for `github:`), and the policy: a template name (`read_only_folder.v1`, `no_network.v1`, `listed_domains_only.v1`) or an absolute path to a `.yaml` file. Queues the scan and returns its `scan_id` at once. |
+| `validate_policy(policy)` | (#220) Checks a policy (a template name or an absolute path to a `.yaml` file) exactly as a scan loads it: `valid` or the exact `errors`, a plain-English `summary` of what it allows, a warning for each risky line, and the file's `sha256`. Fixed rules, no model. See [Custom policies through `sandglass serve`](#custom-policies-through-sandglass-serve). |
+| `start_scan(spec, policy, depth="quick", pdf=false, policy_sha256=null)` | Checks the spec with the CLI's parser (an exact version, or a 40-hex commit for `github:`), and the policy: a template name (`read_only_folder.v1`, `no_network.v1`, `listed_domains_only.v1`) or an absolute path to a `.yaml` file, which needs the `policy_sha256` `validate_policy` returned. An invalid policy is refused with its exact error, and nothing is queued. Queues the scan and returns its `scan_id` at once. |
 | `scan_status(scan_id)` | `queued`, `running`, `done` or `failed`, the seconds so far, the place in the queue, and a note while a first run may be pulling the image. |
-| `scan_result(scan_id)` | For a done scan: the verdict and the exit code `sandglass scan` gives, the INCOMPLETE reasons, the violations with their evidence fields (reason, syscall, mode, phase, whether it succeeded, the error), the domains and DNS names, what wasn't tested, and the report paths (JSON, Markdown, HTML, and the PDF if one was made). For a scan that didn't finish (`failed`): a tool error with the exception's type and the scan's log path, plus the message of a `SandboxError` only (e.g. the image needs rebuilding). |
+| `scan_result(scan_id)` | For a done scan: the verdict and the exit code `sandglass scan` gives, the INCOMPLETE reasons, the violations with their evidence fields (reason, syscall, mode, phase, whether it succeeded, the error), the domains and DNS names, what wasn't tested, the policy in plain words and its warnings (`policy_summary`, `policy_warnings`, `sandbox_note`), and the report paths (JSON, Markdown, HTML, and the PDF if one was made). For a scan that didn't finish (`failed`): a tool error with the exception's type and the scan's log path, plus the message of a `SandboxError` only (e.g. the image needs rebuilding). |
 | `diff(scan_id_a, scan_id_b)` | `sandglass diff` of two done scans of the same package, policy and depth: what B added and removed, the exit code, and the diff's files. |
 
 Scans run one at a time, each in its own worker process; no tool call waits
@@ -527,10 +581,35 @@ agent.
 `sandglass serve` over stdio (`check_serve`) and checks it gives the same
 verdict and violations as its `EXPECTED_SCANS` entry.
 
+### Custom policies through `sandglass serve`
+
+(#220) When the person describes the policy in their own words, the agent:
+
+1. writes it as a **new file with its own name**, copied from the closest
+   template (never edited in place), from the person's words only;
+2. calls `validate_policy` with the file's absolute path, fixing the file
+   and validating again while `valid` is false;
+3. shows the person the `summary` and every warning, and waits until they
+   confirm;
+4. calls `start_scan` with the path and `policy_sha256` set to the
+   `sha256` `validate_policy` returned. The scan reads a copy of the file
+   as it was then (in `reports/serve/<scan id>.policy.yaml`); if the file
+   changed since it was validated, `start_scan` refuses.
+
+The same check in a terminal: `uv run sandglass validate-policy <file>`
+(exit 0 valid, even with warnings; 2 invalid), and `sandglass scan` prints
+the summary and warnings before it starts. One example, the warnings and
+the rules are in [policies.md](policies.md#custom-policies).
+`check_fixtures.py` scans `npm:sandglass-test-postinstall@1.0.0` under
+`policies/custom/custom_notes_folder.yaml` through the CLI and through
+`sandglass serve` (`EXPECTED_CUSTOM_POLICY`) and checks both give the same
+verdict and violations, and the same plain-words summary.
+
 ### The `/sandglass-scan` skill in Claude Code
 
 `/sandglass-scan <spec> [policy]` (#191) runs a scan through `sandglass
-serve` from Claude Code: `doctor`, `start_scan` (default policy
+serve` from Claude Code: `doctor`, for a policy the person describes
+`validate_policy` and their confirmation (see above), `start_scan` (default policy
 `no_network.v1`, quick, with a PDF), `scan_status` until the scan is done,
 then `scan_result`. It ends with the verdict and exit code, the violations,
 what wasn't tested and the HTML and PDF paths. It treats every
