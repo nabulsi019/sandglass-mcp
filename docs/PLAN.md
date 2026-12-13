@@ -139,9 +139,9 @@ Done when:
 - [ ] docs/write-up.md and docs/demo-script.md (commands the owner can record in 2 minutes) are linked from the README.
 
 **#195 Acceptance test.** Done when:
-- [ ] `scripts/acceptance.sh` runs in CI on a clean runner: install from the built wheel, doctor, scan our test package, scan our test repo, diff the postmark v1/v2 fixture, produce a PDF, and get the same verdict through the MCP server as through the CLI.
-- [ ] It is added as a new, non-required job (the required checks and the ruleset are protected); making it required is an Owner queue item.
-- [ ] README and docs describe everything new. The project is complete only when this passes.
+- [x] `scripts/acceptance.sh` runs in CI on a clean runner: install from the built wheel, doctor, scan our test package, scan our test repo, diff the postmark v1/v2 fixture, produce a PDF, and get the same verdict through the MCP server as through the CLI.
+- [x] It is added as a new, non-required job (the required checks and the ruleset are protected); making it required is an Owner queue item.
+- [x] README and docs describe everything new. The project is complete only when this passes.
 
 ## Owner queue rules
 
