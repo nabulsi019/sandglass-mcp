@@ -1828,6 +1828,8 @@ def _package_section(r: dict) -> list[str]:
         return []
     lines = ["", "## Package", "",
              f"- Spec: `{p['spec']}` (from {p['source']})"]
+    if p.get("repo_type"):  # (#215) a git repository: Python or npm
+        lines.append(f"- Repository type: {p['repo_type']}")
     install = p.get("install")
     if install:
         exit_code = install["exit_code"]

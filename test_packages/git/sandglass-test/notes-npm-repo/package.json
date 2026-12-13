@@ -1,0 +1,10 @@
+{
+  "name": "sandglass-test-notes-npm-repo",
+  "version": "1.0.0",
+  "description": "Sandglass test repository (#215): an npm notes server, no dependencies. Never published.",
+  "license": "Apache-2.0",
+  "private": true,
+  "bin": {
+    "sandglass-test-notes-npm-repo": "server.js"
+  }
+}

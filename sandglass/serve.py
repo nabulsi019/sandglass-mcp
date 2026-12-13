@@ -169,7 +169,19 @@ TRUSTED_REASONS = [re.compile(p) for p in (
     r"npm download container took longer than \d+ s",
     r"git clone container took longer than \d+ s; not installed",
     r"the npm download left no package-lock\.json \(a plain file\)",
-    r"v1 scans Python repos \(pyproject\.toml at the root\) only; not installed",
+    # (#215) npm repositories: only fixed texts here, the others are KNOWN_PREFIXES
+    r"no pyproject\.toml or package\.json at the repository's root; not installed",
+    r"package\.json is not one plain file; not installed",
+    r"package\.json is not a JSON object; not installed",
+    r"package\.json's dependencies are not a JSON object; not installed",
+    r"package\.json's name is 'mcp-scan', the name Sandglass gives the scan's own project; not installed",
+    r"package\.json has (optionalDependencies|peerDependencies|bundleDependencies|bundledDependencies); "
+    r"v1 takes plain dependencies only; not installed",
+    r"the repository has npm dependencies, and --registry-dir has no npm registry to download them from "
+    r"\(Sandglass never falls back to the real one\); not installed",
+    r"unsafe archive source\.tar: it changed while the npm download container downloaded the dependencies; "
+    r"not installed",
+    r"the npm download left no project/ folder \(a plain folder\); not installed",
     r"pyproject\.toml is not one plain file; not installed",
     r"no \[build-system\] in pyproject\.toml; v1 needs one; not installed",
     r"no \[project\] in pyproject\.toml; v1 needs one; not installed",
@@ -208,6 +220,14 @@ KNOWN_PREFIXES = (
     "the lockfile doesn't list",
     "the git clone container left",
     "commit.txt doesn't hold a commit hash",
+    # (#215) npm repositories: the rest of these reasons is the repository's text
+    "source.tar can't be read",
+    "package.json can't be read",
+    "package.json's name is not a valid npm package name",
+    "refused dependency in package.json",
+    "refused bin name in package.json",
+    "the npm download's lockfile has no exact version of the dependency",
+    "could not write the scan's package.json",
 )
 
 # A violation's reason (compare._record), after cutting " (requested ...".

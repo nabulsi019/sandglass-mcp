@@ -65,7 +65,7 @@ from. Details: [docs/usage.md](https://github.com/nabulsi019/sandglass-mcp/blob/
 
 | Command | What it does |
 |---|---|
-| `sandglass scan github:<owner>/<repo>@<40-hex commit>` | scans a Python repository at one exact commit, cloned in a container, never on your machine ([usage](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/usage.md#scanning-a-git-repository)) |
+| `sandglass scan github:<owner>/<repo>@<40-hex commit>` | scans a Python or npm repository at one exact commit, cloned in a container, never on your machine ([usage](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/usage.md#scanning-a-git-repository)) |
 | `sandglass diff <spec-A> <spec-B> --policy <file>` | scans two versions and lists the behaviour B added and removed ([usage](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/usage.md#comparing-two-versions)) |
 | `sandglass scan ... --pdf` | also writes a PDF of the HTML report ([usage](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/usage.md#reports-json-markdown-html-and-pdf)) |
 | `sandglass serve` | Sandglass as an MCP server over stdio, for an agent such as Claude Code, with the `/sandglass-scan` skill ([usage](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/usage.md#sandglass-as-an-mcp-server)) |
