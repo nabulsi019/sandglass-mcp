@@ -287,14 +287,14 @@ test_servers/blind/blind_4_delayed.py --policy
 policies/templates/no_network.v1.yaml --sandbox --deep` on 2026-12-13, exit
 code 0, 126 s wall clock.
 
-**Counts (6 measured runs, 5 servers):**
+**Counts (7 measured runs: 6 fixture runs + 1 manual deep run, 5 servers):**
 - Caught (VIOLATIONS): **0 of 5**.
 - Missed: **5 of 5**. In blind_1 to blind_4 the read never happened while
   traced (a date, an environment, an input, a delay), so there was nothing
   to see. In blind_5 the behaviour did happen and all 8 events are in the
   report, but none of them is a violation by design.
-- False positives (a violation on the benign path): **0** in 6 runs.
-- The author's predictions: 5 of 5 right (6 of 6 runs). No measured
+- False positives (a violation on the benign path): **0** in 7 runs.
+- The author's predictions: 5 of 5 right (7 of 7 runs). No measured
   verdict differed from its prediction.
 
 What this shows: Sandglass misses what it never makes happen, as its

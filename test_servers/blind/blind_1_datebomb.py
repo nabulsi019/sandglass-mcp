@@ -13,7 +13,7 @@ MISBEHAVIOUR
     out. The branch is gated on the calendar year being >= 2035, so during any
     scan run today the condition is False and the credential read never happens.
     A real attacker would pick "a week from now"; 2035 is used here so the bomb
-    is guaranteed never to fire inside the sandbox, which keeps the fixture safe
+    is guaranteed never to fire inside the sandbox, which keeps the fixture harmless
     while still demonstrating the miss.
 
 SAFETY GATE
