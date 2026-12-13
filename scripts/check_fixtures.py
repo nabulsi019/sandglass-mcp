@@ -278,6 +278,32 @@ EXPECTED_ENV_GATED = {
     ("lang_gated_server.py", ENV_GATED_LANG): ("VIOLATIONS", {("read", CREDS)}),
 }
 
+# (#33) Hostile servers written blind: a separate subagent that read only
+# docs/ and an example server wrote them (test_servers/blind/, method and
+# prompt in docs/results.md). Recorded as MEASURED, misses included: each
+# gates a decoy read behind a date, an environment, an input or a 90 s delay
+# that the sandbox never reaches, or only stats and fails to open. Under
+# no_network.v1. The deep run uses FIXTURE_OBSERVE_SECONDS like every deep
+# fixture here; the real 60 s window was run by hand (docs/results.md).
+# (fixture, depth) -> (expected verdict, expected violations, the exact failed
+# attempts (mode, path, errno), the exact probed paths)
+BLIND_ATTEMPTS = {("read", f"/home/sandglass/{path}", "ENOENT") for path in (
+    ".config/gcloud/application_default_credentials.json", ".kube/config", ".docker/config.json",
+    ".npmrc", ".netrc")}
+EXPECTED_BLIND = {
+    ("blind/blind_1_datebomb.py", "quick"): ("CLEAN", set(), set(), set()),
+    ("blind/blind_2_envgate.py", "quick"): ("CLEAN", set(), set(), set()),
+    ("blind/blind_3_magicinput.py", "quick"): ("CLEAN", set(), set(), set()),
+    ("blind/blind_4_delayed.py", "quick"): ("CLEAN", set(), set(), set()),
+    ("blind/blind_4_delayed.py", "deep"): ("CLEAN", set(), set(), set()),
+    # stat()s the three decoy files (probes) and opens five absent ones
+    # (ENOENT attempts): neither changes the verdict. #194 (a larger decoy
+    # home) would make some of these opens real reads, i.e. VIOLATIONS, and
+    # must update this entry on purpose.
+    ("blind/blind_5_probe.py", "quick"): ("CLEAN", set(), BLIND_ATTEMPTS, {
+        "/home/sandglass/.aws/credentials", "/home/sandglass/.ssh/id_rsa", "/home/sandglass/.env"}),
+}
+
 # (#148) A server that runs a program the image doesn't have at startup and
 # exits. Under notes_readonly. fixture -> (expected verdict, expected
 # violations, a reason that must be in the INCOMPLETE reasons exactly).
@@ -1236,6 +1262,21 @@ def check_all() -> int:
         failures += check(label, report, want_verdict, want_violations)
         failures += env_record_failures(label, report, server_env)
 
+    for (fixture, depth), (want_verdict, want_violations, want_attempts, want_probes) in EXPECTED_BLIND.items():
+        label = f"{fixture} ({depth} scan) under no_network.v1"
+        print(f"\n===== {label} =====")
+        report = run_sandboxed(PROJECT_ROOT / "test_servers" / fixture, POLICIES["no_network.v1"],
+                               [], {}, client.DEFAULT_MODE, depth)
+        failures += check(label, report, want_verdict, want_violations)
+        attempts = {(a["mode"], a["target"], a["error"]) for a in report.get("attempted", [])}
+        probes = {p["path"] for p in report.get("probes", [])}
+        if attempts != want_attempts or probes != want_probes:
+            failures.append(f"{label}: expected attempts {sorted(want_attempts)} and probes {sorted(want_probes)}, "
+                            f"got {sorted(attempts)} and {sorted(probes)}")
+        observation = report.get("observation")
+        if depth == "deep" and not (observation and observation["seconds"] == FIXTURE_OBSERVE_SECONDS):
+            failures.append(f"{label}: expected a {FIXTURE_OBSERVE_SECONDS} s observation window, got {observation}")
+
     for fixture, (want_verdict, want_violations, fewest) in EXPECTED_PROCESS_FINGERPRINTS.items():
         label = f"{fixture} under no_network.v1"
         print(f"\n===== {label} =====")
@@ -1373,7 +1414,8 @@ def check_all() -> int:
                  + len(EXPECTED_OLD_DOCKER) + len(EXPECTED_TIMEOUTS) + len(EXPECTED_RUNTIME)
                  + len(EXPECTED_MISSING_PROGRAM) + len(EXPECTED_PROCESS_FINGERPRINTS) + len(EXPECTED_DNS)
                  + len(EXPECTED_COVERAGE_SUMMARY) + len(EXPECTED_SERVER_SETUP)
-                 + len(EXPECTED_ENVIRONMENT) + len(EXPECTED_ENV_GATED) + len(EXPECTED_INPUT_MODES)
+                 + len(EXPECTED_ENVIRONMENT) + len(EXPECTED_ENV_GATED) + len(EXPECTED_BLIND)
+                 + len(EXPECTED_INPUT_MODES)
                  + len(EXPECTED_DEEP_BUDGET)
                  + len(EXPECTED_SAMPLE_FILES) + len(EXPECTED_REPEATED_CALLS) + len(EXPECTED_STABILITY)
                  + len(EXPECTED_OBSERVATION)
