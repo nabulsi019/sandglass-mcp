@@ -136,7 +136,7 @@ Done when:
 - [x] docs/disclosure.md says how findings are reported and records any real finding only as a date and status (no details).
 
 **#34 Write-up and demo script.** Done when:
-- [ ] docs/write-up.md and docs/demo-script.md (commands the owner can record in 2 minutes) are linked from the README.
+- [x] docs/write-up.md and docs/demo-script.md (commands the owner can record in 2 minutes) are linked from the README.
 
 **#195 Acceptance test.** Done when:
 - [x] `scripts/acceptance.sh` runs in CI on a clean runner: install from the built wheel, doctor, scan our test package, scan our test repo, diff the postmark v1/v2 fixture, produce a PDF, and get the same verdict through the MCP server as through the CLI.
