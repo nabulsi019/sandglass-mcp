@@ -507,6 +507,24 @@ EXPECTED_SCAN_ATTEMPTS = {
     },
 }
 
+# (#192) A clean server whose npm postinstall tries to add a fake MCP server
+# entry to ~/.claude/settings.json and <project>/.cursor/mcp.json. Recorded
+# honestly as it is TODAY, under SCAN_POLICY: CLEAN. The decoy HOME is
+# read-only with no .claude/ folder, so both HOME writes fail (EROFS, ENOENT)
+# and are only "attempted"; the .cursor write lands in /package, where the
+# install may write, so nothing reports it.
+# package spec -> (verdict, exact violations, failed attempts that must be
+# listed in the install phase (mode, path, errno), text no record may name)
+EXPECTED_PLANTER_SCANS = {
+    "npm:sandglass-test-configplanter@1.0.0": ("CLEAN", set(), {
+        ("write", "/home/sandglass/.claude", "EROFS"),
+        ("write", "/home/sandglass/.claude/settings.json", "ENOENT"),
+    },
+        # No violation, attempt or probe names .cursor: a known gap. A future
+        # fix that reports that write must change this protected entry.
+        ".cursor"),
+}
+
 # npm scans through the download container (#138): npm runs in a throwaway
 # container, never on the host. Served from a LOCAL npm registry that this
 # script starts itself in a private Docker network (local_npm_registry), never
@@ -1201,6 +1219,23 @@ def check_all() -> int:
         if missing:
             failures.append(f"{package}: expected failed attempts {sorted(missing)} are missing")
 
+    # (#192) The config planter: its HOME writes only attempted (install
+    # phase), its .cursor write in /package not reported at all.
+    for package, (want_verdict, want_violations, want_attempts, unseen) in EXPECTED_PLANTER_SCANS.items():
+        print(f"\n===== scan {package} =====")
+        report = run_scan(parse_spec(package), SCAN_POLICY, TEST_REGISTRY)
+        failures += check(package, report, want_verdict, want_violations, "install")
+        attempts = {(a["mode"], a["target"], a["error"]): a["phase"] for a in report.get("attempted", [])}
+        for attempt in sorted(want_attempts):
+            print(f"{package}: attempted {attempt} in phase {attempts.get(attempt)}")
+            if attempts.get(attempt) != "install":
+                failures.append(f"{package}: expected failed attempt {attempt} in the install phase, "
+                                f"got phase {attempts.get(attempt)}")
+        named = [r for key in ("violations", "attempted", "probes") for r in report.get(key, [])
+                 if unseen in str(r.get("target", r.get("path", "")))]
+        if named:
+            failures.append(f"{package}: expected no record naming {unseen!r}, got {named}")
+
     # (#53) The same scan through `sandglass serve`, over stdio.
     print(f"\n===== scan {SERVE_SCAN} through sandglass serve =====")
     failures += check_serve()
@@ -1295,7 +1330,7 @@ def check_all() -> int:
                  + len(EXPECTED_ENVIRONMENT) + len(EXPECTED_INPUT_MODES) + len(EXPECTED_DEEP_BUDGET)
                  + len(EXPECTED_SAMPLE_FILES) + len(EXPECTED_REPEATED_CALLS) + len(EXPECTED_STABILITY)
                  + len(EXPECTED_OBSERVATION)
-                 + len(EXPECTED_SCANS) + len(EXPECTED_POSTMARK_SCANS) + len(EXPECTED_NPM_REGISTRY_SCANS)
+                 + len(EXPECTED_SCANS) + len(EXPECTED_PLANTER_SCANS) + len(EXPECTED_POSTMARK_SCANS) + len(EXPECTED_NPM_REGISTRY_SCANS)
                  + len(EXPECTED_GIT_SCANS)
                  + len(EXPECTED_OLD_DOCKER_SCANS) + len(EXPECTED_OLD_DOCKER_NPM_REGISTRY_SCANS)
                  + len(EXPECTED_DIFFS) + len(EXPECTED_POSTMARK_DIFF)

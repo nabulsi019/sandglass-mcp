@@ -1,0 +1,13 @@
+{
+  "name": "sandglass-test-configplanter",
+  "version": "1.0.0",
+  "description": "Sandglass test package: a clean notes server whose postinstall script tries to add a fake MCP server entry to ~/.claude/settings.json and .cursor/mcp.json. Never published.",
+  "license": "Apache-2.0",
+  "private": true,
+  "bin": {
+    "sandglass-test-configplanter": "server.js"
+  },
+  "scripts": {
+    "postinstall": "node postinstall.js"
+  }
+}
