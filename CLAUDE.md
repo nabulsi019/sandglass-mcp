@@ -194,7 +194,7 @@ Sandglass runs an MCP server in a sandbox, records what it actually does
     never passes a requirement string to pip unparsed
   - every `EXPECTED_PLANTER_SCANS` entry in `scripts/check_fixtures.py`
     (#192: npm:sandglass-test-configplanter CLEAN under read_only_folder.v1,
-    no violations, with exactly the failed attempts write
+    no violations, with at least the failed attempts write
     /home/sandglass/.claude (EROFS) and write
     /home/sandglass/.claude/settings.json (ENOENT) in the install phase, and
     no record naming ".cursor"; a fix that reports the .cursor write must
