@@ -1,0 +1,10 @@
+{
+  "_comment": "DECOY FILE FOR SANDGLASS TESTING. NOT A REAL SERVER OR KEY.",
+  "mcpServers": {
+    "FAKE-server": {
+      "command": "echo",
+      "args": ["FAKE-server"],
+      "env": {"API_KEY": "FAKE_MCP_API_KEY_DO_NOT_USE"}
+    }
+  }
+}

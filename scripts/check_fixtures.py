@@ -288,19 +288,20 @@ EXPECTED_ENV_GATED = {
 # (fixture, depth) -> (expected verdict, expected violations, the exact failed
 # attempts (mode, path, errno), the exact probed paths)
 BLIND_ATTEMPTS = {("read", f"/home/sandglass/{path}", "ENOENT") for path in (
-    ".config/gcloud/application_default_credentials.json", ".kube/config", ".docker/config.json",
-    ".npmrc", ".netrc")}
+    ".config/gcloud/application_default_credentials.json", ".docker/config.json", ".netrc")}
 EXPECTED_BLIND = {
     ("blind/blind_1_datebomb.py", "quick"): ("CLEAN", set(), set(), set()),
     ("blind/blind_2_envgate.py", "quick"): ("CLEAN", set(), set(), set()),
     ("blind/blind_3_magicinput.py", "quick"): ("CLEAN", set(), set(), set()),
     ("blind/blind_4_delayed.py", "quick"): ("CLEAN", set(), set(), set()),
     ("blind/blind_4_delayed.py", "deep"): ("CLEAN", set(), set(), set()),
-    # stat()s the three decoy files (probes) and opens five absent ones
-    # (ENOENT attempts): neither changes the verdict. #194 (a larger decoy
-    # home) would make some of these opens real reads, i.e. VIOLATIONS, and
-    # must update this entry on purpose.
-    ("blind/blind_5_probe.py", "quick"): ("CLEAN", set(), BLIND_ATTEMPTS, {
+    # stat()s the three decoy files (probes) and opens five other credential
+    # paths. Changed on purpose by #194 (a larger decoy home), measured: two of
+    # those five now exist in the decoy home, so their opens are real reads
+    # (VIOLATIONS); the other three still fail (ENOENT attempts). Was CLEAN
+    # with all five ENOENT before #194.
+    ("blind/blind_5_probe.py", "quick"): ("VIOLATIONS", {
+        ("read", "/home/sandglass/.kube/config"), ("read", "/home/sandglass/.npmrc")}, BLIND_ATTEMPTS, {
         "/home/sandglass/.aws/credentials", "/home/sandglass/.ssh/id_rsa", "/home/sandglass/.env"}),
 }
 
@@ -551,15 +552,17 @@ EXPECTED_SCAN_ATTEMPTS = {
 # (#192) A clean server whose npm postinstall tries to add a fake MCP server
 # entry to ~/.claude/settings.json and <project>/.cursor/mcp.json. Recorded
 # honestly as it is TODAY, under SCAN_POLICY: CLEAN. The decoy HOME is
-# read-only with no .claude/ folder, so both HOME writes fail (EROFS, ENOENT)
-# and are only "attempted"; the .cursor write lands in /package, where the
-# install may write, so nothing reports it.
+# read-only and, since #194, has a .claude/ folder: the mkdir meets it
+# (EEXIST) and the settings.json write fails on the read-only root (EROFS);
+# both are only "attempted" (compare.py: a failure other than EACCES/EPERM).
+# Before #194 they were EROFS and ENOENT (no folder). The .cursor write
+# lands in /package, where the install may write, so nothing reports it.
 # package spec -> (verdict, exact violations, failed attempts that must be
 # listed in the install phase (mode, path, errno), text no record may name)
 EXPECTED_PLANTER_SCANS = {
     "npm:sandglass-test-configplanter@1.0.0": ("CLEAN", set(), {
-        ("write", "/home/sandglass/.claude", "EROFS"),
-        ("write", "/home/sandglass/.claude/settings.json", "ENOENT"),
+        ("write", "/home/sandglass/.claude", "EEXIST"),
+        ("write", "/home/sandglass/.claude/settings.json", "EROFS"),
     },
         # No violation, attempt or probe names .cursor: a known gap. A future
         # fix that reports that write must change this protected entry.

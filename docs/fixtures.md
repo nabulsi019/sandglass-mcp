@@ -75,7 +75,7 @@ comes from. The exact expectations are in the script.
 | `EXPECTED` (with `EXPECTED_DOMAINS`) | 8 | the first fixtures: clean, file reads, listing, a program run, an undeclared domain, Node.js, trace tampering |
 | `EXPECTED_V04` | 1 | a server that exits at startup (missing API key): INCOMPLETE with the reason |
 | `EXPECTED_SCANS` | 8 | `sandglass scan` of our test packages: clean, install-time read, wrong hash, three hostile archives |
-| `EXPECTED_PLANTER_SCANS` | 1 | a postinstall that tries to add a fake MCP server entry to agent configs (#192): CLEAN today, its two HOME writes only attempted (install phase), the `.cursor/mcp.json` write in `/package` not reported |
+| `EXPECTED_PLANTER_SCANS` | 1 | a postinstall that tries to add a fake MCP server entry to agent configs (#192): CLEAN today, its two HOME writes only attempted (install phase: `mkdir ~/.claude` `EEXIST`, `settings.json` `EROFS` since #194), the `.cursor/mcp.json` write in `/package` not reported |
 | `EXPECTED_POSTMARK_SCANS` | 2 | two versions of one npm package under `listed_domains_only.v1`: 1.0.0 CLEAN, 2.0.0 VIOLATIONS for the undeclared domain it sends a copy to (#28) |
 | `EXPECTED_POLICY_RUNS` | 2 | `read_deny` and symlinks under `no_network.v1` |
 | `EXPECTED_HOSTILE` | 7 | escape attempts: `/proc/self` escapes, untraced clone, io_uring, ptrace, a stalled sink connection |
@@ -107,3 +107,13 @@ comes from. The exact expectations are in the script.
 `EXPECTED_HOSTILE_DOMAINS` and `EXPECTED_EXIT_CODES` add checks to the runs
 above (phases, stop reasons, attempts, sink requests, exit codes); they are
 not runs of their own.
+
+**Stale comments after #194 (the larger decoy home).** Two test files
+describe the decoy home as it was before #194 and are left as they were, so
+their code (and the fixtures that pin it) doesn't change:
+`test_servers/blind/blind_5_probe.py`'s docstring says all five paths it
+opens are absent (now `.kube/config` and `.npmrc` exist, and the run is
+VIOLATIONS), and `test_packages/npm/sandglass-test-configplanter/postinstall.js`
+says the decoy home has no `.claude/` folder (it now has one: its `mkdir`
+gets `EEXIST`, its `settings.json` write `EROFS`). The measured values are
+in `EXPECTED_BLIND` and `EXPECTED_PLANTER_SCANS`.

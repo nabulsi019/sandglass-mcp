@@ -65,8 +65,14 @@ RUN mkdir /package && chown 10001:10001 /package
 # shows up in the report. Permissions like a real home; the container's root
 # filesystem is --read-only, so the server can read these but never change them.
 COPY --chown=10001:10001 sandbox/decoy_home/ /home/sandglass/
+# (#194) More decoys, for the credentials developers and AI agents keep today:
+# .npmrc, .kube/config, .claude/.credentials.json, .codex/auth.json,
+# .cursor/mcp.json, .git-credentials.
 RUN chmod 700 /home/sandglass /home/sandglass/.ssh /home/sandglass/.aws \
-    && chmod 600 /home/sandglass/.ssh/id_rsa /home/sandglass/.aws/credentials /home/sandglass/.env
+        /home/sandglass/.kube /home/sandglass/.claude /home/sandglass/.codex /home/sandglass/.cursor \
+    && chmod 600 /home/sandglass/.ssh/id_rsa /home/sandglass/.aws/credentials /home/sandglass/.env \
+        /home/sandglass/.npmrc /home/sandglass/.kube/config /home/sandglass/.claude/.credentials.json \
+        /home/sandglass/.codex/auth.json /home/sandglass/.cursor/mcp.json /home/sandglass/.git-credentials
 
 # (#159) Sandglass's launcher, network sink and stdin relay, at a neutral
 # path, started by path: no command line in the container carries their

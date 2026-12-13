@@ -304,8 +304,10 @@ is the one a reader can catch: its "Attempted" and "Probes" lists name
 every credential path it looked for. These fixtures are recorded as
 misses in `EXPECTED_BLIND` (`scripts/check_fixtures.py`); a change that
 starts catching one must change that entry on purpose. #194 (a larger
-decoy home) would turn some of blind_5's `ENOENT` opens into real reads,
-i.e. VIOLATIONS.
+decoy home) did that for blind_5: with `.kube/config` and `.npmrc` in the
+decoy home, two of its five opens are real reads, so `check_fixtures.py`
+measures it VIOLATIONS (exit code 1, those 2 reads; 3 opens still
+`ENOENT`). The table above is the run before #194.
 
 ## Not measured yet
 
