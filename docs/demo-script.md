@@ -148,9 +148,8 @@ Point at the verdict and the report paths in Claude's answer. The skill
 asks for a PDF too; until a PDF from a normal (non-root) Chrome has been
 checked on the Mac, the answer may say the PDF wasn't made (the HTML
 report is still there). CI's acceptance job now produces one on Ubuntu.
-The verdict
-must be the same as in step 2 (CLEAN); `check_fixtures.py` checks that a
-scan through `sandglass serve` gives the same verdict as the CLI. Claude's
+The verdict must be the same as in step 2 (CLEAN); `check_fixtures.py`
+checks that a scan through `sandglass serve` gives the same verdict as the CLI. Claude's
 wording changes from run to run, so no output is copied here: this step was
 not run for this script.
 
