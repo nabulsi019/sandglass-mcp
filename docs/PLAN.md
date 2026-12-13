@@ -116,7 +116,8 @@ Done when:
 ## Phase 5: evidence
 
 **#192 Config-planter fixture.** Done when:
-- [ ] A test package whose postinstall tries to add an MCP server entry to `~/.claude/settings.json` and `.cursor/mcp.json` (fake values, sandbox only) is scanned, and its expected verdict is recorded honestly. The decoy HOME is read-only and has no `.claude/` folder today, so the writes may fail with ENOENT or EROFS and show only as "attempted" (compare.py counts only EACCES/EPERM failures as violations). If so, the fixture records that, and the stronger expectation (VIOLATIONS, exactly those writes, install phase) is noted as depending on #194 (protected).
+- [x] A test package whose postinstall tries to add an MCP server entry to `~/.claude/settings.json` and `.cursor/mcp.json` (fake values, sandbox only) is scanned, and its expected verdict is recorded honestly. The decoy HOME is read-only and has no `.claude/` folder today, so the writes may fail with ENOENT or EROFS and show only as "attempted" (compare.py counts only EACCES/EPERM failures as violations). If so, the fixture records that, and the stronger expectation (VIOLATIONS, exactly those writes, install phase) is noted as depending on #194 (protected).
+  Recorded (`EXPECTED_PLANTER_SCANS`): CLEAN, the two HOME writes attempted (`EROFS`, `ENOENT`) in the install phase, and the `.cursor/mcp.json` write not reported at all (it lands in `/package`, where the install may write). VIOLATIONS needs #194 (protected) **plus** either a writable decoy HOME or a compare.py rule that writes to agent configs are violations in any phase (follow-up issue).
 
 **#193 Environment-gated fixtures.** Done when:
 - [ ] One fixture misbehaves only when `CI` is unset and one only under one `LANG`; their expected verdicts in the sandbox are recorded honestly (caught or missed).

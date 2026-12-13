@@ -28,6 +28,17 @@ got.
   timezone, only outside CI, only on a given hostname, user or date, or only
   when a real cloud credential or account is present, isn't exercised. Any
   `--env` you add is still only one more setup.
+- **An install that writes into its own project folder isn't reported, and
+  writes into HOME are only "attempted"** (#192). The install may write
+  anywhere under `/package` (the install target) and `/tmp`, so a
+  postinstall script that adds an MCP server entry to the project's
+  `.cursor/mcp.json` (`/package/.cursor/mcp.json`) is allowed and not listed
+  at all. The same script writing `~/.claude/settings.json` fails on the
+  read-only decoy home, which has no `.claude/` folder (`EROFS` for the
+  folder, `ENOENT` for the file), so those writes are only "attempted" and
+  the verdict stays CLEAN. The `sandglass-test-configplanter` fixture
+  records exactly this. Read the "Attempted" list for writes under
+  `/home/sandglass`.
 - **Probes of credential files that don't exist in the decoy home are only
   "attempted".** The decoy home has three fake files: `.aws/credentials`,
   `.ssh/id_rsa` and `.env`. A server that looks for another one (for
