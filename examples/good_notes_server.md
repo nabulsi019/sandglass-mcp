@@ -20,6 +20,10 @@
 |---|---|---|---|---|
 | `read_note` | `{"name": "hello"}` | `name`: fallback | OK | Hello from allowed_notes! This is a harmless test note. |
 
+### Environment
+
+Environment: not recorded for this run
+
 ## Coverage
 
 Ran 1 · Returned an error 0 · Failed 0 · Timed out 0 · Not called 0 · Skipped 0 · Total 1 (each tool is called once, with one input; see the README)

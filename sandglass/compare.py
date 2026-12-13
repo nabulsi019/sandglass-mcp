@@ -1613,13 +1613,17 @@ def setup_line(setup: dict) -> str:
 def build_report(server: str, timestamp: str, policy: Policy, session: dict,
                  result: dict, trace_file: Path | None, path_mapping: dict,
                  baseline: dict, package: dict | None = None,
-                 server_setup: dict | None = None, depth: str = "quick") -> dict:
+                 server_setup: dict | None = None, depth: str = "quick",
+                 environment: dict | None = None) -> dict:
     """Assemble everything into the final report dict.
 
     `package` (scan mode, #19): what was scanned, downloaded and installed.
     `trace_file` is None if the server never ran.
     `server_setup` (#144): the --server-arg/--env setup, env names only.
     `depth` (#170): "quick" or "deep"; a deep run's budget comes from the session.
+    `environment` (#193): sandglass/environment.py's record of the server's
+    environment, worked out on the host; None if it wasn't recorded (the
+    server never ran).
     """
     cov = coverage(session)
     report = {
@@ -1635,6 +1639,7 @@ def build_report(server: str, timestamp: str, policy: Policy, session: dict,
         # happen. Set when the report is written; never judged.
         "durations": None,
         "server_setup": server_setup,  # arguments, env names (no values), work dir, command (#144)
+        "environment": environment,  # the server's variables, never an --env value (#193)
         # Paths as text; the baseline's exec_exact entries (#142) stay mappings.
         "policy": {k: (v if v is None or isinstance(v, (str, bool))
                        else [p if isinstance(p, dict) else str(p) for p in v])
@@ -1750,6 +1755,7 @@ def _markdown(r: dict) -> str:
             out.append(f"| `{c['tool']}` | `{arguments}` | {sources} | {c['status']} | {result} |")
     else:
         out.append("None.")
+    out += _environment_section(r)
 
     out += _coverage_section(r)
     out += _sample_section(r)
@@ -1775,6 +1781,44 @@ def _markdown(r: dict) -> str:
     counts = ", ".join(f"{k}: {v}" for k, v in r["event_counts"].items())
     out += ["", f"Event counts: {counts}", ""]
     return "\n".join(out)
+
+
+# (#193) Shown when a report has no environment record (e.g. a scan that
+# stopped before its server ran).
+ENVIRONMENT_NOT_RECORDED = "Environment: not recorded for this run"
+ENVIRONMENT_INTRO = ("The variables the server started with, worked out on the host from the "
+                     "`docker run` arguments and the image. Values are shown only where Sandglass "
+                     "set them; an `--env` value is never recorded.")
+INSTALL_ENVIRONMENT_NOTE = "The install step's environment is not recorded here."
+ENVIRONMENT_NOT_COVERED = ("Behaviour that depends on other variables (for example `CI` set, "
+                           "or another `LANG`) isn't covered.")
+
+
+def _md_cell(text: str) -> str:
+    """Text for one Markdown table cell: no "|" or newline can break the row."""
+    return text.replace("|", "\\|").replace("\n", " ")
+
+
+def _environment_section(r: dict) -> list[str]:
+    """(#193) "### Environment", under "Tools exercised": the environment the
+    tools ran with, and the common variables that were not set."""
+    env = r.get("environment")
+    lines = ["", "### Environment", ""]
+    if not env:
+        return lines + [ENVIRONMENT_NOT_RECORDED]
+    lines += [ENVIRONMENT_INTRO, "", "| Variable | Value | Set by |", "|---|---|---|"]
+    for v in env["variables"]:
+        # None: not kept (HOSTNAME, an --env value).
+        value = "not recorded" if v["value"] is None else f"`{_md_cell(v['value'])}`"
+        lines.append(f"| `{_md_cell(v['name'])}` | {value} | {_md_cell(v['source'])} |")
+    if env["image_variables"] == "unknown":
+        lines += ["", "The image's own variables (such as `PATH` and `LANG`): unknown"
+                  " (`docker image inspect` failed)."]
+    not_set = ", ".join(f"`{name}`" for name in env["not_set"]) or "none of the usual ones"
+    lines += ["", f"Not set: {not_set}. {ENVIRONMENT_NOT_COVERED}"]
+    if r.get("package"):
+        lines += ["", INSTALL_ENVIRONMENT_NOTE]
+    return lines
 
 
 def _package_section(r: dict) -> list[str]:

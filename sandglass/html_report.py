@@ -26,7 +26,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from sandglass.compare import (PHASES, TRACING_NOTE, coverage_summary, depth_line,
+from sandglass.compare import (ENVIRONMENT_NOT_RECORDED, INSTALL_ENVIRONMENT_NOTE, PHASES, TRACING_NOTE,
+                               coverage_summary, depth_line,
                                duration_line, group_attempted, group_violations, observation_line,
                                setup_line, stability_line, verdict_line)
 
@@ -49,6 +50,8 @@ FIXED_NOT_TESTED = [
     "Anything the server did only when it was not traced (it can tell it is) is not covered.",
     "Probes (stat/access) and sample-file reads are listed but not judged.",
     "Only this version of the server was run; other versions are not covered.",
+    "Behaviour that depends on other environment variables (for example CI set, or another LANG) "
+    "is not covered; the environment that was tested is under \"What was checked\".",
     "This report lists what was observed. A person makes the decision to approve the server.",
 ]
 QUICK_NOT_TESTED = ("Quick scan: no second run (repeatability) and no observation window after "
@@ -187,15 +190,15 @@ def _policy(r: dict) -> list[str]:
 
 
 def _checked(r: dict) -> list[str]:
-    """3. What was checked: the calls, coverage, network, programs, package."""
+    """3. What was checked: the calls, environment, coverage, network, programs, package."""
     out = ["<h2>What was checked</h2>"]
     if not r["trace_file"]:
         # Nothing of the server ran: no empty tables, just say so.
         install = (r.get("package") or {}).get("install")
         out.append("<p>The server never ran: " + ("only its install was checked (see Package below)."
                                                    if install else "nothing was checked.") + "</p>")
-        return out + _package(r) + _paths(r)
-    out += _calls(r) + _coverage(r) + _samples(r) + _network(r) + _programs(r)
+        return out + _environment(r) + _package(r) + _paths(r)
+    out += _calls(r) + _environment(r) + _coverage(r) + _samples(r) + _network(r) + _programs(r)
     out += _attempted(r) + _probes(r) + _package(r) + _paths(r)
     return out
 
@@ -214,6 +217,29 @@ def _calls(r: dict) -> list[str]:
         rows.append([code(c["tool"]), code(json.dumps(c["arguments"])), sources, e(c["status"]),
                      f"<pre>{e(c['result'])}</pre>"])
     return out + table(["Tool", "Input", "Input sources", "Status", "Result"], rows)
+
+
+def _environment(r: dict) -> list[str]:
+    """(#193) The environment the server started with, recorded on the host:
+    a value only where Sandglass set it, never an --env value."""
+    env = r.get("environment")
+    out = ["<h3>Environment</h3>"]
+    if not env:
+        return out + [f"<p>{e(ENVIRONMENT_NOT_RECORDED)}</p>"]
+    out.append("<p>The variables the server started with, worked out on the host from the "
+               f"{code('docker run')} arguments and the image. Values are shown only where Sandglass "
+               f"set them; an {code('--env')} value is never recorded.</p>")
+    out += table(["Variable", "Value", "Set by"],
+                 [[code(v["name"]), "not recorded" if v["value"] is None else code(v["value"]), e(v["source"])]
+                  for v in env["variables"]])
+    if env["image_variables"] == "unknown":
+        out.append(f"<p>The image's own variables (such as {code('PATH')} and {code('LANG')}): unknown "
+                   f"({code('docker image inspect')} failed).</p>")
+    not_set = ", ".join(code(name) for name in env["not_set"]) or "none of the usual ones"
+    out.append(f"<p>Not set: {not_set}.</p>")
+    if r.get("package"):
+        out.append(f"<p>{e(INSTALL_ENVIRONMENT_NOTE)}</p>")
+    return out
 
 
 def _coverage(r: dict) -> list[str]:

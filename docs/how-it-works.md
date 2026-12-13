@@ -26,6 +26,7 @@ sandglass/
   stdin_relay.py     Passes the client's messages to the server; marks the first tool call in the trace
   trace_parser.py    strace output -> file / probe / process / network / exit events
   compare.py         Events vs policy -> verdict, violations, report files
+  environment.py     The server's environment for the report, worked out on the host (#193)
   policy.py          Loads + validates a policy (and the container baseline)
   inputs.py          Builds one valid tool input from a tool's JSON schema and descriptions
   scan.py            `sandglass scan`: package spec, download on the host, install in the sandbox

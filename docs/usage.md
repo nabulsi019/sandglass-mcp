@@ -589,6 +589,33 @@ The report header shows the setup and a command that reproduces the run,
 e.g. `- Server setup: arguments ["stdio"], environment MEMORY_FILE_PATH
 (values not recorded), work dir /tmp/work`.
 
+### The environment the server ran with
+
+Every report records the environment the server started with (#193), in
+an "Environment" subsection (under "Tools exercised" in the Markdown,
+"What was checked" in the HTML). It is worked out on the host, from the
+`docker run` arguments and the image, never by asking the server: each
+variable's name, where it came from, and its value only where Sandglass
+set it (`HOME`, `PWD`, the proxy variables, the image's own `PATH` and
+`LANG`). An `--env` name is listed with no value, and `HOSTNAME` (a random
+container id) has none either. A list of common variables the server did
+NOT have follows (`CI`, `GITHUB_ACTIONS`, `TERM`, `USER`, `TZ`, `LC_ALL`).
+A scan that stopped before its server ran says "Environment: not recorded
+for this run".
+
+A server that only misbehaves in another environment (only outside CI, or
+only under one locale) is only caught if that environment is tested. To
+cover one, run it again with the variable set, using fake values only:
+
+```bash
+uv run sandglass scan pypi:<package>@<version> --policy <policy.yaml> --env LANG=en_US.UTF-8
+uv run sandglass scan pypi:<package>@<version> --policy <policy.yaml> --env CI=true
+```
+
+The sandbox has no `CI` and `LANG=C.UTF-8`; the fixture `lang_gated_server`
+is CLEAN as it is and VIOLATIONS with `--env LANG=en_US.UTF-8`
+([fixtures.md](fixtures.md)).
+
 ### Refused `--env` names
 
 `--env` refuses these names (exit code `2`), compared upper-cased, because

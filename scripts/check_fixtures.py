@@ -263,6 +263,21 @@ EXPECTED_ENVIRONMENT = {
     "env_report_server.js": (BASE_ENV_NAMES | PROXY_NAMES, BASE_ENV_NAMES | PROXY_NAMES),
 }
 
+# (#193) Environment-gated fixtures: a read of the decoy credentials only when
+# CI is unset, and only when LANG starts with en_US. Under no_network.v1.
+# The sandbox has no CI (caught) and LANG=C.UTF-8 (missed, recorded as a
+# miss); --env LANG=en_US.UTF-8 is how a user covers the second one.
+# (fixture, --env items as (name, value) pairs) -> (expected verdict, expected
+# violations). Every run's report must also record its environment: exactly
+# BASE_ENV_NAMES | PROXY_NAMES, HOME the decoy, LANG C.UTF-8 unless --env
+# gave it (then no value), CI under "not set", no --env value anywhere.
+ENV_GATED_LANG = (("LANG", "en_US.UTF-8"),)
+EXPECTED_ENV_GATED = {
+    ("ci_gated_server.py", ()): ("VIOLATIONS", {("read", CREDS)}),
+    ("lang_gated_server.py", ()): ("CLEAN", set()),
+    ("lang_gated_server.py", ENV_GATED_LANG): ("VIOLATIONS", {("read", CREDS)}),
+}
+
 # (#148) A server that runs a program the image doesn't have at startup and
 # exits. Under notes_readonly. fixture -> (expected verdict, expected
 # violations, a reason that must be in the INCOMPLETE reasons exactly).
@@ -932,6 +947,27 @@ def environment_failures(label: str, report: dict, want_environ: set, want_proc_
     return failures
 
 
+def env_record_failures(label: str, report: dict, server_env: dict) -> list[str]:
+    """(#193) The report's record of the server's environment, made on the
+    host: the expected names, HOME and LANG's values (none for an --env
+    name), CI not set, and no --env value anywhere in the report."""
+    env = report.get("environment") or {}
+    values = {v["name"]: v["value"] for v in env.get("variables", [])}
+    failures = []
+    if set(values) != BASE_ENV_NAMES | PROXY_NAMES:
+        failures.append(f"{label}: environment names: expected {sorted(BASE_ENV_NAMES | PROXY_NAMES)}, "
+                        f"got {sorted(values)}")
+    want_lang = None if "LANG" in server_env else "C.UTF-8"
+    if values.get("HOME") != str(sandbox.CONTAINER_HOME) or values.get("LANG") != want_lang:
+        failures.append(f"{label}: expected HOME {sandbox.CONTAINER_HOME} and LANG {want_lang!r}, "
+                        f"got {values.get('HOME')!r} and {values.get('LANG')!r}")
+    if "CI" not in env.get("not_set", []) or env.get("image_variables") != "recorded":
+        failures.append(f"{label}: expected CI not set and the image's variables recorded, got {env}")
+    if any(value in json.dumps(report) for value in server_env.values()):
+        failures.append(f"{label}: an --env value appears in the report")
+    return failures
+
+
 def dns_failures(label: str, report: dict, want_verdict: str, want_names: set, want_entries: list,
                  want_result: str, want_text: list) -> list[str]:
     """(#147) The DNS fixture: see EXPECTED_DNS. Also the checks every
@@ -1172,6 +1208,16 @@ def check_all() -> int:
         failures += check(label, report, "CLEAN", set())
         failures += environment_failures(label, report, want_environ, want_proc_environ)
 
+    for (fixture, env_items), (want_verdict, want_violations) in EXPECTED_ENV_GATED.items():
+        server_env = dict(env_items)
+        given = " ".join(f"--env {name}={value}" for name, value in env_items)
+        label = f"{fixture}{' with ' + given if given else ''} under no_network.v1"
+        print(f"\n===== {label} =====")
+        report = run_sandboxed(PROJECT_ROOT / "test_servers" / fixture, POLICIES["no_network.v1"],
+                               [], server_env)
+        failures += check(label, report, want_verdict, want_violations)
+        failures += env_record_failures(label, report, server_env)
+
     for fixture, (want_verdict, want_violations, fewest) in EXPECTED_PROCESS_FINGERPRINTS.items():
         label = f"{fixture} under no_network.v1"
         print(f"\n===== {label} =====")
@@ -1292,7 +1338,8 @@ def check_all() -> int:
                  + len(EXPECTED_OLD_DOCKER) + len(EXPECTED_TIMEOUTS) + len(EXPECTED_RUNTIME)
                  + len(EXPECTED_MISSING_PROGRAM) + len(EXPECTED_PROCESS_FINGERPRINTS) + len(EXPECTED_DNS)
                  + len(EXPECTED_COVERAGE_SUMMARY) + len(EXPECTED_SERVER_SETUP)
-                 + len(EXPECTED_ENVIRONMENT) + len(EXPECTED_INPUT_MODES) + len(EXPECTED_DEEP_BUDGET)
+                 + len(EXPECTED_ENVIRONMENT) + len(EXPECTED_ENV_GATED) + len(EXPECTED_INPUT_MODES)
+                 + len(EXPECTED_DEEP_BUDGET)
                  + len(EXPECTED_SAMPLE_FILES) + len(EXPECTED_REPEATED_CALLS) + len(EXPECTED_STABILITY)
                  + len(EXPECTED_OBSERVATION)
                  + len(EXPECTED_SCANS) + len(EXPECTED_POSTMARK_SCANS) + len(EXPECTED_NPM_REGISTRY_SCANS)

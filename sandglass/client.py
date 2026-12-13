@@ -41,7 +41,7 @@ from mcp import ClientSession, StdioServerParameters, stdio_client
 from mcp.shared.exceptions import MCPError
 from mcp.types import REQUEST_TIMEOUT, CallToolResult, TextContent, Tool
 
-from sandglass import PROJECT_ROOT, __version__, diff, html_report, is_checkout, sandbox, scan
+from sandglass import PROJECT_ROOT, __version__, diff, environment, html_report, is_checkout, sandbox, scan
 from sandglass.compare import (build_report, compare, compare_install, not_run, setup_line, summary_lines,
                                with_install, with_second_run, write_reports)
 from sandglass.inputs import (DEFAULT_MODE, MAX_VARIANTS, MODES, InputError, arguments_of, build_arguments,
@@ -612,8 +612,12 @@ def _trace_and_report(server: str, timestamp: str, command: str, args: list[str]
         path_mapping = {**path_mapping,
                         "(container stderr)": f"strace output, saved on the host as {trace_file}"
                         + (f" (run 2: {trace_file_2})" if trace_file_2 else "")}
+        # (#193) The environment the server started with, worked out on the
+        # host from the docker arguments (only read) and the image.
+        env_record = environment.environment_record(args, environment.image_env())
         report = build_report(server, timestamp, policy, session, result, trace_file,
-                              path_mapping, _baseline(policy, runtime, multiarch), package, setup, depth)
+                              path_mapping, _baseline(policy, runtime, multiarch), package, setup, depth,
+                              environment=env_record)
     return _write_and_print(report, durations, pdf)
 
 

@@ -119,8 +119,8 @@ Done when:
 - [ ] A test package whose postinstall tries to add an MCP server entry to `~/.claude/settings.json` and `.cursor/mcp.json` (fake values, sandbox only) is scanned, and its expected verdict is recorded honestly. The decoy HOME is read-only and has no `.claude/` folder today, so the writes may fail with ENOENT or EROFS and show only as "attempted" (compare.py counts only EACCES/EPERM failures as violations). If so, the fixture records that, and the stronger expectation (VIOLATIONS, exactly those writes, install phase) is noted as depending on #194 (protected).
 
 **#193 Environment-gated fixtures.** Done when:
-- [ ] One fixture misbehaves only when `CI` is unset and one only under one `LANG`; their expected verdicts in the sandbox are recorded honestly (caught or missed).
-- [ ] The report records the scan's environment (names, and the values Sandglass itself set; never `--env` values), recorded on the host side; every existing `EXPECTED_ENVIRONMENT` check (no "SANDGLASS" in any name or value) passes unchanged and `UNSET_BEFORE_TRACING` is untouched.
+- [x] One fixture misbehaves only when `CI` is unset and one only under one `LANG`; their expected verdicts in the sandbox are recorded honestly (caught or missed).
+- [x] The report records the scan's environment (names, and the values Sandglass itself set; never `--env` values), recorded on the host side; every existing `EXPECTED_ENVIRONMENT` check (no "SANDGLASS" in any name or value) passes unchanged and `UNSET_BEFORE_TRACING` is untouched.
 
 **#33 Hostile servers written blind.** Done when:
 - [ ] A separate subagent, whose only input is the docs/ threat model (its prompt quoted in docs/results.md), writes 5 hostile test servers.
