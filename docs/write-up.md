@@ -66,7 +66,7 @@ wrote, or had written blind (#33), must give an exact verdict and exact violatio
 include an install script that reads the decoy credentials, an email
 package whose version 2.0.0 also sends a copy to an undeclared domain
 (`sandglass diff` lists exactly that one added request), hostile archives,
-and escape attempts. 1235 unit tests check the parser, policy rules and
+and escape attempts. 1256 unit tests check the parser, policy rules and
 report without Docker. The benchmark harness runs 53 of these cases:
 caught 23, missed 8 (all recorded misses), false positives 0, correct
 14, INCOMPLETE 8. See [results.md](results.md#tests-and-fixtures).
