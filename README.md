@@ -137,6 +137,10 @@ environment isn't seen. All of them: [docs/limitations.md](https://github.com/na
 
 ## Documentation
 
+- [docs/write-up.md](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/write-up.md): a short write-up: the problem,
+  how Sandglass works, what it found and what it misses.
+- [docs/demo-script.md](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/demo-script.md): a 2-minute demo you can
+  record, with our own test packages and output from a real run.
 - [docs/usage.md](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/usage.md): setup, scanning a package, server setup
   (`--server-arg`, `--env` and the refused `--env` names), tool inputs,
   `--deep`, exit codes.
