@@ -128,7 +128,7 @@ Done when:
 - [x] Each is run; docs/results.md gives every catch and every miss honestly, with method notes.
 
 **#49 Benchmark harness.** Done when:
-- [ ] A script runs Sandglass over the fixture set and writes a per-fixture table; the other scanners' columns are left for the owner (Owner queue), never run here.
+- [x] A script runs Sandglass over the fixture set and writes a per-fixture table; the other scanners' columns are left for the owner (Owner queue), never run here.
 
 ## Phase 6: release
 
