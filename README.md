@@ -186,6 +186,9 @@ environment isn't seen. All of them: [docs/limitations.md](https://github.com/na
 - [docs/release.md](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/release.md): the version number, the release
   workflow, and how Sandglass finds its sandbox image (local, pulled by
   digest, or built).
+- [docs/research/selection.md](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/research/selection.md): how the
+  study picks the servers it scans: the rule, the exclusions, the PyPI
+  ranking query and the limits (`scripts/select_servers.py`).
 
 ## Safety rules
 
