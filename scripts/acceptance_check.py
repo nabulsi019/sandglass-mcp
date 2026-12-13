@@ -1,0 +1,109 @@
+"""Checks for scripts/acceptance.sh (#195): one small command per check.
+
+    python3 -I scripts/acceptance_check.py version  <pyproject.toml>
+    python3 -I scripts/acceptance_check.py git-key  <check_fixtures.py> <owner/repo>
+    python3 -I scripts/acceptance_check.py report   <report.json> <VERDICT>
+    python3 -I scripts/acceptance_check.py diff     <diff.json>
+    python3 -I scripts/acceptance_check.py pdf      <file.pdf>
+
+Standard library only, and it never imports sandglass or check_fixtures.py:
+the acceptance test must judge the installed wheel's output, not the
+checkout's code. Each command prints what it found and exits 1 with the
+reason if the result is wrong.
+"""
+
+import ast
+import json
+import sys
+import tomllib
+from pathlib import Path
+
+# (#29) The postmark-style diff: exactly this record added, nothing removed.
+# The same record as EXPECTED_POSTMARK_DIFF in check_fixtures.py, as
+# (category, phase, kind, target, outcome).
+POSTMARK_ADDED = {("network", "tool-call", "request", "POST copy.example:80", "not allowed")}
+DIFF_FIELDS = ("phase", "kind", "target", "outcome")  # one diff record (sandglass/diff.py FIELDS)
+
+
+def fail(message: str) -> None:
+    print(f"FAIL: {message}")
+    sys.exit(1)
+
+
+def version(pyproject: Path) -> str:
+    """The one version number, from pyproject.toml."""
+    with open(pyproject, "rb") as f:
+        return tomllib.load(f)["project"]["version"]
+
+
+def git_key(check_fixtures: Path, repo: str) -> str:
+    """The commit of the CLEAN `github:<repo>@<commit>` key of EXPECTED_GIT_SCANS,
+    read from check_fixtures.py's source with ast (never imported, never
+    hard-coded here)."""
+    tree = ast.parse(check_fixtures.read_text(encoding="utf-8"))
+    for node in tree.body:
+        if (isinstance(node, ast.Assign) and isinstance(node.value, ast.Dict)
+                and any(isinstance(t, ast.Name) and t.id == "EXPECTED_GIT_SCANS" for t in node.targets)):
+            for key, value in zip(node.value.keys, node.value.values):
+                spec = key.value if isinstance(key, ast.Constant) else None
+                verdict = value.elts[0].value if isinstance(value, ast.Tuple) and value.elts else None
+                if isinstance(spec, str) and spec.startswith(f"github:{repo}@") and verdict == "CLEAN":
+                    return spec.split("@", 1)[1]
+    fail(f"no CLEAN github:{repo}@<commit> key in EXPECTED_GIT_SCANS of {check_fixtures}")
+
+
+def report(path: Path, want: str) -> None:
+    """The JSON report's verdict is `want`."""
+    r = json.loads(path.read_text(encoding="utf-8"))
+    print(f"{path.name}: verdict {r.get('verdict')}, {len(r.get('violations', []))} violations")
+    if r.get("verdict") != want:
+        fail(f"{path.name}: expected verdict {want}, got {r.get('verdict')} "
+             f"(reasons: {r.get('incomplete_reasons')})")
+
+
+def diff_records(d: dict, which: str) -> set:
+    return {(category, *(record[f] for f in DIFF_FIELDS))
+            for category, records in d[which].items() for record in records}
+
+
+def diff(path: Path) -> None:
+    """The postmark diff: exactly POSTMARK_ADDED added, nothing removed."""
+    d = json.loads(path.read_text(encoding="utf-8"))
+    added, removed = diff_records(d, "added"), diff_records(d, "removed")
+    print(f"{path.name}: added {sorted(added)}, removed {sorted(removed)}")
+    if added != POSTMARK_ADDED or removed:
+        fail(f"{path.name}: expected added {sorted(POSTMARK_ADDED)} and nothing removed")
+
+
+def pdf(path: Path) -> None:
+    """A real PDF: the file exists and starts with %PDF."""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(4)
+    except OSError as exc:
+        fail(f"no PDF at {path}: {exc}")
+    print(f"{path.name}: {path.stat().st_size} bytes, starts with {head!r}")
+    if head != b"%PDF":
+        fail(f"{path.name} doesn't start with %PDF")
+
+
+def main(argv: list[str]) -> int:
+    command, args = (argv[0], argv[1:]) if argv else ("", [])
+    if command == "version" and len(args) == 1:
+        print(version(Path(args[0])))
+    elif command == "git-key" and len(args) == 2:
+        print(git_key(Path(args[0]), args[1]))
+    elif command == "report" and len(args) == 2:
+        report(Path(args[0]), args[1])
+    elif command == "diff" and len(args) == 1:
+        diff(Path(args[0]))
+    elif command == "pdf" and len(args) == 1:
+        pdf(Path(args[0]))
+    else:
+        print("\n".join(__doc__.strip().splitlines()[2:7]), file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
