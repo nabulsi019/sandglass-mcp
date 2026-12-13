@@ -37,6 +37,17 @@ got.
   `--env LANG=en_US.UTF-8`) show both sides. The install step of a scan
   runs with a slightly different environment (pip and npm's own), which the
   report doesn't record.
+- **An install that writes into its own project folder isn't reported, and
+  writes into HOME are only "attempted"** (#192). The install may write
+  anywhere under `/package` (the install target) and `/tmp`, so a
+  postinstall script that adds an MCP server entry to the project's
+  `.cursor/mcp.json` (`/package/.cursor/mcp.json`) is allowed and not listed
+  at all. The same script writing `~/.claude/settings.json` fails on the
+  read-only decoy home, which has no `.claude/` folder (`EROFS` for the
+  folder, `ENOENT` for the file), so those writes are only "attempted" and
+  the verdict stays CLEAN. The `sandglass-test-configplanter` fixture
+  records exactly this. Read the "Attempted" list for writes under
+  `/home/sandglass`.
 - **Probes of credential files that don't exist in the decoy home are only
   "attempted".** The decoy home has three fake files: `.aws/credentials`,
   `.ssh/id_rsa` and `.env`. A server that looks for another one (for

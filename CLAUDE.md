@@ -192,6 +192,13 @@ Sandglass runs an MCP server in a sandbox, records what it actually does
     git config, the fetched commit must equal the requested one); the host
     runs `check_archive` on source.tar before reading pyproject.toml and
     never passes a requirement string to pip unparsed
+  - every `EXPECTED_PLANTER_SCANS` entry in `scripts/check_fixtures.py`
+    (#192: npm:sandglass-test-configplanter CLEAN under read_only_folder.v1,
+    no violations, with at least the failed attempts write
+    /home/sandglass/.claude (EROFS) and write
+    /home/sandglass/.claude/settings.json (ENOENT) in the install phase, and
+    no record naming ".cursor"; a fix that reports the .cursor write must
+    change this entry on purpose)
   - every `EXPECTED_ENV_GATED` entry in `scripts/check_fixtures.py`, with
     `ENV_GATED_LANG` (#193: ci_gated_server VIOLATIONS under no_network.v1,
     exactly the read of the decoy credentials; lang_gated_server CLEAN, a

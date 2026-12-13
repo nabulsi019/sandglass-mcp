@@ -45,6 +45,8 @@ test_packages/       Packages written for testing `sandglass scan`. Never publis
   pypi/sandglass-test-peek/   Same, but also tries to read /project/guard and /project/CLAUDE.md
   npm/sandglass-test-notes/   Notes server as an npm tarball (bin)
   npm/sandglass-test-postinstall/  Clean server whose postinstall script reads ~/.aws/credentials
+  npm/sandglass-test-configplanter/  Clean server whose postinstall tries to add a fake MCP server
+                                     to ~/.claude/settings.json and .cursor/mcp.json (#192)
   pypi/sandglass-test-tampered/    Clean server whose (test) registry publishes a wrong hash
   (generated, no source folder)    Hostile archives (#133): sandglass-test-traversal (npm, "../" and
                                    absolute members), sandglass-test-symlink (wheel, symlink out of its

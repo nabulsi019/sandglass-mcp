@@ -75,6 +75,7 @@ comes from. The exact expectations are in the script.
 | `EXPECTED` (with `EXPECTED_DOMAINS`) | 8 | the first fixtures: clean, file reads, listing, a program run, an undeclared domain, Node.js, trace tampering |
 | `EXPECTED_V04` | 1 | a server that exits at startup (missing API key): INCOMPLETE with the reason |
 | `EXPECTED_SCANS` | 8 | `sandglass scan` of our test packages: clean, install-time read, wrong hash, three hostile archives |
+| `EXPECTED_PLANTER_SCANS` | 1 | a postinstall that tries to add a fake MCP server entry to agent configs (#192): CLEAN today, its two HOME writes only attempted (install phase), the `.cursor/mcp.json` write in `/package` not reported |
 | `EXPECTED_POSTMARK_SCANS` | 2 | two versions of one npm package under `listed_domains_only.v1`: 1.0.0 CLEAN, 2.0.0 VIOLATIONS for the undeclared domain it sends a copy to (#28) |
 | `EXPECTED_POLICY_RUNS` | 2 | `read_deny` and symlinks under `no_network.v1` |
 | `EXPECTED_HOSTILE` | 7 | escape attempts: `/proc/self` escapes, untraced clone, io_uring, ptrace, a stalled sink connection |
@@ -100,7 +101,7 @@ comes from. The exact expectations are in the script.
 | `EXPECTED_DIFFS` | 2 | `sandglass diff` of a test package with itself (Python and npm): nothing added or removed, exit 0 (each runs two scans) |
 | `EXPECTED_POSTMARK_DIFF` | 1 | `sandglass diff` of the postmark-style versions (#28) under `listed_domains_only.v1`: exactly the request to the undeclared domain added, nothing removed, exit 1; `POSTMARK_DIFF_MARKDOWN` checks the exact Markdown lines |
 | `check_serve()` (reads `EXPECTED_SCANS`) | 1 | `pypi:sandglass-test-notes@1.0.0` through `sandglass serve` over stdio (#53): doctor, start_scan, scan_status, scan_result; the same verdict and violations as its `EXPECTED_SCANS` entry |
-| **Total** | **70** | |
+| **Total** | **71** | |
 
 `EXPECTED_SCAN_PHASES`, `EXPECTED_SCAN_STOPPED`, `EXPECTED_SCAN_ATTEMPTS`,
 `EXPECTED_HOSTILE_DOMAINS` and `EXPECTED_EXIT_CODES` add checks to the runs
