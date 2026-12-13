@@ -312,10 +312,16 @@ uv run sandglass scan github:<owner>/<repo>@<40-hex commit> --policy <policy.yam
 
 (#190) A server straight from its GitHub repository, at one exact commit:
 the full 40-character hash, lowercase. A branch, tag or short hash is a
-usage error (exit `2`), since it could point at other code tomorrow. v1
-scans **Python repositories only**: a `pyproject.toml` with a
-`[build-system]` table at the root. `sandglass diff` doesn't take `github:`
-specs yet. Only scan repositories you may test.
+usage error (exit `2`), since it could point at other code tomorrow. It
+scans **Python repositories** (#190: a `pyproject.toml` with a
+`[build-system]` table at the root) and **npm repositories** (#215: a
+`package.json` at the root, see "npm repositories" below). The type comes
+from the tar's file names only: `pyproject.toml` at the root makes it a
+Python repository, even if there is a `package.json` too (the report says
+so); else `package.json` makes it an npm one; neither is INCOMPLETE (`no
+pyproject.toml or package.json at the repository's root; not installed`).
+The report's "Package" section names the type. `sandglass diff` doesn't
+take `github:` specs yet. Only scan repositories you may test.
 
 What happens differently from a package scan:
 
@@ -339,9 +345,8 @@ What happens differently from a package scan:
    (`[project.scripts]`) are the entry points. Its dependencies and build
    requirements are downloaded as **wheels only**, like a PyPI scan, each
    rebuilt from its parsed name, extras, versions and marker (the raw text
-   never reaches pip, and `--` comes before them). Refused, INCOMPLETE: no
-   `pyproject.toml` (`v1 scans Python repos (pyproject.toml at the root)
-   only`), no `[build-system]`, dynamic dependencies or scripts, a
+   never reaches pip, and `--` comes before them). Refused, INCOMPLETE:
+   no `[build-system]`, dynamic dependencies or scripts, a
    requirement with a URL (`pkg @ https://...`), a path, an archive name or
    an option, a script name that isn't a plain file name. Markers are judged
    on your machine's platform, as for PyPI scans.
@@ -356,6 +361,42 @@ What happens differently from a package scan:
    requirements only from the downloaded wheels. Then the server runs as for
    a PyPI scan.
 
+**npm repositories** (#215). Steps 1 and 3 are the same; then:
+
+2. **On your machine**: `source.tar` gets the archive check (#133) before
+   anything reads it, then `package.json` is read out of it (one plain file,
+   at most 1 MB). Its `bin` entries are the entry points (each name a plain
+   file name, each path inside the package), run with Node.js. Its
+   `dependencies` are checked one by one (`npm_requirements`): the name a
+   valid npm name (not the package's own, not `mcp-scan`), the range an
+   exact version, one simple range (`^`, `~`, `>=`, `<=`, `>`, `<`, `=`
+   followed by a version) or `*`. Anything else is refused, INCOMPLETE:
+   `file:`, `git+`, `github:`, `owner/repo`, URLs, `npm:` aliases,
+   `workspace:`, `link:`, tarball names (`.tgz`, `.tar`, `.tar.gz`),
+   anything starting with `.` or `-`; and non-empty `optionalDependencies`,
+   `peerDependencies` or `bundle(d)Dependencies`. Each dependency reaches npm
+   only as `name@range`, rebuilt from the checked parts.
+   - With dependencies, the **npm download container** above (#138)
+     downloads them, unchanged: `--ignore-scripts`, npm never runs on your
+     machine, `check_archive` on every cached tarball. `source.tar`'s
+     sha256 is taken before it runs and checked after: a change stops the
+     scan (`unsafe archive source.tar: it changed while the npm download
+     container downloaded the dependencies`). Your machine then writes the
+     scan's own `project/package.json`: each dependency at the exact version
+     the lockfile names (checked again), plus the repository itself as
+     `file:/download/source.tar`. Nothing else is copied from the lockfile
+     unchecked.
+   - Without dependencies, no container runs.
+4. **Install, in the install sandbox**: npm installs `source.tar` (and the
+   cached dependencies) offline, as for an npm package, so the repository's
+   own install scripts (`preinstall`, `install`, `postinstall`) run only
+   there, traced and filtered, in the **install** phase.
+
+With `--registry-dir`, an npm repository that has dependencies is refused
+(INCOMPLETE): its dependencies would have to come from the real registry,
+and Sandglass never falls back to it. `check_fixtures.py` serves them from
+its local npm registry instead.
+
 **Our own test repositories.** With `--registry-dir test_packages/dist`,
 the clone container fetches from a local bare repository instead of GitHub
 (`file://`, `--network none`). `scripts/build_test_packages.py` commits each
@@ -369,6 +410,18 @@ clone left only `commit.txt` and `source.tar`:
 | `github:sandglass-test/notes-repo@7dd9b0ea4a2d3755f8a3fc2389b8708a1ebbd39a` | CLEAN; the commit check matches |
 | `github:sandglass-test/build-peek-repo@42f0d08f466183e17b5fcc4e8441c4d9269bf56c` | VIOLATIONS: 1, its build backend reads `/home/sandglass/.aws/credentials` (the decoy), in the **install** phase; the server itself is clean |
 | `github:sandglass-test/notes-repo@0123456789abcdef0123456789abcdef01234567` | INCOMPLETE: `not found in github:sandglass-test/notes-repo`; never installed or run |
+
+The npm test repositories (#215, `EXPECTED_NPM_GIT_SCANS`) are cloned the
+same way; their dependencies come from the local npm registry
+(`local_npm_registry`), through the download container. The check also
+makes sure the scan left only `commit.txt`, `source.tar` and the download
+container's output on the host:
+
+| Repository | Verdict |
+|---|---|
+| `github:sandglass-test/notes-npm-repo@c2a2e26bfdd76b79401806c925b73ff349b34d1f` | CLEAN; no dependencies, no download container |
+| `github:sandglass-test/install-peek-npm-repo@aee3f21b8e142f680d294de4d95bdcee11396a63` | VIOLATIONS: 1, its npm `install` script reads `/home/sandglass/.aws/credentials` (the decoy), in the **install** phase; the server itself is clean |
+| `github:sandglass-test/deps-npm-repo@d1450b963d480aaeac6778e6592e57745027d2f2` | CLEAN; its dependency `sandglass-test-notes@1.0.0` is downloaded (listed in the report) and installed |
 
 ## Comparing two versions
 

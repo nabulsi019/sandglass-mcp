@@ -1,7 +1,7 @@
 """`sandglass scan <pypi|npm>:<package>@<exact-version>`: get a package ready to run (#19).
 
-Also `sandglass scan github:<owner>/<repo>@<40-hex commit>` (#190, v1: Python
-repositories only), see "Git repositories" below.
+Also `sandglass scan github:<owner>/<repo>@<40-hex commit>` (#190: Python
+repositories; #215: npm repositories), see "Git repositories" below.
 
 The steps, in order (client.run_scan runs them and writes the report):
 
@@ -22,6 +22,9 @@ The steps, in order (client.run_scan runs them and writes the report):
                           throwaway CLONE container, never on the host; only a
                           `git archive` tar of that commit reaches the host
                           folder. The build runs later, in the install sandbox.
+                          (#215) pyproject.toml at the root: a Python repo;
+                          else package.json: an npm repo, its dependencies
+                          through the npm download container.
                   With --registry-dir, our own test packages come from a local
                   folder instead of PyPI/npm (no network at all).
   2a. archives    (#133) every downloaded file is checked member by member
@@ -131,6 +134,8 @@ class Prepared:
     artifact: Path | None = None   # the package's own file (wheel / tarball): its hash is checked (#21)
     labels: dict[Path, str] = field(default_factory=dict)  # name to show for a file (npm cache names are hashes)
     commit: str | None = None  # (#190) github: the commit the clone container fetched (commit.txt)
+    repo_type: str | None = None       # (#215) github: "python" or "npm"
+    repo_type_text: str | None = None  # (#215) github: the repository type, as the report says it
 
 
 def parse_spec(text: str) -> PackageSpec:
@@ -441,19 +446,34 @@ def npm_download_command(spec: PackageSpec) -> list[str]:
     """The npm command the download container runs: fills the npm cache with
     the package and its dependencies. --ignore-scripts: no package code runs
     (_run_download_container refuses a command without it)."""
+    return _npm_download_base() + [f"{spec.name}@{spec.version}"]
+
+
+def _npm_download_base() -> list[str]:
+    """npm install's options in the download container, before the packages."""
     command = ["npm", "install", "--ignore-scripts", "--no-audit", "--no-fund", "--save-exact",
                "--cache", str(NPM_DOWNLOAD_CACHE)]
     if NPM_DOWNLOAD_REGISTRY is not None:
         command += ["--registry", NPM_DOWNLOAD_REGISTRY]
-    return command + [f"{spec.name}@{spec.version}"]
+    return command
 
 
-def npm_download_container_command(spec: PackageSpec, folder: Path) -> tuple[str, list[str]]:
-    """(docker, args) of the download container for this scan (sandbox.npm_download_container_args)."""
+def npm_download_requirements_command(requirements: dict[str, str]) -> list[str]:
+    """(#215) The same npm command for a git repository's dependencies
+    ({name: range}, checked by npm_requirements), each rebuilt as
+    "name@range", never the repository's raw text. They come last, like the
+    one package of npm_download_command; none can start with "-"."""
+    return _npm_download_base() + [f"{name}@{wanted}" for name, wanted in requirements.items()]
+
+
+def npm_download_container_command(spec: PackageSpec, folder: Path,
+                                   command: list[str] | None = None) -> tuple[str, list[str]]:
+    """(docker, args) of the download container for this scan (sandbox.npm_download_container_args).
+    `command`: the npm command to run, npm_download_command(spec) if None."""
     docker = shutil.which("docker") or "docker"
     name = re.sub(r"[^A-Za-z0-9_.-]", "-", f"{folder.name}-{spec.slug}-npm")
     return docker, sandbox.npm_download_container_args(
-        folder, folder.stat().st_gid, NPM_DOWNLOAD_SCRIPT, npm_download_command(spec),
+        folder, folder.stat().st_gid, NPM_DOWNLOAD_SCRIPT, command or npm_download_command(spec),
         NPM_DOWNLOAD_ENV, NPM_DOWNLOAD_NETWORK, name)
 
 
@@ -528,22 +548,39 @@ def _download_npm(spec, folder, registry_dir) -> Prepared:
     if package_json.get("name") != spec.name or package_json.get("version") != spec.version:
         raise ScanError(f"the downloaded package.json says {package_json.get('name')}@"
                         f"{package_json.get('version')}, not {spec.name}@{spec.version}")
-    package_dir = sandbox.CONTAINER_PACKAGE / "node_modules" / spec.name
+    entries = _npm_entries(spec.name, _npm_bins(spec, package_json))
+    return Prepared(spec, folder, files, entries, artifact=artifact, labels=labels)
+
+
+def _npm_entries(package_name: str, bins: dict[str, str]) -> dict[str, str]:
+    """bin name -> the file's path in the container, once installed in
+    /package/node_modules/<package_name>. A path out of the package -> ScanError."""
+    package_dir = sandbox.CONTAINER_PACKAGE / "node_modules" / package_name
     entries = {}
-    for name, target in _npm_bins(spec, package_json).items():
+    for name, target in bins.items():
         target = posixpath.normpath(target)
         if target.startswith(("/", "../")) or target == "..":
             raise ScanError(f"bin {name!r} points outside the package: {target!r}")
         entries[name] = str(package_dir / target)
-    return Prepared(spec, folder, files, entries, artifact=artifact, labels=labels)
+    return entries
 
 
 def _cache_tarballs(spec: PackageSpec, folder: Path) -> tuple[list[Path], dict[Path, str], Path]:
+    """The tarballs npm put in the cache (_lock_tarballs), and the package's own one.
+    Returns (files, their names to show, the package's own tarball)."""
+    files, labels, packages = _lock_tarballs(folder)
+    info = packages.get(f"node_modules/{spec.name}")
+    if not isinstance(info, dict) or "integrity" not in info:
+        raise ScanError(f"the lockfile doesn't list {spec.name}")
+    return files, labels, cache_content_path(folder / "npm-cache", info["integrity"])
+
+
+def _lock_tarballs(folder: Path) -> tuple[list[Path], dict[Path, str], dict]:
     """The tarballs npm put in the cache, found through the lockfile.
 
     npm's cache (cacache) stores each tarball under its own hash, so the
     lockfile's "integrity" of every package says where it is. Returns (files,
-    their names to show, the package's own tarball).
+    their names to show, the lockfile's "packages").
     """
     lock_path = folder / "project" / "package-lock.json"
     # The download container wrote this folder (#138): plain files only, never
@@ -551,8 +588,9 @@ def _cache_tarballs(spec: PackageSpec, folder: Path) -> tuple[list[Path], dict[P
     if not _plain_file_inside(lock_path, folder):
         raise ScanError("the npm download left no package-lock.json (a plain file)")
     lock = json.loads(lock_path.read_text(encoding="utf-8"))
-    files, labels, artifact = [], {}, None
-    for key, info in sorted(lock.get("packages", {}).items()):
+    packages = lock.get("packages", {})
+    files, labels = [], {}
+    for key, info in sorted(packages.items()):
         if not key:
             continue  # "" is the scan's own package.json
         if info.get("link") or str(info.get("resolved", "")).startswith("file:"):
@@ -566,11 +604,7 @@ def _cache_tarballs(spec: PackageSpec, folder: Path) -> tuple[list[Path], dict[P
             raise ScanError(f"{key} is not in the downloaded npm cache (as a plain file)")
         files.append(path)
         labels[path] = f"{key.removeprefix('node_modules/')}@{info.get('version')} (npm cache)"
-        if key == f"node_modules/{spec.name}":
-            artifact = path
-    if artifact is None:
-        raise ScanError(f"the lockfile doesn't list {spec.name}")
-    return files, labels, artifact
+    return files, labels, packages
 
 
 def _plain_file_inside(path: Path, folder: Path) -> bool:
@@ -610,14 +644,20 @@ def _package_json_from_tarball(tarball: Path) -> dict:
 
 def _npm_bins(spec: PackageSpec, package_json: dict) -> dict[str, str]:
     """package.json "bin": a string (named after the package) or {name: path}."""
+    return _package_bins(spec.name, package_json)
+
+
+def _package_bins(package_name: str, package_json: dict) -> dict[str, str]:
+    """_npm_bins for a package known by its name only (#215: a git repository's
+    package.json name)."""
     bins = package_json.get("bin") or {}
     if isinstance(bins, str):
-        return {spec.name.split("/")[-1]: bins}
+        return {package_name.split("/")[-1]: bins}
     return {str(k): str(v) for k, v in bins.items()}
 
 
 # ---------------------------------------------------------------------------
-# Git repositories (#190, v1: Python repositories only)
+# Git repositories (#190: Python repositories; #215: npm repositories)
 # ---------------------------------------------------------------------------
 
 # The clone container. Like the npm download container (#138), it is the
@@ -729,10 +769,12 @@ def git_log_tail(text: str) -> str:
 
 def _download_github(spec, folder, multiarch, registry_dir) -> Prepared:
     """(#190) The repository's tar at the exact commit, through the clone
-    container, plus its dependencies' wheels. git never runs on the host on
-    the repository's objects: the host only checks the tar (check_archive)
-    and reads pyproject.toml out of it. Nothing is built here: the build
-    runs in the install sandbox (install())."""
+    container, plus its dependencies (wheels, or npm tarballs for an npm
+    repository, #215). git never runs on the host on the repository's
+    objects: the host only checks the tar (check_archive) and reads
+    pyproject.toml or package.json out of it. Nothing is built here: the
+    build (and an npm repository's install scripts) runs in the install
+    sandbox (install())."""
     # Group-writable and setgid, as for the npm download container (#138):
     # the container's user gets this folder's group, so it can write here.
     folder.chmod(0o2775)
@@ -762,6 +804,11 @@ def _download_github(spec, folder, multiarch, registry_dir) -> Prepared:
     if not COMMIT_RE.match(commit):
         raise ScanError(f"{GIT_COMMIT_FILE} doesn't hold a commit hash ({commit!r}); not installed")
     check_archive(tar)  # before anything reads it (#133)
+    repo_type, repo_type_text = _repo_type(tar)
+    if repo_type == "npm":  # (#215)
+        prepared = _prepare_npm_repo(spec, folder, tar, registry_dir)
+        prepared.commit, prepared.repo_type_text = commit, repo_type_text
+        return prepared
     pyproject = _pyproject_from_tar(tar)
     requirements = python_requirements(pyproject)
     files = [tar]
@@ -774,17 +821,41 @@ def _download_github(spec, folder, multiarch, registry_dir) -> Prepared:
             check_archive(wheel)
         files += wheels
     entries = {name: str(sandbox.CONTAINER_SITE / "bin" / name) for name in python_scripts(pyproject)}
-    return Prepared(spec, folder, files, entries, artifact=tar, commit=commit)
+    return Prepared(spec, folder, files, entries, artifact=tar, commit=commit,
+                    repo_type="python", repo_type_text=repo_type_text)
+
+
+# (#215) What the report says about the repository's type.
+REPO_TYPE_TEXTS = {
+    "python": "python (pyproject.toml at the root)",
+    "python+npm": "python (pyproject.toml; it wins over package.json)",
+    "npm": "npm (package.json at the root)",
+}
+
+
+def _repo_type(tar: Path) -> tuple[str, str]:
+    """(#215) ("python" or "npm", the report's text), from the checked tar's
+    member NAMES only (nothing is read yet): pyproject.toml at the root
+    makes a Python repository, even if there is a package.json too; else
+    package.json makes an npm one; neither -> ScanError."""
+    try:
+        with tarfile.open(tar, "r:") as archive:
+            names = set(archive.getnames())
+    except (OSError, EOFError, tarfile.TarError) as exc:
+        raise ScanError(f"{GIT_SOURCE_TAR} can't be read ({exc}); not installed") from None
+    has_pyproject, has_package_json = "src/pyproject.toml" in names, "src/package.json" in names
+    if has_pyproject:
+        return "python", REPO_TYPE_TEXTS["python+npm" if has_package_json else "python"]
+    if has_package_json:
+        return "npm", REPO_TYPE_TEXTS["npm"]
+    raise ScanError("no pyproject.toml or package.json at the repository's root; not installed")
 
 
 def _pyproject_from_tar(tar: Path) -> dict:
-    """src/pyproject.toml from the checked tar, read without unpacking anything.
-    v1 scans Python repositories only: no pyproject.toml at the root -> ScanError."""
+    """src/pyproject.toml from the checked tar, read without unpacking anything."""
     try:
         with tarfile.open(tar, "r:") as archive:
             found = [m for m in archive.getmembers() if m.name == "src/pyproject.toml"]
-            if not found:
-                raise ScanError("v1 scans Python repos (pyproject.toml at the root) only; not installed")
             # extractfile() of a link would read another member: one plain file only.
             member = archive.extractfile(found[0]) if len(found) == 1 and found[0].isfile() else None
             if member is None:
@@ -857,6 +928,165 @@ def python_scripts(pyproject: dict) -> list[str]:
         if not SCRIPT_NAME_RE.match(name) or name in (".", ".."):
             raise ScanError(f"script name {name!r} in pyproject.toml is not a plain file name; not installed")
     return names
+
+
+# ---------------------------------------------------------------------------
+# npm repositories (#215): package.json at the root, no pyproject.toml
+# ---------------------------------------------------------------------------
+
+# The dependency ranges v1 takes: an exact version, one simple range (an
+# optional ^ ~ >= <= > < = and a version that starts with a digit), or "*".
+# Everything npm would fetch from somewhere else than the registry is refused:
+# a path ("file:", ".", ".."), a URL, git ("git+", "github:", "owner/repo"),
+# an alias ("npm:"), a workspace or link, a tarball name.
+NPM_RANGE_RE = re.compile(r"^(\*|[\^~]?\d[0-9A-Za-z.+-]*|(>=|<=|>|<|=)\d[0-9A-Za-z.+-]*)$")
+# What npm could take for a tarball file rather than a version ("1.tgz", "^1.0.0.tar").
+NPM_ARCHIVE_SUFFIXES = (".tgz", ".tar", ".tar.gz")
+# The dependency lists v1 refuses if they hold anything (npm would install or
+# check them in ways the download container doesn't cover).
+NPM_REFUSED_DEPENDENCIES = ("optionalDependencies", "peerDependencies",
+                            "bundleDependencies", "bundledDependencies")
+NPM_SCAN_PROJECT = "mcp-scan"  # the name of the scan's own package.json (#159)
+
+
+def _package_json_from_tar(tar: Path) -> dict:
+    """(#215) src/package.json from the checked tar, read without unpacking
+    anything: exactly one plain file, at most MAX_METADATA_BYTES, a JSON object."""
+    try:
+        with tarfile.open(tar, "r:") as archive:
+            found = [m for m in archive.getmembers() if m.name == "src/package.json"]
+            # extractfile() of a link would read another member: one plain file only.
+            member = archive.extractfile(found[0]) if len(found) == 1 and found[0].isfile() else None
+            if member is None:
+                raise ScanError("package.json is not one plain file; not installed")
+            data = json.loads(_read_member(member, "package.json").decode("utf-8"))
+    except (OSError, EOFError, tarfile.TarError, ValueError) as exc:  # JSONDecodeError is a ValueError
+        raise ScanError(f"package.json can't be read ({exc}); not installed") from None
+    if not isinstance(data, dict):
+        raise ScanError("package.json is not a JSON object; not installed")
+    return data
+
+
+def _npm_name_ok(name) -> bool:
+    """An npm package name (NPM_NAME_RE, at most 214 characters)."""
+    # fullmatch: "$" alone would also match before a final newline ("x\n").
+    return isinstance(name, str) and len(name) <= 214 and bool(NPM_NAME_RE.fullmatch(name))
+
+
+def npm_range_ok(wanted) -> bool:
+    """(#215) A dependency range v1 takes (NPM_RANGE_RE), and not a tarball's name."""
+    return (isinstance(wanted, str) and bool(NPM_RANGE_RE.fullmatch(wanted))
+            and not wanted.lower().endswith(NPM_ARCHIVE_SUFFIXES))
+
+
+def npm_requirements(package_json: dict) -> dict[str, str]:
+    """(#215) The repository's "dependencies" as {name: range}, each name and
+    range checked (npm_range_ok), so npm only ever gets "name@range" from
+    the registry. Refused (ScanError, INCOMPLETE): a package name that isn't
+    a valid npm name or is the scan's own ("mcp-scan"), a dependency with
+    an invalid name or the package's own name (or "mcp-scan"), any other
+    range, and non-empty optional, peer or bundled dependencies."""
+    name = package_json.get("name")
+    if not _npm_name_ok(name):
+        raise ScanError(f"package.json's name is not a valid npm package name ({name!r}); not installed")
+    if name == NPM_SCAN_PROJECT:
+        raise ScanError(f"package.json's name is {NPM_SCAN_PROJECT!r}, the name Sandglass gives the "
+                        "scan's own project; not installed")
+    for key in NPM_REFUSED_DEPENDENCIES:
+        if package_json.get(key):
+            raise ScanError(f"package.json has {key}; v1 takes plain dependencies only; not installed")
+    dependencies = package_json.get("dependencies") or {}
+    if not isinstance(dependencies, dict):
+        raise ScanError("package.json's dependencies are not a JSON object; not installed")
+    for dep, wanted in dependencies.items():
+        if not _npm_name_ok(dep) or dep in (name, NPM_SCAN_PROJECT):
+            raise ScanError(f"refused dependency in package.json: {dep!r} is not a valid npm package name "
+                            "(or is the package itself); not installed")
+        if not npm_range_ok(wanted):
+            raise ScanError(f"refused dependency in package.json: {dep!r} wants {wanted!r}; v1 takes an exact "
+                            "version, one simple range (^ ~ >= <= > < =) or *, from the registry only; "
+                            "not installed")
+    return dict(dependencies)
+
+
+def _prepare_npm_repo(spec: PackageSpec, folder: Path, tar: Path, registry_dir: Path | None) -> Prepared:
+    """(#215) An npm repository, after the clone: its dependencies through the
+    npm download container (as for an npm package, #138: --ignore-scripts,
+    npm never runs on the host), then the scan's project/package.json,
+    written here by the host, that installs the repository's tar itself.
+
+    The install sandbox then runs NPM_INSTALL_SCRIPT unchanged: npm installs
+    the tar offline, so the repository's own install scripts run only there,
+    traced (the install phase)."""
+    package_json = _package_json_from_tar(tar)
+    requirements = npm_requirements(package_json)
+    name = package_json["name"]
+    if not isinstance(package_json.get("bin") or {}, (str, dict)):  # e.g. a list or a number
+        raise ScanError("package.json's bin is not a string or an object; not installed")
+    bins = _package_bins(name, package_json)
+    for bin_name in bins:  # each becomes a file name, and is shown in the terminal and the report
+        if not SCRIPT_NAME_RE.fullmatch(bin_name) or bin_name in (".", ".."):
+            raise ScanError(f"refused bin name in package.json: {bin_name!r} is not a plain file name; "
+                            "not installed")
+    entries = _npm_entries(name, bins)
+    project, files, labels, versions = folder / "project", [tar], {}, {}
+    if requirements:
+        if registry_dir is not None and NPM_DOWNLOAD_REGISTRY is None:
+            # Our own test repositories: their dependencies must come from a
+            # local npm registry too, never from the real one.
+            raise ScanError("the repository has npm dependencies, and --registry-dir has no npm registry "
+                            "to download them from (Sandglass never falls back to the real one); "
+                            "not installed")
+        # The download container can write this folder: source.tar must be
+        # exactly the same file afterwards.
+        before = sha256_hex(tar)
+        _run_download_container(*npm_download_container_command(
+            spec, folder, npm_download_requirements_command(requirements)))
+        if not _plain_file_inside(tar, folder) or sha256_hex(tar) != before:
+            raise ScanError(f"unsafe archive {GIT_SOURCE_TAR}: it changed while the npm download container "
+                            "downloaded the dependencies; not installed")
+        cached, labels, packages = _lock_tarballs(folder)
+        for tarball in cached:  # every dependency, before anything reads it (#133)
+            try:
+                check_archive(tarball)
+            except ScanError as exc:  # name the package, not just the cache file's hash
+                raise ScanError(f"{labels[tarball]}: {exc}") from None
+        files += cached
+        # Each dependency at the exact version the lockfile names: our own
+        # (checked) names, and a version checked again, never copied unchecked.
+        for dep in requirements:
+            info = packages.get(f"node_modules/{dep}")
+            version = info.get("version") if isinstance(info, dict) else None
+            if not isinstance(version, str) or not NPM_VERSION_RE.fullmatch(version):
+                raise ScanError(f"the npm download's lockfile has no exact version of the dependency {dep}; "
+                                "not installed")
+            versions[dep] = version
+        # Never write through a symlink the container may have left.
+        if project.is_symlink() or not project.is_dir():
+            raise ScanError("the npm download left no project/ folder (a plain folder); not installed")
+    else:
+        # No dependencies: no container, nothing to download.
+        project.mkdir()
+        (folder / "npm-cache").mkdir()
+    # A neutral name (#159), as for an npm package: it ends up in /package.
+    manifest = {"name": NPM_SCAN_PROJECT, "version": "0.0.0", "private": True,
+                "dependencies": {**versions, name: f"file:{sandbox.CONTAINER_DOWNLOAD}/{GIT_SOURCE_TAR}"}}
+    try:
+        # A new file: unlink first what the container wrote there (a
+        # symlink is removed, never followed).
+        (project / "package.json").unlink(missing_ok=True)
+        (project / "package.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    except OSError as exc:
+        raise ScanError(f"could not write the scan's package.json ({exc}); not installed") from None
+    return Prepared(spec, folder, files, entries, artifact=tar, labels=labels, repo_type="npm")
+
+
+def runtime_for_prepared(prepared: Prepared) -> str:
+    """The runtime that starts the server: "node" for an npm package or an
+    npm repository (#215), else "python"."""
+    if prepared.spec.ecosystem == "npm" or prepared.repo_type == "npm":
+        return "node"
+    return "python"
 
 
 def choose_entry(prepared: Prepared, wanted: str | None) -> tuple[str, str]:
@@ -1050,7 +1280,7 @@ def install(prepared: Prepared, volume: str, trace_file: Path, log_file: Path) -
     if spec.ecosystem == "pypi":
         command, args = sandbox.scan_install_command(volume, prepared.folder, PIP_INSTALL_SCRIPT,
                                                      [f"{spec.name}=={spec.version}"], name=container)
-    elif spec.ecosystem == "github":
+    elif spec.ecosystem == "github" and prepared.repo_type != "npm":
         # (#190) pip builds the repository's tar here, in the sandbox: its
         # build backend runs offline, traced and filtered (the install phase),
         # with build requirements only from /download.
@@ -1058,6 +1288,8 @@ def install(prepared: Prepared, volume: str, trace_file: Path, log_file: Path) -
                                                      [f"{sandbox.CONTAINER_DOWNLOAD}/{GIT_SOURCE_TAR}"],
                                                      name=container)
     else:
+        # An npm package, or (#215) an npm repository: npm installs the
+        # repository's tar (project/package.json's "file:" dependency) here.
         command, args = sandbox.scan_install_command(volume, prepared.folder, NPM_INSTALL_SCRIPT,
                                                      [], env=NPM_ENV, name=container)
     with open(trace_file, "wb") as trace, open(log_file, "wb") as log:

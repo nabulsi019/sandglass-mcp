@@ -771,6 +771,11 @@ def run_scan(spec: scan.PackageSpec, policy_path: Path, registry_dir: Path | Non
             with durations.phase("download"):
                 prepared = scan.download(spec, folder, multiarch, registry_dir)
                 package["files"] = scan.describe_files(prepared)  # each with its sha256
+                if spec.ecosystem == "github":
+                    # (#215) A git repository is Python or npm: its runtime is known only now.
+                    runtime = scan.runtime_for_prepared(prepared)
+                    package["repo_type"] = prepared.repo_type_text
+                    print(f"Repository type: {prepared.repo_type_text}")
                 # The package hash (#21): compared with the registry's before any install.
                 package["hash"] = scan.verify_hash(prepared, registry_dir)
                 h = package["hash"]
@@ -890,8 +895,8 @@ def scan_main(argv: list[str]) -> None:
                     "Exit code: 0 CLEAN, 1 VIOLATIONS, 2 usage error, 3 INCOMPLETE.")
     parser.add_argument("package", help="<pypi|npm>:<package>@<exact-version>, "
                                         "e.g. pypi:mcp-server-fetch@2025.4.7, or "
-                                        "github:<owner>/<repo>@<40-hex commit> (a Python "
-                                        "repository with pyproject.toml at its root)")
+                                        "github:<owner>/<repo>@<40-hex commit> (a Python or npm "
+                                        "repository: pyproject.toml or package.json at its root)")
     parser.add_argument("--policy", type=Path, required=True, help="policy YAML to compare against")
     parser.add_argument("--entry", help="which console script / npm bin starts the server, "
                                         "if the package has several")

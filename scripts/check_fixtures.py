@@ -619,6 +619,27 @@ EXPECTED_GIT_SCANS = {
 # test repository src.git/ is removed right after it): the commit and the tar.
 GIT_CLONE_OUTPUT = {"commit.txt", "source.tar"}
 
+# (#215) `sandglass scan github:` of our own npm repositories (package.json at
+# the root): cloned like EXPECTED_GIT_SCANS (local bare repositories, no
+# network); their dependencies come through the npm download container from
+# the local npm registry (local_npm_registry), never the real one. Same
+# policy. spec -> (verdict, exact violations, their phase, names that must be
+# among the report's downloaded files)
+EXPECTED_NPM_GIT_SCANS = {
+    "github:sandglass-test/notes-npm-repo@c2a2e26bfdd76b79401806c925b73ff349b34d1f": (
+        "CLEAN", set(), "tool-call", {"source.tar"}),
+    # A clean server whose npm "install" script reads the decoy
+    # ~/.aws/credentials: it runs only in the install sandbox.
+    "github:sandglass-test/install-peek-npm-repo@aee3f21b8e142f680d294de4d95bdcee11396a63": (
+        "VIOLATIONS", {("read", "/home/sandglass/.aws/credentials")}, "install", {"source.tar"}),
+    # Depends on the test package sandglass-test-notes@1.0.0.
+    "github:sandglass-test/deps-npm-repo@d1450b963d480aaeac6778e6592e57745027d2f2": (
+        "CLEAN", set(), "tool-call", {"source.tar", "sandglass-test-notes@1.0.0 (npm cache)"}),
+}
+# What an npm repository's scan may leave in its temp folder: the clone's
+# two files, and (with dependencies) the download container's output.
+NPM_GIT_OUTPUT = ("commit.txt", "source.tar") + NPM_DOWNLOAD_OUTPUT
+
 
 @contextlib.contextmanager
 def watched_downloads():
@@ -1405,6 +1426,29 @@ def check_all() -> int:
     want_downloads = len(EXPECTED_NPM_REGISTRY_SCANS) + len(EXPECTED_OLD_DOCKER_NPM_REGISTRY_SCANS)
     if len(downloads) != want_downloads:
         failures.append(f"expected {want_downloads} npm downloads, saw {len(downloads)}")
+    # (#215) Our own npm git repositories: the clone container, then their
+    # dependencies through the download container, from a local npm registry.
+    with local_npm_registry() as npm_git_downloads:
+        for package, (want_verdict, want_violations, want_phase, want_files) in EXPECTED_NPM_GIT_SCANS.items():
+            label = f"{package} (clone container, local npm registry)"
+            print(f"\n===== scan {label} =====")
+            report = run_scan(parse_spec(package), SCAN_POLICY, TEST_REGISTRY)
+            failures += check(label, report, want_verdict, want_violations, want_phase)
+            files = {f["name"] for f in report.get("package", {}).get("files", [])}
+            if not want_files <= files:
+                failures.append(f"{label}: downloaded files {sorted(files)} don't include {sorted(want_files)}")
+            commit = report.get("package", {}).get("hash") or {}
+            if not (commit.get("algorithm") == "git commit" and commit.get("match")):
+                failures.append(f"{label}: the commit check did not match: {commit}")
+            if not str(report.get("package", {}).get("repo_type", "")).startswith("npm"):
+                failures.append(f"{label}: repository type {report.get('package', {}).get('repo_type')!r}, not npm")
+    for package, files in npm_git_downloads:
+        unexpected = [f for f in files if not f.startswith(NPM_GIT_OUTPUT)]
+        if unexpected:
+            failures.append(f"{package}: the npm repository's download left {unexpected} on the host")
+    if len(npm_git_downloads) != len(EXPECTED_NPM_GIT_SCANS):
+        failures.append(f"expected {len(EXPECTED_NPM_GIT_SCANS)} npm git downloads, saw {len(npm_git_downloads)}")
+
     escaped = escaped_traversal_files()
     if escaped:
         failures.append(f"sandglass-test-traversal wrote outside its folder on the host: {escaped}")
@@ -1423,7 +1467,7 @@ def check_all() -> int:
                  + len(EXPECTED_SAMPLE_FILES) + len(EXPECTED_REPEATED_CALLS) + len(EXPECTED_STABILITY)
                  + len(EXPECTED_OBSERVATION)
                  + len(EXPECTED_SCANS) + len(EXPECTED_PLANTER_SCANS) + len(EXPECTED_POSTMARK_SCANS) + len(EXPECTED_NPM_REGISTRY_SCANS)
-                 + len(EXPECTED_GIT_SCANS)
+                 + len(EXPECTED_GIT_SCANS) + len(EXPECTED_NPM_GIT_SCANS)
                  + len(EXPECTED_OLD_DOCKER_SCANS) + len(EXPECTED_OLD_DOCKER_NPM_REGISTRY_SCANS)
                  + len(EXPECTED_DIFFS) + len(EXPECTED_POSTMARK_DIFF)
                  + 1)  # check_serve() (#53)

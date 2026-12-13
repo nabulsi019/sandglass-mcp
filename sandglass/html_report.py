@@ -379,6 +379,8 @@ def _package(r: dict) -> list[str]:
     if not p:
         return []
     lines = [f"Spec: {code(p['spec'])} (from {e(p['source'])})"]
+    if p.get("repo_type"):  # (#215) a git repository: Python or npm
+        lines.append(f"Repository type: {e(p['repo_type'])}")
     install = p.get("install")
     if install:
         status = "timed out" if install["exit_code"] is None else f"exit {install['exit_code']}"

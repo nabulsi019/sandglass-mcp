@@ -96,7 +96,7 @@ Done when:
 **#190 Scan a git repository.** Done when:
 - [x] `sandglass scan github:owner/repo@<40-hex commit>` is accepted; a branch, tag or short hash is a usage error.
 - [x] The clone runs only inside a short-lived clone container hardened like the npm download container (uid 10001, `--read-only`, `--cap-drop ALL`, no-new-privileges, only the scan's temp folder mounted), with `--no-recurse-submodules`, no hooks and no LFS filters; it writes a `git archive` tar of the exact commit. The host never runs git on the repository's objects: it only runs `check_archive` on that tar. `npm_download_container_args` is unchanged.
-- [ ] Any build runs only in the install sandbox, with `--ignore-scripts` for npm downloads and the same archive limits. (v1 is Python repositories only: their build runs in the install sandbox with the same archive limits; the npm half is #215.)
+- [x] Any build runs only in the install sandbox, with `--ignore-scripts` for npm downloads and the same archive limits. (Python repositories in #190; npm repositories in #215: dependencies through the npm download container with `--ignore-scripts`, install scripts only in the install sandbox.)
 - [x] Fixtures use only our own test repo (a local bare repo built by `build_test_packages.py`, no network): one CLEAN, one whose build step reads the decoy credentials (VIOLATIONS, install phase), and a wrong commit (INCOMPLETE).
 
 ## Phase 4: connect
