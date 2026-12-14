@@ -310,7 +310,7 @@ json.dump({"verdict": "CLEAN", "json": "/nonexistent.json"}, open(job["result"],
 def test_a_hostile_report_gives_bounded_escaped_output_without_raw_text():
     hostile_call = {"tool": "read_note", "status": "OK", "result": HOSTILE * 100}
     r = report("VIOLATIONS",
-               violations=[violation("/home/sandglass/" + HOSTILE + "x" * 1_000_000)]
+               violations=[violation("/home/user/" + HOSTILE + "x" * 1_000_000)]
                + [violation(f"/tmp/{i}") for i in range(10_000)],
                exercised=[hostile_call], inputs={"read_note": {"name": HOSTILE}},
                tools=[{"name": "read_note", "description": HOSTILE}],
@@ -427,7 +427,7 @@ def test_violation_reasons_drop_the_opened_path_and_unknown_text():
 def test_diff_of_two_finished_scans_matches_diff_diff(scans, tmp_path, monkeypatch):
     monkeypatch.setattr(client, "REPORTS_DIR", tmp_path / "reports")
     a = report()
-    b = report(violations=[violation("/home/sandglass/.aws/credentials")])
+    b = report(violations=[violation("/home/user/.aws/credentials")])
     b["package"] = {**a["package"], "version": "2.0.0", "spec": "pypi:sandglass-test-x@2.0.0"}
     ids = []
     for r in (a, b):
@@ -466,7 +466,7 @@ def test_diff_of_two_different_packages_is_a_tool_error(scans, tmp_path, monkeyp
 @pytest.mark.parametrize("verdict", ["CLEAN", "VIOLATIONS", "INCOMPLETE"])
 def test_serve_and_the_cli_give_the_same_verdict(verdict, tmp_path, monkeypatch):
     monkeypatch.setattr(client, "REPORTS_DIR", tmp_path / "reports")
-    fake = report(verdict, violations=[violation("/home/sandglass/.aws/credentials")] if verdict == "VIOLATIONS"
+    fake = report(verdict, violations=[violation("/home/user/.aws/credentials")] if verdict == "VIOLATIONS"
                   else [], incomplete_reasons=["no tools were exercised"] if verdict == "INCOMPLETE" else [])
 
     def fake_run_scan(spec, policy, registry_dir=None, *args, **kwargs):
@@ -632,7 +632,7 @@ def test_diff_of_two_scans_under_one_custom_policy(scans, tmp_path, monkeypatch)
     custom = {"name": "custom_notes_folder", "read_allow": ["/data"]}
     checked = policy_check.describe(CUSTOM)
     a = report(policy=custom, policy_check=checked)
-    b = report(policy=custom, policy_check=checked, violations=[violation("/home/sandglass/.aws/credentials")])
+    b = report(policy=custom, policy_check=checked, violations=[violation("/home/user/.aws/credentials")])
     b["package"] = {**a["package"], "version": "2.0.0", "spec": "pypi:sandglass-test-x@2.0.0"}
     ids = []
     for r in (a, b):
@@ -645,7 +645,7 @@ def test_diff_of_two_scans_under_one_custom_policy(scans, tmp_path, monkeypatch)
     got = call(serve.build_server(scans), "diff", {"scan_id_a": ids[0], "scan_id_b": ids[1]}).structured_content
     assert got["exit_code"] == 1
     assert [r["server_chosen"]["target"] for r in got["added"]["files"]["items"]] == \
-           ["/home/sandglass/.aws/credentials"]
+           ["/home/user/.aws/credentials"]
 
 
 def test_every_report_of_a_scan_has_the_policy_check_even_a_stopped_one(tmp_path, monkeypatch):

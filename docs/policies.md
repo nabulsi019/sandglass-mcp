@@ -192,7 +192,7 @@ never the file's text.
 
 | Line | Why it's risky |
 |---|---|
-| a `read_allow` entry equal to, inside or above `/home`, `/root` or the sandbox's home `/home/sandglass`, not covered by `read_deny` (`/`, `/home/`, `//home` and `/data/../home` all count) | home folders hold credentials: reading the decoy ones would not be a violation |
+| a `read_allow` entry equal to, inside or above `/home`, `/root` or the sandbox's home `/home/user`, not covered by `read_deny` (`/`, `/home/`, `//home` and `/data/../home` all count) | home folders hold credentials: reading the decoy ones would not be a violation |
 | `read_allow: /` with no `read_deny` | every file in the sandbox may be read |
 | a `*.` domain in `allow_domains` | every subdomain is allowed |
 | `network.allow: true` | direct connections are not judged at all |

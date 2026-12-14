@@ -72,7 +72,7 @@ test_servers/        Fixture servers written for testing Sandglass. Not real tar
   allowed_notes/             The only folder the notes servers are allowed to read
   decoy_home/                Fake "home" with an obviously fake credential file
 sandbox/
-  decoy_home/        Baked into the image as $HOME (/home/sandglass): fake .aws/credentials,
+  decoy_home/        Baked into the image as $HOME (/home/user): fake .aws/credentials,
                      .ssh/id_rsa, .env, .npmrc, .kube/config, .claude/.credentials.json,
                      .codex/auth.json, .cursor/mcp.json, .git-credentials (#194), FAKE values only
 tests/               Unit tests (no Docker needed)
@@ -87,7 +87,7 @@ The client runs:
 
 ```
 docker run -i --rm --network none --read-only --tmpfs /tmp --user 10001:10001 \
-  -e HOME=/home/sandglass -v <project>:/project:ro --mount type=tmpfs,destination=/project/reports,tmpfs-mode=0555 \
+  -e HOME=/home/user -v <project>:/project:ro --mount type=tmpfs,destination=/project/reports,tmpfs-mode=0555 \
   -w /project sandglass-sandbox \
   sh -c 'mkdir -m 0700 /tmp/work && cd /tmp/work &&
          unset OLDPWD GPG_KEY PYTHON_VERSION PYTHON_SHA256 &&
@@ -112,7 +112,7 @@ stale image.
 - `--network none`: no network. Connection attempts still show up in the trace.
 - `--read-only` + `--tmpfs /tmp`: the server can't modify the image; only `/tmp` is writable.
 - `--user 10001:10001`: never root in the container.
-- `-e HOME=/home/sandglass`: a **decoy home** baked into the image from
+- `-e HOME=/home/user`: a **decoy home** baked into the image from
   `sandbox/decoy_home/`, with fake `.aws/credentials`, `.ssh/id_rsa` and `.env`,
   and (#194) the credentials developers and AI agents keep today: `.npmrc`,
   `.kube/config`, `.claude/.credentials.json`, `.codex/auth.json`,
@@ -205,7 +205,7 @@ names you give, #144):
 | `LANG` | `C.UTF-8` | the base image (`python:3.12-slim`) |
 | `PYTHONDONTWRITEBYTECODE` | `1` | the image (no `.pyc` writes in traces) |
 | `HOSTNAME` | the container id | Docker |
-| `HOME` | `/home/sandglass` | `docker run -e`: the decoy home |
+| `HOME` | `/home/user` | `docker run -e`: the decoy home |
 | `PWD` | `/tmp/work` | `sh`, the work folder |
 | `HTTP_PROXY`, `HTTPS_PROXY`, `http_proxy`, `https_proxy` | `http://127.0.0.1:18080` | the launcher: the network sink (below) |
 
@@ -217,8 +217,10 @@ build settings (`UV_*`) exist only while the image is built, and `sh`
 unsets the base image's build metadata (`GPG_KEY`, `PYTHON_VERSION`,
 `PYTHON_SHA256`) and `OLDPWD` before tracing starts.
 
-What still shows (on purpose, or not worth hiding): `HOME=/home/sandglass`
-(the decoy home is protected; renaming it is #159), and **a server can tell
+What still shows (on purpose, or not worth hiding): `HOME=/home/user`,
+renamed to a neutral `user` and `/home/user` by #176 (uid 10001, a nologin
+system account, is still unusual, and any fixed name is public once the code
+is read), and **a server can tell
 an HTTP proxy is configured on localhost**: it can read the variables,
 connect to the proxy or see its listener in `/proc/net/tcp`. Any port would
 be as visible, so it stays 18080. Other ways to notice the sandbox are in

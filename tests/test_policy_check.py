@@ -138,7 +138,7 @@ def warnings_for(tmp_path, **sections) -> list[str]:
 
 
 @pytest.mark.parametrize("entry, exposed", [
-    ("/home/sandglass", "/home/sandglass"),   # the sandbox's decoy home itself
+    ("/home/user", "/home/user"),   # the sandbox's decoy home itself
     ("/data/../home", "/home"),               # normalised before it is judged
     ("//home", "/home"),
     ("/home/", "/home"),

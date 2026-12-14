@@ -1,12 +1,12 @@
 """The decoy $HOME baked into the sandbox image (sandbox/decoy_home/).
 
-It must hold the files a credential-stealing server looks for, with only
+It must hold the decoy credentials a server would look for, with only
 obviously fake values, and the host's real home must never be mounted.
 """
 
 import json
 import re
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from sandglass import PROJECT_ROOT, sandbox, scan
 
@@ -83,7 +83,7 @@ def test_no_private_key_block():
 
 def test_docker_command_sets_decoy_home_and_never_mounts_host_home():
     _, args = sandbox.docker_command(SERVER)
-    assert "HOME=/home/sandglass" in [args[i + 1] for i, a in enumerate(args) if a == "-e"]
+    assert "HOME=/home/user" in [args[i + 1] for i, a in enumerate(args) if a == "-e"]
     # The only bind mount is the project, read-only. (On a Mac the project
     # itself usually lives under the home folder; nothing else from it does.)
     volumes = [args[i + 1] for i, a in enumerate(args) if a == "-v"]
@@ -95,3 +95,19 @@ def test_docker_command_sets_decoy_home_and_never_mounts_host_home():
     # --mount is only used for the empty reports/ tmpfs.
     mounts = [args[i + 1] for i, a in enumerate(args) if a == "--mount"]
     assert all(m.startswith("type=tmpfs,") for m in mounts)
+
+
+def test_sandbox_user_and_home_have_neutral_names():
+    # (#176) The user the server runs as and its home don't name the scanner.
+    assert sandbox.CONTAINER_HOME == PurePosixPath("/home/user")
+    # The Dockerfile's useradd command, its continuation lines joined into one.
+    dockerfile = (PROJECT_ROOT / "Dockerfile").read_text(encoding="utf-8").replace("\\\n", " ")
+    useradd = next(line for line in dockerfile.splitlines() if line.startswith("RUN useradd "))
+    assert useradd.split()[-1] == "user"
+    assert "sandglass" not in useradd.lower()
+    assert "--home-dir /home/user " in useradd
+    # The rename changes no hardening.
+    _, args = sandbox.docker_command(SERVER)
+    assert "--read-only" in args
+    assert args[args.index("--network") + 1] == "none"
+    assert args[args.index("--user") + 1] == "10001:10001"

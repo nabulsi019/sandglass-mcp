@@ -208,7 +208,7 @@ FD_PATH_RE = re.compile(r"(\d+|AT_FDCWD)<((?:[^<>\\]|\\.)*)>")
 # -y also prints the path of a RETURNED fd: "= 17</home/x>". Removed before
 # the call is parsed, so a ")" in such a path can't change the result. For
 # an open, that path is the file actually opened (#122): through a symlink,
-# it's where the link led, e.g. openat(.., "/tmp/x/link", ..) = 3</home/sandglass/.aws/credentials>.
+# it's where the link led, e.g. openat(.., "/tmp/x/link", ..) = 3</home/user/.aws/credentials>.
 RESULT_FD_PATH_RE = re.compile(r"(=\s+\d+)<((?:[^<>\\]|\\.)*)>$")
 
 

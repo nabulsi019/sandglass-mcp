@@ -182,14 +182,14 @@ def _exposed_homes(entry, read_deny: list) -> list[str]:
     exposed = set()
     for home in HOME_FOLDERS:
         if _is_under(entry, [home]):
-            reachable = entry   # /home/sandglass/notes: that folder
+            reachable = entry   # /home/user/notes: that folder
         elif _is_under(home, [entry]):
             reachable = home    # /: all of /home
         else:
             continue
         if not _is_under(reachable, deny):
             exposed.add(reachable)
-    # /home already says /home/sandglass.
+    # /home already says /home/user.
     return sorted(p for p in exposed if not any(p != q and _is_under(p, [q]) for q in exposed))
 
 
