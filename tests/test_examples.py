@@ -10,7 +10,7 @@ import json
 import re
 import shutil
 
-from sandglass import PROJECT_ROOT, client, compare, diff, html_report
+from sandglass import PROJECT_ROOT, client, compare, diff, html_report, score
 
 spec = importlib.util.spec_from_file_location("make_examples", PROJECT_ROOT / "scripts" / "make_examples.py")
 make_examples = importlib.util.module_from_spec(spec)
@@ -99,6 +99,17 @@ def test_the_diff_example_matches_expected_and_points_at_the_examples():
         assert (PROJECT_ROOT / d[side]["report"]).is_file()
     # The Markdown is the one diff.markdown makes from that JSON.
     assert (EXAMPLES / f"{make_examples.DIFF_STEM}.md").read_text(encoding="utf-8") == diff.markdown(d)
+
+
+def test_every_example_report_has_its_recomputable_finding_score():
+    # (#209) The score in each JSON is the one worked out again from that
+    # JSON; the fixtures in EXPECTED_SCORES have their expected value.
+    for stem in FIXTURE_STEMS + list(POSTMARK_STEMS.values()):
+        report = load(f"{stem}.json")
+        assert report["score"] == score.finding_score(report), stem
+    for fixture, stem in zip(check_fixtures.EXPECTED, FIXTURE_STEMS):
+        if fixture in check_fixtures.EXPECTED_SCORES:
+            assert load(f"{stem}.json")["score"]["value"] == check_fixtures.EXPECTED_SCORES[fixture], fixture
 
 
 def test_no_example_holds_a_host_home_path():

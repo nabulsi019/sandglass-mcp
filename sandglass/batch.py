@@ -42,15 +42,19 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from sandglass import __version__, client, sandbox, scan
+from sandglass import __version__, client, sandbox, scan, score
 from sandglass.compare import COVERAGE_KEYS, COVERAGE_STATUSES, PHASES
 from sandglass.inputs import DEFAULT_MODE, MODES
 from sandglass.policy import PolicyError, check_scan_paths
-from sandglass.trace_parser import EXEC_SYSCALLS, NETWORK_SYSCALLS
+# violation_type, VIOLATION_TYPES and LINK_REASON moved to score.py (#209);
+# imported here so batch.violation_type and the others keep working.
+from sandglass.score import LINK_REASON, VIOLATION_TYPES, violation_type  # noqa: F401
 
-# The dataset's row format. #209 adds a score and makes it 2; rows of both
-# versions can be read, so no file has to be migrated.
-SCHEMA = 1
+# The dataset's row format. #209 made it 2: `score` is filled in and
+# `score_formula` is a new field (and CSV column). Rows of both versions can
+# be read, so no file has to be migrated: a schema-1 row keeps score null.
+# A new score formula means a new schema too.
+SCHEMA = 2
 READABLE_SCHEMAS = (1, 2)
 
 # Every row's fields, in this order (docs/usage.md explains each one).
@@ -61,10 +65,9 @@ ROW_FIELDS = (
     "violations_total", "violation_entries", "violations_by_type", "violations_by_phase",
     "domains", "domains_not_allowed", "dns_names", "programs", "install_programs",
     "coverage", "stability", "observation_events", "durations", "environment",
-    "sandglass_version", "scanned_at", "report", "score",
+    "sandglass_version", "scanned_at", "report", "score", "score_formula",
 )
-# violations_by_type always has these keys, 0 when there are none.
-VIOLATION_TYPES = ("file_read", "file_write", "exec", "network", "other")
+# violations_by_type always has VIOLATION_TYPES as keys, 0 when there are none.
 # Fixed sub-keys of the other dict fields, for the CSV columns.
 # "calls" (every call of every tool) is in deep reports only: empty for quick.
 COVERAGE_FIELDS = tuple(COVERAGE_KEYS.get(s, s.replace(" ", "_")) for s in COVERAGE_STATUSES) + ("total", "calls")
@@ -84,11 +87,6 @@ CSV_COLUMNS = tuple(f"{field}.{key}" if field in DICT_FIELDS else field
 # chosen text (program paths, DNS names) reaches the CSV, so such a cell gets a
 # leading ' and is shown as plain text.
 FORMULA_STARTS = ("=", "+", "-", "@", "\t", "\r", "\n")
-
-# compare.py's reason for a new symlink or hard link that points outside the
-# allowed reads (#122): recorded with the link's mode "write", but nothing was
-# written; it counts as a READ of where the link points.
-LINK_REASON = "linked to a path outside allowed reads"
 
 # Any multiarch triplet will do to check that a policy loads; the real one is
 # asked from the image when the scan runs.
@@ -244,21 +242,6 @@ def host_info() -> dict:
     return {"os": platform.system(), "arch": platform.machine()}
 
 
-def violation_type(record: dict) -> str:
-    """Which VIOLATION_TYPES bucket one violation record goes in, from its
-    real fields `mode` and `syscall`."""
-    mode, syscall = record.get("mode"), record.get("syscall")
-    if mode in ("read", "list") or (record.get("reason") or "").endswith(LINK_REASON):
-        return "file_read"
-    if mode == "write":
-        return "file_write"
-    if syscall in EXEC_SYSCALLS:
-        return "exec"
-    if mode == "domain" or syscall in NETWORK_SYSCALLS:
-        return "network"
-    return "other"  # e.g. an evasion attempt (#84)
-
-
 def _programs(report: dict, install: bool) -> list[str]:
     """The paths of the programs run in (or outside) the install phase,
     without the ones the report explains (a baseline or Sandglass's helpers)."""
@@ -319,7 +302,10 @@ def row_from_report(report: dict, spec: str, policy_path: Path, policy_sha: str,
         "sandglass_version": __version__,
         "scanned_at": report.get("timestamp"),
         "report": str(client.report_path(report)),
-        "score": None,  # reserved for #209
+        # (#209) The finding score, worked out again from the report (so an
+        # older report without a "score" key gets one too); null if INCOMPLETE.
+        "score": score.finding_score(report)["value"],
+        "score_formula": score.FORMULA,
     }
     return {field: row[field] for field in ROW_FIELDS}
 

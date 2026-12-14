@@ -110,6 +110,7 @@ from pathlib import Path
 from mcp.types import CONNECTION_CLOSED, REQUEST_TIMEOUT
 
 from sandglass import dnssink, launcher, netsink, sandbox, stdin_relay
+from sandglass.score import LINK_REASON, WEIGHTS, entry_key, finding_score
 from sandglass.inputs import SAMPLE_DIRS
 from sandglass.policy import InstallBaseline, Policy
 from sandglass.trace_parser import MAX_TRACE_BYTES, NETWORK_SYSCALLS, UNREADABLE, Event, exec_argv
@@ -741,7 +742,7 @@ def compare(events: list[Event], policy: Policy, session: dict, runtime: str = "
             problems = _file_problems(
                 event, allowed, readable,
                 lambda path: _file_reason(event.mode, path, policy.read_deny),
-                "linked to a path outside allowed reads")
+                LINK_REASON)
             if problems and _is_sample_read(event, sample_paths):
                 # (#171) A deep scan read a sample Sandglass itself passed in:
                 # listed apart, never a violation. Anything else is judged below.
@@ -1058,7 +1059,7 @@ def compare_install(events: list[Event], policy: Policy, baseline: InstallBaseli
 
             # Same rules as the server's run (#122): requested and opened path, links.
             for reason, target in _file_problems(event, allowed, readable, reason_for,
-                                                 "install linked to a path outside allowed reads"):
+                                                 f"install {LINK_REASON}"):
                 record(event, reason, _bucket_for_failure_or_success(event), target=target)
         elif event.kind == "probe":
             if not readable(event.target):
@@ -1177,11 +1178,10 @@ def _entries(result: dict) -> dict[tuple, dict]:
     entries: dict[tuple, dict] = {}
     for g in groups:
         # Files, programs and evasions are one entry per event, with no label
-        # of their own: they are named by what was done to what ("read
+        # of their own: entry_key names them by what was done to what ("read
         # /home/sandglass/.aws/credentials"), so the same read twice is one key.
-        first = result["violations"][g["events"][0]]
-        label = g["label"] or f"{first['mode'] or first['syscall']} {first['target']}"
-        entry = entries.setdefault((label, g["phase"]), {"events": []})
+        # The finding score (#209) counts entries by the same key.
+        entry = entries.setdefault(entry_key(g, result["violations"]), {"events": []})
         entry["events"] += g["events"]
     return entries
 
@@ -1243,6 +1243,25 @@ def stability_line(r: dict) -> str | None:
     details = [f"verdicts {s['verdicts'][0]} / {s['verdicts'][1]}"]
     details += [f"only in run {n}: " + ", ".join(s[f"only_in_run_{n}"]) for n in (1, 2) if s[f"only_in_run_{n}"]]
     return f"Stability: {UNSTABLE_LABEL} ({'; '.join(details)})"
+
+
+def score_line(r: dict) -> str | None:
+    """(#209) The finding score in one line, e.g. "Finding score: 6 (3
+    violation entries: file_read 2 × 2, file_write 1 × 2; ...)". None for a
+    report from before #209 (no "score" key), so it renders as it always did."""
+    s = r.get("score")
+    if not s:
+        return None
+    if s["value"] is None:
+        return "Finding score: none (INCOMPLETE scans are not scored)"
+    total = sum(s["entries"].values())
+    parts = ", ".join(f"{kind} {n} × {WEIGHTS[kind]}" for kind, n in s["entries"].items() if n)
+    entries = f"{total} violation {'entry' if total == 1 else 'entries'}" + (f": {parts}" if parts else "")
+    # A score covers only the tools that ran: said whenever that isn't all of them.
+    covers = (f"; covers only what ran: {s['tools_ran']} of {s['tools_total']} tools"
+              if s["tools_total"] == 0 or s["tools_ran"] < s["tools_total"] else "")
+    return (f"Finding score: {s['value']} ({entries}; formula {s['formula']}{covers}; "
+            "higher = more observed outside the policy; it never changes the verdict)")
 
 
 def observation_line(r: dict) -> str | None:
@@ -1694,6 +1713,9 @@ def build_report(server: str, timestamp: str, policy: Policy, session: dict,
         observation = session.get("observation")
         report["observation"] = ({**observation, "events": result.get("observation_events", 0)}
                                  if observation else None)
+    # (#209) Last, from the finished report: the finding score. Reporting
+    # only: the verdict and the exit code never read it back.
+    report["score"] = finding_score(report)
     return report
 
 
@@ -1737,6 +1759,7 @@ def _markdown(r: dict) -> str:
           if r.get("second_run") else []),
         f"- Violations: {len(r['violations'])} · Attempted: {len(r['attempted'])}"
         f" · Probes: {len(r['probes'])}",
+        *([f"- {score_line(r)}"] if score_line(r) else []),  # (#209)
         f"- Note: {r.get('tracing_note', TRACING_NOTE)}",
     ]
     if r.get("server_stopped_note"):

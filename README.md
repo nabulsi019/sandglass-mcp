@@ -122,7 +122,11 @@ self-contained file (no scripts, no external styles, fonts or images; its
 Content-Security-Policy lets it load nothing) with five sections: summary,
 the policy applied, what was checked, violations with evidence, and what
 was NOT tested. Everything that came from the server or its trace is
-HTML-escaped. `--pdf` also writes a PDF of it, if Playwright,
+HTML-escaped. Every report also has a **finding score** (#209): its
+violation entries weighted by type, recomputable from the JSON, null for
+INCOMPLETE, never changing the verdict
+([usage](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/usage.md#finding-score-209)).
+`--pdf` also writes a PDF of it, if Playwright,
 Chrome/Chromium or WeasyPrint is installed; if none works, the run says so
 and still exits with the verdict's code.
 
