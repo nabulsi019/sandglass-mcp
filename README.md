@@ -68,12 +68,13 @@ from. Details: [docs/usage.md](https://github.com/nabulsi019/sandglass-mcp/blob/
 | `sandglass scan github:<owner>/<repo>@<40-hex commit>` | scans a Python or npm repository at one exact commit, cloned in a container, never on your machine ([usage](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/usage.md#scanning-a-git-repository)) |
 | `sandglass diff <spec-A> <spec-B> --policy <file>` | scans two versions and lists the behaviour B added and removed ([usage](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/usage.md#comparing-two-versions)) |
 | `sandglass batch <list.txt> --policy <file>` | scans a list of packages one after another into one dataset file (JSON Lines, CSV export), resuming where it stopped ([usage](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/usage.md#batch-scans-and-the-dataset)) |
+| `sandglass scan ... --inputs-file <file.json>` | also runs tool inputs proposed outside Sandglass (by an assistant or a person), checked by fixed rules, in a separate run reported under "Outside input"; never part of the verdict ([usage](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/usage.md#proposed-inputs---inputs-file)) |
 | `sandglass scan ... --pdf` | also writes a PDF of the HTML report ([usage](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/usage.md#reports-json-markdown-html-and-pdf)) |
 | `sandglass serve` | Sandglass as an MCP server over stdio, for an agent such as Claude Code, with the `/sandglass-scan` skill ([usage](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/usage.md#sandglass-as-an-mcp-server)) |
 | `sandglass --version` | the version ([release](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/release.md)) |
 
 Times are measured, with their sources, in [docs/results.md](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/results.md).
-All options (server arguments, `--env`, `--inputs`, `--deep`) are in
+All options (server arguments, `--env`, `--inputs`, `--inputs-file`, `--deep`) are in
 [docs/usage.md](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/usage.md).
 
 ## What you get

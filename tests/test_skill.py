@@ -106,3 +106,11 @@ def test_skill_custom_policy_flow():
     assert order == sorted(order)
     # The final answer lists the summary and the warnings.
     assert "`policy_summary`, every `policy_warnings`" in body
+
+
+def test_the_skill_proposes_inputs_only_with_the_persons_confirmation():
+    # (#206) Proposed inputs: from tool_arguments only, confirmed, passed as `inputs`.
+    _, body = frontmatter_and_body(SKILL)
+    for text in ("`tool_arguments`", "`inputs`", "confirm", "Never open a", "untrusted data",
+                 "`summary_line`", "part of the verdict"):
+        assert text in body, f"{text!r} is not in the skill"

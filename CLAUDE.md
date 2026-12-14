@@ -247,6 +247,18 @@ Sandglass runs an MCP server in a sandbox, records what it actually does
     scans the job's copy of those bytes); and the warnings of
     `sandglass/policy_check.py`, never dropped from validate_policy,
     scan_result or the report
+  - every `EXPECTED_PROPOSED_INPUTS` entry in `scripts/check_fixtures.py`
+    (#206: proposed_input_server quick CLEAN under no_network.v1 with "1 of 1
+    tool returned errors", without and with
+    `test_servers/proposed_input_server.inputs.json`; with it, still CLEAN and
+    exit 0, and the separate proposed-inputs run under
+    `report["outside_input"]["proposed_inputs"]` shows exactly the read of the
+    decoy credentials, with 1 refused proposal); the rules in
+    `sandglass/inputs.py` (`check_proposal`: the tool's schema, then
+    `unsafe_string_reason`, then the fixed list of `allowed_sample_paths`; a
+    refused proposal is never sent and its values never shown; only fixed
+    refusal reasons); and proposals never change the verdict code: the
+    normal scan alone decides the verdict and exit code
   - every `EXPECTED_SCORES` entry in `scripts/check_fixtures.py` (#209:
     the finding score of good_notes_server 0, overreach_notes_server 2,
     listing_notes_server 4, tamper_trace_server 6, undeclared_domain_server

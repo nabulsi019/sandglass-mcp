@@ -47,12 +47,15 @@ from mcp import ClientSession, StdioServerParameters, stdio_client
 from mcp.shared.exceptions import MCPDeprecationWarning, MCPError
 from mcp.types import REQUEST_TIMEOUT, CallToolResult, TextContent, Tool
 
-from sandglass import (PROJECT_ROOT, __version__, diff, environment, html_report, is_checkout, policy_check,
-                       sandbox, scan)
-from sandglass.compare import (build_report, compare, compare_install, not_run, setup_line, summary_lines,
-                               with_install, with_second_run, write_reports)
-from sandglass.inputs import (DEFAULT_MODE, MAX_VARIANTS, MODES, InputError, arguments_of, build_arguments,
-                              build_inputs, input_variants, sample_path)
+from sandglass import (PROJECT_ROOT, __version__, diff, environment, html_report, is_checkout, outside_input,
+                       policy_check, sandbox, scan)
+from sandglass.compare import (build_report, compare, compare_install, coverage, coverage_summary,
+                               group_violations, not_run, setup_line, summary_lines, with_install,
+                               with_second_run, write_reports)
+from sandglass.inputs import (DEFAULT_MODE, MAX_PROPOSALS_PER_TOOL, MAX_VARIANTS, MODES, TOOL_NOT_LISTED,
+                              InputError, ProposalError, argument_summary, arguments_of, build_arguments,
+                              build_inputs, check_proposal, input_variants, load_proposals_file,
+                              new_pattern_budget, proposed_inputs, sample_path)
 from sandglass.policy import (BASELINE_FILES, Policy, PolicyError, check_scan_paths,
                               load_install_baseline, load_policy)
 from sandglass.trace_parser import parse_trace_file
@@ -69,6 +72,8 @@ def reports_dir(root: Path = PROJECT_ROOT) -> Path:
 REPORTS_DIR = reports_dir()
 # (#172) A deep scan's second run's trace, next to the first (trace.txt).
 TRACE_2_FILENAME = "trace-2.txt"
+# (#206) The proposed-inputs run's trace, next to them.
+PROPOSED_TRACE_FILENAME = "trace-proposed.txt"
 # The work dir in every run's path mapping (#144).
 WORKDIR_MAPPING = {str(sandbox.CONTAINER_WORKDIR): "the server's working directory: "
                                                    "an empty folder in the scratch /tmp (in memory)"}
@@ -177,12 +182,15 @@ def parse_server_env(items: list[str]) -> dict[str, str]:
 
 
 def server_setup(command: list[str], server_args: list[str], server_env: dict,
-                 inputs_mode: str = DEFAULT_MODE, depth: str = DEFAULT_DEPTH) -> dict:
+                 inputs_mode: str = DEFAULT_MODE, depth: str = DEFAULT_DEPTH,
+                 inputs_file: str | None = None) -> dict:
     """The server setup for the report (#144): the arguments as given, the
     environment's NAMES only (values are never recorded), the work dir, the
     input mode (#145), and a command line that reproduces the run, with the
-    values redacted. `--deep` is in that command only for a deep scan (#170)."""
+    values redacted. `--deep` is in that command only for a deep scan (#170),
+    `--inputs-file` only when proposals were given (#206)."""
     full = (command + (["--deep"] if depth == "deep" else []) + ["--inputs", inputs_mode]
+            + ([f"--inputs-file={inputs_file}"] if inputs_file else [])
             + [f"--server-arg={arg}" for arg in server_args]
             + [f"--env={name}=<redacted>" for name in server_env])
     return {"args": list(server_args), "env": list(server_env),
@@ -279,7 +287,8 @@ async def server_answers_ping(session: ClientSession) -> bool:
 
 async def run(params: StdioServerParameters, server_name: str, errlog=sys.stderr,
               session_record: dict | None = None, inputs_mode: str = DEFAULT_MODE,
-              depth: str = DEFAULT_DEPTH, replay: dict | None = None) -> dict:
+              depth: str = DEFAULT_DEPTH, replay: dict | None = None,
+              proposed: dict | None = None) -> dict:
     """Run one MCP session and return a record of what was exercised.
 
     `errlog` receives the subprocess's stderr. In the sandbox that stream is
@@ -294,6 +303,9 @@ async def run(params: StdioServerParameters, server_name: str, errlog=sys.stderr
     Deep calls each tool up to MAX_VARIANTS times, round robin (#172).
     `replay` (deep run 2, #172): run 1's session record; its calls are made
     again in the same order, under run 1's budget.
+    `proposed` (#206, the separate proposed-inputs run only): the loaded
+    proposals. Only the accepted ones are called, under the quick budget,
+    with no observation window.
     """
     if session_record is None:
         session_record = new_session_record()
@@ -313,8 +325,15 @@ async def run(params: StdioServerParameters, server_name: str, errlog=sys.stderr
             for tool in tools:
                 print(f"  - {tool.name}: {tool.description}")
                 print(f"    input schema: {json.dumps(tool.input_schema)}")
-                session_record["tools"].append({"name": tool.name, "description": tool.description})
+                # (#206) "arguments": names, types, required, enum/const and bounds
+                # only, for an outside assistant that proposes inputs.
+                session_record["tools"].append({"name": tool.name, "description": tool.description,
+                                                "arguments": argument_summary(tool.input_schema)})
             print()
+            if proposed is not None:
+                # (#206) The proposed-inputs run: the quick budget, set above.
+                await _proposed_calls(session, tools, session_record, deadline, proposed)
+                return session_record
             if depth == "deep":
                 # (#170) The budget grows with the tool count, counted from here.
                 # Run 2 (#172) gets run 1's budget, whatever it lists now.
@@ -442,9 +461,10 @@ def deep_plan(tools: list[Tool], session_record: dict, inputs_mode: str) -> list
 
 
 async def _deep_calls(session: ClientSession, tools: list[Tool], session_record: dict, deadline: float,
-                      inputs_mode: str, replay: dict | None) -> None:
+                      inputs_mode: str, replay: dict | None, plan: list | None = None) -> None:
     """The deep scan's calls (#172): deep_plan's, or with `replay` (run 1's
     session record, for run 2) exactly run 1's calls in run 1's order.
+    `plan` (#206, the proposed-inputs run): exactly these calls instead.
 
     The same rules as quick for each call: CALL_TIMEOUT_SECONDS, and the
     ping after a timeout (#140). A tool that timed out gets no more calls.
@@ -452,9 +472,9 @@ async def _deep_calls(session: ClientSession, tools: list[Tool], session_record:
     that got no call at all is "not called"; planned calls left out are
     counted in "calls_not_made".
     """
-    if replay is None:
+    if plan is None and replay is None:
         plan = deep_plan(tools, session_record, inputs_mode)
-    else:
+    elif plan is None:
         plan = [(c["tool"], c["variant"], c["inputs"]) for c in replay.get("calls", [])]
     stop_reason = None
     timed_out = set()
@@ -491,6 +511,38 @@ async def _deep_calls(session: ClientSession, tools: list[Tool], session_record:
         if name not in called:
             session_record["not_called"].append({"tool": name, "reason": stop_reason or "time budget"})
     session_record["calls_not_made"] = left
+
+
+async def _proposed_calls(session: ClientSession, tools: list[Tool], session_record: dict, deadline: float,
+                          proposed: dict) -> None:
+    """(#206) The proposed-inputs run's calls. Each proposal is checked
+    against the tool the server listed (inputs.check_proposal); a refused
+    one is recorded with its fixed reason and never sent (its values are
+    never printed). The accepted ones are called like a deep scan's
+    variants ("proposed-1", ...), round robin, with _deep_calls' rules; a
+    tool with no accepted proposal is skipped."""
+    listed = {tool.name: tool for tool in tools}
+    record = session_record["proposed"] = {"sha256": proposed["sha256"], "accepted": {}, "refused": []}
+    accepted: dict[str, list] = {}
+    pattern_budget = new_pattern_budget()  # the pattern checks this whole run may make
+    for name, proposals in proposed["tools"].items():
+        for index, proposal in enumerate(proposals, start=1):
+            tool = listed.get(name)
+            reason = TOOL_NOT_LISTED if tool is None else check_proposal(proposal, tool.input_schema, pattern_budget)
+            if reason:
+                print(f"Proposed input {index} for {diff.terminal(name)}: refused ({reason})")
+                record["refused"].append({"tool": name, "index": index, "reason": reason})
+            else:
+                accepted.setdefault(name, []).append(proposed_inputs(proposal))
+    # In the server's own tool order.
+    accepted = {tool.name: accepted[tool.name] for tool in tools if tool.name in accepted}
+    record["accepted"] = {name: len(inputs) for name, inputs in accepted.items()}
+    for tool in tools:
+        if tool.name not in accepted:
+            session_record["skipped"].append({"tool": tool.name, "reason": "no accepted proposed input"})
+    plan = [(name, f"proposed-{k + 1}", inputs[k]) for k in range(MAX_PROPOSALS_PER_TOOL)
+            for name, inputs in accepted.items() if k < len(inputs)]
+    await _deep_calls(session, tools, session_record, deadline, DEFAULT_MODE, None, plan=plan)
 
 
 # The clock for durations (#156): wall-clock, monotonic, on the host. A name
@@ -549,11 +601,14 @@ def run_host(server_script: Path, inputs_mode: str = DEFAULT_MODE) -> None:
 
 def run_sandboxed(server_script: Path, policy_path: Path, server_args: list[str] = (),
                   server_env: dict | None = None, inputs_mode: str = DEFAULT_MODE,
-                  depth: str = DEFAULT_DEPTH, pdf: bool = False) -> dict:
+                  depth: str = DEFAULT_DEPTH, pdf: bool = False, proposed: dict | None = None,
+                  inputs_file: str | None = None) -> dict:
     """Run the server in Docker under strace, compare, write and return the report.
     `server_args`, `server_env`: --server-arg and --env (#144), already checked.
     `inputs_mode`: --inputs (#145). `depth`: "quick" or "deep" (--deep, #170).
-    `pdf`: also write a PDF of the HTML report (--pdf, #50)."""
+    `pdf`: also write a PDF of the HTML report (--pdf, #50).
+    `proposed` (#206): loaded --inputs-file proposals, run separately after
+    the normal run (see _trace_and_report); `inputs_file`: the file's name."""
     durations = Durations()  # no download or install phase in fixture mode (#156)
     timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     server = server_script.stem
@@ -569,10 +624,14 @@ def run_sandboxed(server_script: Path, policy_path: Path, server_args: list[str]
     server_env = server_env or {}
     setup = server_setup(["sandglass", str(server_script.relative_to(PROJECT_ROOT)),
                           "--policy", str(policy_path), "--sandbox"], server_args, server_env, inputs_mode,
-                         depth)
+                         depth, inputs_file)
     # (#171) A deep run copies the sample files into the work dir first.
     command, args = sandbox.docker_command(server_script, server_args, list(server_env),
                                            samples=depth == "deep")
+    # (#206) The proposed-inputs run: the same command with the sample files
+    # copied in (deep's existing samples=True path), so proposals may name them.
+    proposed_args = (sandbox.docker_command(server_script, server_args, list(server_env), samples=True)[1]
+                     if proposed is not None else None)
     path_mapping = {
         str(sandbox.CONTAINER_PROJECT): f"{PROJECT_ROOT} (read-only)",
         str(sandbox.CONTAINER_REPORTS): "hidden (empty read-only tmpfs)",
@@ -582,7 +641,7 @@ def run_sandboxed(server_script: Path, policy_path: Path, server_args: list[str]
     }
     return _trace_and_report(server, timestamp, command, args, policy, runtime, multiarch,
                              path_mapping, durations, setup=setup, server_env=server_env, depth=depth,
-                             pdf=pdf)
+                             pdf=pdf, proposed=proposed, proposed_args=proposed_args)
 
 
 def _trace_and_report(server: str, timestamp: str, command: str, args: list[str], policy: Policy,
@@ -590,7 +649,8 @@ def _trace_and_report(server: str, timestamp: str, command: str, args: list[str]
                       package: dict | None = None,
                       install: dict | None = None, setup: dict | None = None,
                       server_env: dict | None = None, depth: str = DEFAULT_DEPTH,
-                      pdf: bool = False, checked_policy: dict | None = None) -> dict:
+                      pdf: bool = False, checked_policy: dict | None = None,
+                      proposed: dict | None = None, proposed_args: list[str] | None = None) -> dict:
     """Run the docker command under strace, compare, write and return the report.
 
     Shared by fixture mode (run_sandboxed) and scan mode (run_scan). The
@@ -602,6 +662,9 @@ def _trace_and_report(server: str, timestamp: str, command: str, args: list[str]
     gets the run and analysis phases (#156). `depth`: "quick" or "deep" (#170).
     `pdf`: also write a PDF of the HTML report (#50). `checked_policy`
     (scan mode, #220): policy_check.describe()'s record, for the report.
+    `proposed`, `proposed_args` (#206): the loaded proposals and the docker
+    arguments (with the sample files) of the separate proposed-inputs run,
+    made after the normal run(s) and reported only under "outside_input".
     """
     if setup:
         print(f"Server setup: {setup_line(setup)}")
@@ -645,14 +708,92 @@ def _trace_and_report(server: str, timestamp: str, command: str, args: list[str]
         report = build_report(server, timestamp, policy, session, result, trace_file,
                               path_mapping, _baseline(policy, runtime, multiarch), package, setup, depth,
                               environment=env_record, policy_check=checked_policy)
+    if proposed is not None:
+        # (#206) Only after the verdict is final: the proposals can't change it.
+        # Its time is its own ("seconds" there), never the report's run or
+        # analysis phases. Whatever goes wrong in it, the scan's report is
+        # still written with its own verdict and exit code.
+        started = clock()
+        trace_file = _trace_dir(server, timestamp) / PROPOSED_TRACE_FILENAME
+        try:
+            record = _proposed_run(server, trace_file, command, proposed_args, server_env, policy, runtime,
+                                   proposed, report)
+        except Exception as exc:
+            print(f"Proposed-inputs run failed: {describe_error(exc)}")
+            record = proposed_record(proposed, {"error": describe_error(exc)},
+                                     not_run(f"the proposed-inputs run failed ({type(exc).__name__})"),
+                                     trace_file, report)
+        record["seconds"] = round(clock() - started, 2)
+        report["outside_input"] = {"proposed_inputs": record}
     return _write_and_print(report, durations, pdf)
 
 
+def _proposed_run(server: str, trace_file: Path, command: str, args: list[str], server_env: dict | None,
+                  policy: Policy, runtime: str, proposed: dict, report: dict) -> dict:
+    """(#206) The separate proposed-inputs run: a fresh sandbox container
+    (the same hardening and policy, the sample files copied in), calling
+    only the accepted proposals under the quick budget. Its events are
+    judged by the same compare(), and the result is returned for
+    report["outside_input"]["proposed_inputs"], never for the verdict. If
+    it fails, it is "not completed" there; the scan's verdict stays."""
+    print("\nProposed-inputs run (outside input, not part of the verdict): a fresh container\n")
+    params = StdioServerParameters(command=command, args=args, env=server_env or None)
+    session = _traced_session(params, server, trace_file, DEFAULT_MODE, DEFAULT_DEPTH, proposed=proposed)
+    events, cut_short = parse_trace_file(trace_file, cwd=str(sandbox.CONTAINER_WORKDIR))
+    result = compare(events, policy, session, runtime=runtime, trace_cut_short=cut_short)
+    return proposed_record(proposed, session, result, trace_file, report)
+
+
+def proposed_record(proposed: dict, session: dict, result: dict, trace_file: Path, report: dict) -> dict:
+    """(#206) The proposed-inputs run as report["outside_input"]["proposed_inputs"]:
+    the proposals' sha256, accepted counts per tool, every refusal with its
+    fixed reason, the run's own verdict, violations, calls and coverage, the
+    tools it reached that the normal scan didn't run, and the summary line."""
+    checked = session.get("proposed")  # None if the session failed before the tools were listed
+    if checked is not None and not session.get("calls") and not checked["accepted"]:
+        status = outside_input.NONE_ACCEPTED
+    elif result["verdict"] == "INCOMPLETE" or checked is None:
+        status = outside_input.NOT_COMPLETED
+    else:
+        status = outside_input.COMPLETED
+    cov = coverage(session)
+    normal = {row["tool"]: row["status"] for row in (report.get("coverage") or {}).get("tools", [])}
+    return {
+        "note": outside_input.PROPOSED_NOTE,
+        "sha256": proposed["sha256"],
+        "accepted": (checked or {}).get("accepted", {}),
+        "refused": (checked or {}).get("refused", []),
+        "run": {
+            "status": status,
+            "verdict": result["verdict"],  # this run's own, never the scan's
+            "incomplete_reasons": result["incomplete_reasons"],
+            "violations": result["violations"],
+            "violation_groups": group_violations(result["violations"], result["domains"],
+                                                 result.get("resolvers"), result.get("dns_names")),
+            "attempted": result["attempted"],
+            "domains": result["domains"],
+            "dns_names": result.get("dns_names", []),
+            "exercised": session.get("calls", []),
+            "coverage": cov,
+            "coverage_summary": coverage_summary(cov),
+            "sample_paths": session.get("sample_paths", []),
+            "sample_files_read": result.get("sample_reads", []),
+            "trace_file": str(trace_file),
+            "event_counts": result["event_counts"],
+        },
+        # Tools whose best call here ran normally, but not in the normal scan.
+        "reached": [row["tool"] for row in cov["tools"]
+                    if row["status"] == "ran" and normal.get(row["tool"]) != "ran"],
+        "summary_line": outside_input.proposed_summary_line(status, result["verdict"]),
+    }
+
+
 def _traced_session(params: StdioServerParameters, server: str, trace_file: Path, inputs_mode: str,
-                    depth: str, replay: dict | None = None) -> dict:
+                    depth: str, replay: dict | None = None, proposed: dict | None = None) -> dict:
     """One run of the server: the session's record, with the container's
     stderr (the trace) written straight into `trace_file`. `replay` (deep
-    run 2, #172): run 1's record, whose calls are made again.
+    run 2, #172): run 1's record, whose calls are made again. `proposed`
+    (#206): the proposed-inputs run's proposals.
 
     Any failure (image missing, server crash, timeout) is recorded in the
     record's "error", not raised: the report must still be written, with
@@ -664,6 +805,8 @@ def _traced_session(params: StdioServerParameters, server: str, trace_file: Path
             # run() keeps to the time budget itself (#140); this is only the
             # safety net for a handshake or shutdown that hangs (#170: deep's cap).
             extra = {"replay": replay} if replay is not None else {}
+            if proposed is not None:
+                extra["proposed"] = proposed
             asyncio.run(asyncio.wait_for(run(params, server, trace_out, session, inputs_mode,
                                              **depth_argument(depth), **extra),
                                          session_limit(depth)))
@@ -707,6 +850,8 @@ def _write_and_print(report: dict, durations: Durations, pdf: bool = False) -> d
     # Network events grouped per domain / lookup / address (#141), like the Markdown.
     for line in summary_lines(report):
         print(line)
+    for line in outside_input.terminal_lines(report):  # (#206) never part of the verdict
+        print(line)
     print(f"Report: {_shown(json_path)}")
     print(f"        {_shown(md_path)}")
     if html_path is None:
@@ -747,20 +892,25 @@ def _scan_policy(policy_path: Path, server_path: str, multiarch: str, runtime: s
 def run_scan(spec: scan.PackageSpec, policy_path: Path, registry_dir: Path | None = None,
              entry: str | None = None, server_args: list[str] = (),
              server_env: dict | None = None, inputs_mode: str = DEFAULT_MODE,
-             depth: str = DEFAULT_DEPTH, pdf: bool = False) -> dict:
+             depth: str = DEFAULT_DEPTH, pdf: bool = False, proposed: dict | None = None,
+             inputs_file: str | None = None) -> dict:
     """Download (host), install (sandbox), run and trace one package; return the report.
 
     Any failing step makes a report too, with verdict INCOMPLETE and the reason.
     `server_args`, `server_env`: --server-arg and --env (#144), already checked.
     `inputs_mode`: --inputs (#145). `depth`: "quick" or "deep" (--deep, #170).
     `pdf`: also write a PDF of the HTML report (--pdf, #50).
+    `proposed` (#206): loaded proposals for the separate proposed-inputs run,
+    which uses the same installed package (nothing downloaded again);
+    `inputs_file`: their file's name, for the reproduce command. If the
+    server never runs, the proposals are never run either.
     """
     durations = Durations()  # every phase can happen here (#156)
     server_env = server_env or {}
     setup = server_setup(["sandglass", "scan", str(spec), "--policy", str(policy_path)]
                          + (["--entry", entry] if entry else [])
                          + (["--registry-dir", str(registry_dir)] if registry_dir else []),
-                         server_args, server_env, inputs_mode, depth)
+                         server_args, server_env, inputs_mode, depth, inputs_file)
     timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     multiarch = sandbox.detect_multiarch()
     runtime = "node" if spec.ecosystem == "npm" else "python"
@@ -848,6 +998,10 @@ def run_scan(spec: scan.PackageSpec, policy_path: Path, registry_dir: Path | Non
                 command, args = sandbox.scan_run_command(volume, server_path, runtime,
                                                          server_args, list(server_env),
                                                          samples=depth == "deep")  # (#171)
+                # (#206) The proposed-inputs run: the same volume, with the sample files.
+                proposed_args = (sandbox.scan_run_command(volume, server_path, runtime, server_args,
+                                                          list(server_env), samples=True)[1]
+                                 if proposed is not None else None)
                 path_mapping = {
                     str(sandbox.CONTAINER_PACKAGE): "the installed package (a Docker volume, read-only)",
                     str(sandbox.CONTAINER_PROJECT): "not mounted: the project is never visible to a scan (#20)",
@@ -858,7 +1012,8 @@ def run_scan(spec: scan.PackageSpec, policy_path: Path, registry_dir: Path | Non
                 return _trace_and_report(spec.slug, timestamp, command, args, policy, runtime,
                                          multiarch, path_mapping, durations, package, install=install,
                                          setup=setup, server_env=server_env, depth=depth, pdf=pdf,
-                                         checked_policy=checked_policy)
+                                         checked_policy=checked_policy, proposed=proposed,
+                                         proposed_args=proposed_args)
             finally:
                 sandbox.remove_volume(volume)
         except scan.ScanError as exc:
@@ -885,6 +1040,32 @@ def add_setup_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--deep", action="store_true",
                         help="deep scan (#170): a time budget of 30 s per tool (at least 120 s, "
                              "at most 600 s) instead of the quick scan's 120 s for all calls")
+
+
+def add_inputs_file_argument(parser: argparse.ArgumentParser) -> None:
+    """--inputs-file (#206), for `sandglass scan` and `sandglass <server>`
+    only (not diff or batch)."""
+    parser.add_argument("--inputs-file", type=Path, metavar="FILE.json",
+                        help="tool inputs proposed outside Sandglass (by an assistant or a person): "
+                             '{"version": 1, "tools": {"<tool>": [{<arg>: <value>}, ...]}}. Checked by '
+                             "fixed rules and run in a separate proposed-inputs run, reported under "
+                             '"Outside input"; never part of the verdict')
+
+
+def loaded_inputs_file(parser: argparse.ArgumentParser, path: Path | None) -> dict | None:
+    """--inputs-file's proposals, or a usage error (exit 2) before Docker starts (#206)."""
+    if path is None:
+        return None
+    try:
+        return load_proposals_file(path)
+    except ProposalError as exc:
+        parser.error(f"--inputs-file {path}: {exc}")
+
+
+def proposed_argument(proposed: dict | None, path: Path | None) -> dict:
+    """`proposed=` and `inputs_file=` for a call, only with --inputs-file
+    (#206): without it, run_scan() and run_sandboxed() are called as before."""
+    return {"proposed": proposed, "inputs_file": path.name} if proposed is not None else {}
 
 
 def add_pdf_argument(parser: argparse.ArgumentParser) -> None:
@@ -928,9 +1109,11 @@ def scan_main(argv: list[str]) -> None:
                         help="a local folder of test packages (e.g. test_packages/dist) "
                              "to use instead of PyPI/npm")
     add_setup_arguments(parser)
+    add_inputs_file_argument(parser)
     add_pdf_argument(parser)
     args = parser.parse_args(argv)
     server_env = checked_env(parser, args)
+    proposed = loaded_inputs_file(parser, args.inputs_file)  # (#206) before any download
 
     try:
         spec = scan.parse_spec(args.package)
@@ -950,7 +1133,7 @@ def scan_main(argv: list[str]) -> None:
     try:
         report = run_scan(spec, args.policy, registry_dir, args.entry, args.server_arg, server_env,
                           args.inputs, **depth_argument("deep" if args.deep else DEFAULT_DEPTH),
-                          **pdf_argument(args.pdf))
+                          **pdf_argument(args.pdf), **proposed_argument(proposed, args.inputs_file))
     except sandbox.SandboxError as exc:
         print(f"Sandbox error: {exc}", file=sys.stderr)
         sys.exit(EXIT_CODES["INCOMPLETE"])
@@ -1121,6 +1304,7 @@ def main() -> None:
     parser.add_argument("--sandbox", action="store_true",
                         help="run in Docker under strace and write a report")
     add_setup_arguments(parser)
+    add_inputs_file_argument(parser)
     add_pdf_argument(parser)
     args = parser.parse_args()
     server_env = checked_env(parser, args)
@@ -1130,6 +1314,9 @@ def main() -> None:
         parser.error("--deep needs --sandbox")
     if args.pdf and not args.sandbox:
         parser.error("--pdf needs --sandbox")
+    if args.inputs_file and not args.sandbox:
+        parser.error("--inputs-file needs --sandbox")
+    proposed = loaded_inputs_file(parser, args.inputs_file)  # (#206) before Docker
 
     # The server path is a normal CLI argument, so it's relative to the CWD.
     # (Paths INSIDE the policy file are relative to the project root instead.)
@@ -1148,7 +1335,7 @@ def main() -> None:
         try:
             report = run_sandboxed(server_script, args.policy, args.server_arg, server_env, args.inputs,
                                    **depth_argument("deep" if args.deep else DEFAULT_DEPTH),
-                                   **pdf_argument(args.pdf))
+                                   **pdf_argument(args.pdf), **proposed_argument(proposed, args.inputs_file))
         except sandbox.SandboxError as exc:
             # No sandbox -> nothing observed -> never "clean".
             print(f"Sandbox error: {exc}", file=sys.stderr)

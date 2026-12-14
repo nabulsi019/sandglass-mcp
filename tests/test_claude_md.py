@@ -262,3 +262,13 @@ def test_every_npm_git_scan_is_protected():
     for package in check_fixtures.EXPECTED_NPM_GIT_SCANS:
         assert package.split("@")[0] in PROTECTED, \
             f"EXPECTED_NPM_GIT_SCANS entry {package} is not in CLAUDE.md's protected items"
+
+
+def test_every_proposed_input_fixture_is_protected():
+    # (#206) the proposed-inputs fixture, its file, and the rules proposals pass.
+    for item in ("`EXPECTED_PROPOSED_INPUTS`", "`test_servers/proposed_input_server.inputs.json`",
+                 "`check_proposal`", "`unsafe_string_reason`", "`allowed_sample_paths`",
+                 "proposals never change the verdict code"):
+        assert item in PROTECTED, f"{item!r} is not in CLAUDE.md's protected items"
+    for fixture, _ in check_fixtures.EXPECTED_PROPOSED_INPUTS:
+        assert fixture.removesuffix(".py") in PROTECTED

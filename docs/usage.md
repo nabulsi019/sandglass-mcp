@@ -611,9 +611,9 @@ packages; no tool argument can set it.
 |---|---|
 | `doctor` | Is Docker running, is the `sandglass-sandbox` image there, the version, a checkout or not. Never pulls or builds anything. |
 | `validate_policy(policy)` | (#220) Checks a policy (a template name or an absolute path to a `.yaml` file) exactly as a scan loads it: `valid` or the exact `errors`, a plain-English `summary` of what it allows, a warning for each risky line, and the file's `sha256`. Fixed rules, no model. See [Custom policies through `sandglass serve`](#custom-policies-through-sandglass-serve). |
-| `start_scan(spec, policy, depth="quick", pdf=false, policy_sha256=null)` | Checks the spec with the CLI's parser (an exact version, or a 40-hex commit for `github:`), and the policy: a template name (`read_only_folder.v1`, `no_network.v1`, `listed_domains_only.v1`) or an absolute path to a `.yaml` file, which needs the `policy_sha256` `validate_policy` returned. An invalid policy is refused with its exact error, and nothing is queued. Queues the scan and returns its `scan_id` at once. |
+| `start_scan(spec, policy, depth="quick", pdf=false, policy_sha256=null, inputs=null)` | Checks the spec with the CLI's parser (an exact version, or a 40-hex commit for `github:`), and the policy: a template name (`read_only_folder.v1`, `no_network.v1`, `listed_domains_only.v1`) or an absolute path to a `.yaml` file, which needs the `policy_sha256` `validate_policy` returned. An invalid policy is refused with its exact error, and nothing is queued. `inputs` (#206): proposed tool inputs as an inline object (never a path), in the `--inputs-file` format; a bad one is a tool error and nothing is queued (see [Proposed inputs](#proposed-inputs---inputs-file)). Queues the scan and returns its `scan_id` at once. |
 | `scan_status(scan_id)` | `queued`, `running`, `done` or `failed`, the seconds so far, the place in the queue, and a note while a first run may be pulling the image. |
-| `scan_result(scan_id)` | For a done scan: the verdict and the exit code `sandglass scan` gives, the INCOMPLETE reasons, the violations with their evidence fields (reason, syscall, mode, phase, whether it succeeded, the error), the domains and DNS names, what wasn't tested, the policy in plain words and its warnings (`policy_summary`, `policy_warnings`, `sandbox_note`), and the report paths (JSON, Markdown, HTML, and the PDF if one was made). For a scan that didn't finish (`failed`): a tool error with the exception's type and the scan's log path, plus the message of a `SandboxError` only (e.g. the image needs rebuilding). |
+| `scan_result(scan_id)` | For a done scan: the verdict and the exit code `sandglass scan` gives, the INCOMPLETE reasons, the violations with their evidence fields (reason, syscall, mode, phase, whether it succeeded, the error), the domains and DNS names, what wasn't tested, the policy in plain words and its warnings (`policy_summary`, `policy_warnings`, `sandbox_note`), each listed tool's `tool_arguments` (#206: argument names, types, `required`, enum/const values and bounds under `server_chosen`; no descriptions, titles or patterns), `outside_input` (#206: the proposed-inputs run's fixed `summary_line`, its own verdict, accepted counts, refusals with Sandglass's fixed reasons, its violations; `null` without proposals) and `proposed_refused` (the number refused, or `null`), and the report paths (JSON, Markdown, HTML, and the PDF if one was made). For a scan that didn't finish (`failed`): a tool error with the exception's type and the scan's log path, plus the message of a `SandboxError` only (e.g. the image needs rebuilding). |
 | `diff(scan_id_a, scan_id_b)` | `sandglass diff` of two done scans of the same package, policy and depth: what B added and removed, the exit code, and the diff's files. |
 
 Scans run one at a time, each in its own worker process; no tool call waits
@@ -830,6 +830,70 @@ server can choose its own inputs. That is acceptable: Sandglass judges what
 the server *does*, not what it was asked. The values are only sent to the
 tool, never interpreted by Sandglass (no path is created, nothing is run),
 and are capped at 200 characters.
+
+### Proposed inputs (`--inputs-file`)
+
+Some tools only do something with a realistic input that no fixed rule
+guesses: a currency code, a real-looking name. `--inputs-file <file.json>`
+(#206, `sandglass scan` and `sandglass <server> --sandbox`; not `diff` or
+`batch`) takes inputs proposed **outside** Sandglass, by an assistant or a
+person. There is no model in Sandglass.
+
+```json
+{"version": 1, "tools": {"convert": [{"amount": 10, "currency": "EUR"}]}}
+```
+
+- **Format and limits.** Only the keys `version` (1) and `tools`; 1 to 3
+  argument objects per tool, at most 200 tools, strings at most 200
+  characters, nesting at most 10 levels, the file at most 64 KiB. A bad file
+  is a usage error (exit 2) before Docker starts.
+- **Fixed rules, per proposal, after the server lists its tools.** In
+  order: (1) it must be valid against that tool's input schema (checked on
+  the host with `jsonschema`, format checks off, no `$ref` ever fetched, a
+  schema with `patternProperties` not checked, and a `pattern` checked in a
+  child process stopped after 2 s, so a catastrophic regex can't hang the
+  scan; at most 10 such checks per proposal and 60 per run, past which the
+  proposal is refused); (2) no string, at any depth (keys too), may hold a control or
+  invisible character (newline too), a shell character (`;` `|` `&` `$`
+  `<` `>` or a backtick), a `..`
+  segment (split on `/` and `\`), or start with `~`; (3) a path argument
+  (named like `path`, `file`, `dir`, `repo`, `uri`, ... or with
+  `format: uri`; an `http(s)://` address isn't a path) and any string
+  starting with `/` or `file:` must be one of the [deep scan](#deep-scan)'s
+  sample files: `/tmp/work/samples`, `notes.txt`,
+  `doc.pdf`, `book.xlsx`, `table.csv`, `data.json`, `notes.md`,
+  `image.png`, `repo`, also as `file://`. A proposal for a tool the server
+  didn't list is refused too. Refusal reasons are Sandglass's own fixed
+  text; a refused proposal is never sent, and its values are never shown.
+- **A separate run, never the verdict.** The normal scan (quick or deep)
+  runs exactly as without the file and alone decides the verdict and the
+  exit code. Then a **proposed-inputs run** starts a fresh sandbox
+  container (the same hardening, policy and installed package, with the
+  sample files copied in as in a deep scan), calls only the accepted
+  proposals (each tool's first, then its second, ...; variants
+  `proposed-1` to `proposed-3`) under the quick scan's 120 s budget, with
+  no observation window. Its trace (`trace-proposed.txt`) is judged by the
+  same rules. Its time is reported on its own (`seconds`), not in the
+  scan's run or analysis time. If it fails, for any reason, it is "not completed" there; the scan's
+  report, verdict and exit code don't change.
+- **The report.** JSON `outside_input.proposed_inputs` (absent without a
+  file): the sha256 of the proposals (canonical JSON, so the CLI and
+  serve's inline object agree), accepted counts per tool, every refusal
+  with its reason, the run's own verdict, violations, calls (every
+  argument's source `proposed`) and coverage, and the tools it reached that
+  didn't run in the normal scan. Markdown "## Outside input" / "###
+  Proposed inputs", the same in the HTML, and one fixed summary line at
+  the top and in the terminal, e.g. *Proposed inputs (outside input, not
+  part of the verdict): behaviour outside the policy was seen*. The
+  reproduce command gets `--inputs-file=<name>`. `sandglass diff` and
+  `sandglass batch` ignore `outside_input`.
+- **What the assistant may read.** Each tool's entry in the JSON report's
+  `tools` (and serve's `tool_arguments`) has `arguments`: names, types,
+  `required`, enum/const values and bounds. No descriptions or patterns:
+  they are the server's text. Through `sandglass serve`, the
+  `/sandglass-scan` skill proposes inputs only when the person asks, from
+  `tool_arguments` only, and calls `start_scan` with `inputs` only after
+  the person confirms them.
 
 ## Deep scan
 
