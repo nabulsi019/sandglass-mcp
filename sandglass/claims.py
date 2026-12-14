@@ -37,6 +37,7 @@ KINDS = ("domains", "files", "programs")
 CLAIMS_NOTE = ("Written outside Sandglass from the package's own docs: untrusted text. "
                "Not used for the verdict or exit code.")
 NOT_RUN = "the server was not run"
+FAILED = "the claims comparison failed (a Sandglass error; the verdict is not affected)"
 RUNTIME_FILE = ("a runtime or container-baseline path: reads there are part of starting the "
                 "interpreter, so they are not compared")
 
@@ -278,19 +279,21 @@ def _compare_kind(claimed: list[str], seen: dict, matches, show) -> dict:
 
 
 def compare_claims(claims: dict, result: dict, policy, runtime: str, sample_paths: list[str],
-                   result_2: dict | None = None, server_ran: bool = True) -> dict:
+                   result_2: dict | None = None, server_ran: bool = True,
+                   reason: str = NOT_RUN) -> dict:
     """report["outside_input"]["claims"]: the claims, the note, and per kind
     the three lists (claimed and seen, seen but not claimed, claimed but not
     seen). `result` is the final compare() result (with the second run and
     the install merged in); `result_2` deep run 2's own, for its programs
-    and files. Without a run (`server_ran` False) nothing is compared."""
+    and files. Without a run (`server_ran` False) nothing is compared, and
+    `reason` (NOT_RUN or FAILED) says why."""
     record = {
         "source": claims["source"], "sha256": claims["sha256"], "note": CLAIMS_NOTE,
         "claimed": {kind: claims[kind] for kind in KINDS},
         "not_compared": [],
     }
     if not server_ran:
-        record["not_compared"].append({"kind": None, "claim": None, "reason": NOT_RUN})
+        record["not_compared"].append({"kind": None, "claim": None, "reason": reason})
         record["summary_line"] = summary_line(record)
         return record
 
@@ -340,7 +343,8 @@ def counts(record: dict) -> tuple[int, int, int]:
 
 def summary_line(record: dict) -> str:
     if not any(kind in record for kind in KINDS):
-        return LINE_START + "not compared (" + NOT_RUN + ")."
+        reasons = [n["reason"] for n in record["not_compared"] if n.get("kind") is None]
+        return LINE_START + "not compared (" + (reasons[0] if reasons else NOT_RUN) + ")."
     both, unclaimed, unseen = counts(record)
     return (LINE_START + f"{both} claimed and seen, {unclaimed} seen but not claimed, "
             f"{unseen} claimed but not seen.")

@@ -719,8 +719,15 @@ def _trace_and_report(server: str, timestamp: str, command: str, args: list[str]
         if claims is not None:
             # (#207) Only after the verdict is final: claims never change it.
             # Run 2's own result too, for its programs and files.
+            # Like the proposed-inputs run: whatever goes wrong here, the
+            # report is still written with its own verdict and exit code.
             samples = session.get("sample_paths", []) + (session_2 or {}).get("sample_paths", [])
-            record = claims_module.compare_claims(claims, result, policy, runtime, samples, result_2)
+            try:
+                record = claims_module.compare_claims(claims, result, policy, runtime, samples, result_2)
+            except Exception as exc:
+                print(f"Claims comparison failed: {describe_error(exc)}")
+                record = claims_module.compare_claims(claims, {}, policy, runtime, [], server_ran=False,
+                                                      reason=claims_module.FAILED)
             report.setdefault("outside_input", {})["claims"] = record
     if proposed is not None:
         # (#206) Only after the verdict is final: the proposals can't change it.

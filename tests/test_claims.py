@@ -300,6 +300,38 @@ def test_claims_never_change_the_verdict_and_show_in_every_report(monkeypatch, t
     assert record["summary_line"] in printed
 
 
+def test_a_failing_claims_comparison_keeps_the_report_and_its_verdict(monkeypatch, tmp_path):
+    fake_flow(monkeypatch, tmp_path)
+    real = claims.compare_claims
+
+    def broken(*args, **kwargs):
+        if kwargs.get("server_ran", True):
+            raise RuntimeError("a bug in claims.py")
+        return real(*args, **kwargs)
+    monkeypatch.setattr(claims, "compare_claims", broken)
+    server = PROJECT_ROOT / "test_servers" / "good_notes_server.py"
+    plain = client.run_sandboxed(server, POLICY)
+    report = client.run_sandboxed(server, POLICY, claims=parse_claims(EXAMPLE), claims_file="c.json")
+    assert report["verdict"] == plain["verdict"] == "VIOLATIONS"
+    assert client.EXIT_CODES[report["verdict"]] == 1
+    record = report["outside_input"]["claims"]
+    assert record["not_compared"] == [{"kind": None, "claim": None, "reason": claims.FAILED}]
+    assert claims.FAILED in record["summary_line"]
+    assert (tmp_path / f"{report['server']}_{report['timestamp']}.md").is_file()  # the report was written
+
+
+def test_claims_and_proposed_inputs_sit_side_by_side(monkeypatch, tmp_path):
+    from sandglass.inputs import load_proposals
+    fake_flow(monkeypatch, tmp_path)
+    server = PROJECT_ROOT / "test_servers" / "good_notes_server.py"
+    proposals = load_proposals({"version": 1, "tools": {"read_note": [{"name": "hello.txt"}]}})
+    report = client.run_sandboxed(server, POLICY, proposed=proposals, inputs_file="p.json",
+                                  claims=parse_claims(EXAMPLE), claims_file="c.json")
+    assert set(report["outside_input"]) == {"claims", "proposed_inputs"}
+    md = (tmp_path / f"{report['server']}_{report['timestamp']}.md").read_text(encoding="utf-8")
+    assert md.count("## Outside input") == 1 and "### Proposed inputs" in md and "### Claims" in md
+
+
 def test_the_terminal_line_strips_control_characters():
     record = compare_claims(parse_claims({"source": "x"}), result(), FAKE_POLICY, "python", [])
     record["source"] = "README\x1b[2J"  # as if a report were edited by hand
