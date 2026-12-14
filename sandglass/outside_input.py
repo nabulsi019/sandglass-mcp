@@ -150,12 +150,93 @@ def _proposed_terminal(p: dict) -> list[str]:
 
 
 # ---------------------------------------------------------------------------
+# Claims (#207): what the package says it does, next to what was seen
+# ---------------------------------------------------------------------------
+
+# The record is built by sandglass/claims.py (not imported here: it imports
+# compare.py, which imports this module). Every claimed and seen value is
+# outside or server text, shown only through `show` (code() or <code>+escape).
+CLAIMS_HEADING = "Claims"
+CLAIMS_KINDS = (("domains", "Domains"), ("files", "Files"), ("programs", "Programs"))
+CLAIMS_INSTALL_NOTE = ("The install phase is not compared: only the server's own run "
+                       "(startup, tool calls, observation).")
+MAX_CLAIM_ROWS = 200  # rows per list in Markdown and HTML; the JSON has them all
+
+
+def _claim_lines(c: dict, show, plain) -> list[tuple[str, str]]:
+    """The claims section as (level, text) pairs: level "p" for a line of
+    its own, "h" for a kind's heading, "li" for a list row. `show(value)`
+    renders outside or server text, `plain(text)` Sandglass's own."""
+    out = [("p", plain(c["note"])),
+           ("li", plain("Source (as written outside Sandglass): ") + show(c["source"])),
+           ("li", plain("sha256 of the claims: ") + show(c["sha256"])),
+           ("li", plain(CLAIMS_INSTALL_NOTE))]
+    out += [("li", plain("Not compared: ") + (show(n["claim"]) + ": " if n.get("claim") else "")
+             + plain(n["reason"])) for n in c["not_compared"]]
+    for key, title in CLAIMS_KINDS:
+        if key not in c:
+            continue  # the server never ran: nothing compared
+        kind = c[key]
+
+        def where(row: dict) -> str:
+            return plain(f" ({', '.join(map(str, row['phases']))}" + (", run 2" if row.get("run") == 2 else "") + ")")
+        lists = [
+            ("Claimed and seen", [show(r["claim"]) + ": seen " + ", ".join(show(v) for v in r["seen"]) + where(r)
+                                  for r in kind["claimed_and_seen"]], 0),
+            ("Seen but not claimed", [(plain(r["mode"] + " ") if r.get("mode") else "") + show(r["value"])
+                                      + (plain(" (opened ") + show(r["opened"]) + plain(")") if r.get("opened") else "")
+                                      + where(r) for r in kind["seen_not_claimed"]],
+             kind.get("seen_not_claimed_cut", 0)),
+            ("Claimed but not seen", [show(claim) for claim in kind["claimed_but_not_seen"]], 0),
+        ]
+        out.append(("h", plain(title)))
+        for name, rows, cut in lists:
+            out.append(("p", plain(f"{name}:")))
+            out += [("li", row) for row in rows[:MAX_CLAIM_ROWS]] or [("li", plain("none"))]
+            more = max(0, len(rows) - MAX_CLAIM_ROWS)
+            if more:
+                out.append(("li", plain(f"... and {more} more (all in the JSON)")))
+            if cut:
+                out.append(("li", plain(f"... and {cut} more, counted only (the JSON keeps the first "
+                                        f"{len(rows)})")))
+    return out
+
+
+def _claims_markdown(c: dict) -> list[str]:
+    lines = []
+    for level, text in _claim_lines(c, code, str):
+        if level == "li":
+            lines.append(f"- {text}")
+        else:
+            lines += ["", f"#### {text}" if level == "h" else text, ""]
+    # One blank line between blocks (the subsection heading already ends with one).
+    return [line for i, line in enumerate(lines) if line or (i > 0 and lines[i - 1])]
+
+
+def _claims_html(c: dict) -> list[str]:
+    out, in_list = [], False
+    for level, text in _claim_lines(c, lambda v: f"<code>{_e(v)}</code>", _e):
+        if level == "li" and not in_list:
+            out.append("<ul>")
+        elif level != "li" and in_list:
+            out.append("</ul>")
+        in_list = level == "li"
+        out.append(f"<li>{text}</li>" if level == "li" else f"<h4>{text}</h4>" if level == "h" else f"<p>{text}</p>")
+    return out + (["</ul>"] if in_list else [])
+
+
+def _claims_terminal(c: dict) -> list[str]:
+    return [c["summary_line"], f"  source (outside text): {terminal(c['source'])}"]
+
+
+# ---------------------------------------------------------------------------
 # The section: one place that renders every kind
 # ---------------------------------------------------------------------------
 
-# (report key, "###" heading, Markdown, HTML, terminal). #207 adds "claims".
+# (report key, "###" heading, Markdown, HTML, terminal).
 SUBSECTIONS = [
     ("proposed_inputs", PROPOSED_HEADING, _proposed_markdown, _proposed_html, _proposed_terminal),
+    ("claims", CLAIMS_HEADING, _claims_markdown, _claims_html, _claims_terminal),  # (#207)
 ]
 
 

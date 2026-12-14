@@ -94,6 +94,7 @@ comes from. The exact expectations are in the script.
 | `EXPECTED_SERVER_SETUP` | 3 | `--server-arg`, `--env` and the work folder |
 | `EXPECTED_INPUT_MODES` | 2 | `--inputs described` and `--inputs minimal` |
 | `EXPECTED_PROPOSED_INPUTS` | 2 | a tool that misbehaves only with a currency code proposed outside Sandglass (`--inputs-file`): the verdict stays CLEAN, the separate proposed-inputs run shows the decoy-credentials read, and a `../` proposal is refused (#206) |
+| `EXPECTED_CLAIMS` | 2 | the same runs with a claims file (`--claims-file`): the postmark-style 2.0.0 claims api.example.com and status.example.net but contacts copy.example; aws_credentials_server's claim of `~/.aws/credentials` is claimed and seen; the verdicts are unchanged (#207) |
 | `EXPECTED_ENVIRONMENT` | 2 | the exact environment a Python and a Node server see |
 | `EXPECTED_ENV_GATED` | 3 | servers that misbehave only outside CI (caught) or only under `LANG=en_US.UTF-8` (missed, then caught with `--env`), and the report's record of the environment (#193) |
 | `EXPECTED_PROCESS_FINGERPRINTS` | 1 | no "sandglass" on any process's command line |

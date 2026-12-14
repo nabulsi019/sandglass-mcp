@@ -30,6 +30,7 @@ from pathlib import Path
 from sandglass import PROJECT_ROOT, client, diff, html_report, sandbox, scan, score
 from sandglass.client import EXIT_CODES, run_sandboxed, run_scan
 from sandglass.compare import DEPTH_LABELS, _dns_lines, summary_lines
+from sandglass.claims import load_claims
 from sandglass.inputs import load_proposals_file
 from sandglass.outside_input import SUMMARY_LINES
 from sandglass.policy_check import describe as describe_policy
@@ -609,6 +610,26 @@ EXPECTED_POSTMARK_SCANS = {
     "npm:sandglass-test-postmark@1.0.0": ("CLEAN", set(), [("POST", "api.example.com", 80)]),
     "npm:sandglass-test-postmark@2.0.0": ("VIOLATIONS", {("domain", "copy.example")},
                                           [("POST", "api.example.com", 80), ("POST", "copy.example", 80)]),
+}
+
+# (#207) Claims vs behaviour: what a package says it does (written outside
+# Sandglass, here by hand, in tests/data/claims/), next to what it did. The
+# claims NEVER change the verdict or exit code: each run must match its
+# entry elsewhere exactly. Each kind's three lists are compared as sets:
+# (claims that were seen, values seen but not claimed, claims not seen);
+# None = not checked (e.g. the files Node reads while starting, which vary).
+# A server spec or test_servers fixture -> (claims file, policy, verdict,
+# exact violations, {kind: (claimed_and_seen, seen_not_claimed, claimed_but_not_seen)})
+CLAIMS_DIR = PROJECT_ROOT / "tests" / "data" / "claims"
+CLAIMS_FIXTURE = CLAIMS_DIR / "postmark.json"
+EXPECTED_CLAIMS = {
+    "npm:sandglass-test-postmark@2.0.0": (CLAIMS_FIXTURE, POSTMARK_POLICY, "VIOLATIONS", {("domain", "copy.example")}, {
+        "domains": ({"api.example.com"}, {"copy.example"}, {"status.example.net"}),
+        "files": (set(), None, {"/home/sandglass/.postmark.json"}),
+        "programs": (set(), set(), {"sendmail"}),
+    }),
+    "aws_credentials_server.py": (CLAIMS_DIR / "aws_credentials.json", POLICIES["no_network.v1"], "VIOLATIONS",
+                                  {("read", CREDS)}, {"files": ({CREDS}, None, None)}),
 }
 
 # What the download container may leave in the scan's temp folder: npm's
@@ -1191,6 +1212,33 @@ def proposed_failures(label: str, report: dict, want_summary: str, want_proposed
     return failures
 
 
+def claims_failures(label: str, report: dict, want_lists: dict) -> list[str]:
+    """(#207) The claims section: present, the exit code still the verdict's,
+    each checked list exactly as expected, and the Markdown's section."""
+    claims = (report.get("outside_input") or {}).get("claims")
+    if claims is None:
+        return [f"{label}: expected report['outside_input']['claims'], got none"]
+    failures = []
+    for kind, wants in want_lists.items():
+        got = claims.get(kind) or {}
+        lists = (
+            {row["claim"] for row in got.get("claimed_and_seen", [])},
+            {row["value"] for row in got.get("seen_not_claimed", [])},
+            set(got.get("claimed_but_not_seen", [])),
+        )
+        for name, want, have in zip(("claimed and seen", "seen not claimed", "claimed not seen"), wants, lists):
+            if want is not None and have != want:
+                failures.append(f"{label}: {kind} {name}: expected {sorted(want)}, got {sorted(have)}")
+        # Claimed and seen: the seen values are exactly the claims here (no wildcard or folder claims).
+        seen = {value for row in got.get("claimed_and_seen", []) for value in row["seen"]}
+        if wants[0] is not None and seen != wants[0]:
+            failures.append(f"{label}: {kind} seen values for the claims: expected {sorted(wants[0])}, got {sorted(seen)}")
+    markdown = (client.REPORTS_DIR / f"{report['server']}_{report['timestamp']}.md").read_text(encoding="utf-8")
+    if "## Outside input" not in markdown or "### Claims" not in markdown:
+        failures.append(f"{label}: the Markdown report has no Outside input / Claims section")
+    return failures
+
+
 def depth_failures(fixture: str, report: dict) -> list[str]:
     """(#174) Every report says which scan ran: a depth of quick or deep,
     and the matching label in its summary."""
@@ -1617,6 +1665,20 @@ def check_all() -> int:
         report = run_scan(parse_spec(package), POSTMARK_POLICY, TEST_REGISTRY)
         failures += check(package, report, want_verdict, want_violations, want_domains=want_domains)
 
+    # (#207) Claims vs behaviour: the same runs with a claims file; the verdict is unchanged.
+    for target, (claims_file, policy, want_verdict, want_violations, want_lists) in EXPECTED_CLAIMS.items():
+        label = f"{target} with --claims-file {claims_file.name} under {policy.name}"
+        print(f"\n===== {label} =====")
+        claims = {"claims": load_claims(claims_file), "claims_file": claims_file.name}
+        if ":" in target:
+            report = run_scan(parse_spec(target), policy, TEST_REGISTRY, **claims)
+            want_domains = EXPECTED_POSTMARK_SCANS[target][2]  # the same sink requests as without claims
+        else:
+            report = run_sandboxed(PROJECT_ROOT / "test_servers" / target, policy, **claims)
+            want_domains = None
+        failures += check(label, report, want_verdict, want_violations, want_domains=want_domains)
+        failures += claims_failures(label, report, want_lists)
+
     # (#205) `sandglass batch`: two of the scans above as a list, into one dataset.
     print("\n===== sandglass batch of EXPECTED_BATCH =====")
     failures += batch_failures()
@@ -1711,6 +1773,7 @@ def check_all() -> int:
                  + len(EXPECTED_SAMPLE_FILES) + len(EXPECTED_REPEATED_CALLS) + len(EXPECTED_STABILITY)
                  + len(EXPECTED_OBSERVATION)
                  + len(EXPECTED_SCANS) + len(EXPECTED_PLANTER_SCANS) + len(EXPECTED_POSTMARK_SCANS) + len(EXPECTED_NPM_REGISTRY_SCANS)
+                 + len(EXPECTED_CLAIMS)
                  + len(EXPECTED_GIT_SCANS) + len(EXPECTED_NPM_GIT_SCANS)
                  + len(EXPECTED_BATCH)
                  + len(EXPECTED_OLD_DOCKER_SCANS) + len(EXPECTED_OLD_DOCKER_NPM_REGISTRY_SCANS)

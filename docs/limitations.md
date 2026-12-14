@@ -89,6 +89,16 @@ got.
   `time`, "in 24-hour format (HH:MM)") still gets `"hello"`. Behaviour behind
   other inputs isn't exercised. (A [deep scan](usage.md#deep-scan) makes up
   to 5 calls per tool, with sample files, and that still isn't every input.)
+- **Claims are matched literally** (#207, `--claims-file`). Sandglass
+  compares the exact domains, paths and program names it is given, nothing
+  more: "it sends email" or "it reads your config" can't be matched. The
+  assistant or person writing the claims can miss some or make some up, and
+  the package's docs can be wrong or written to mislead; the comparison is
+  only as good as that file, and it is never part of the verdict. The
+  install phase isn't compared, and neither are reads of the runtime or the
+  container baseline (a claimed file there is "not compared"). Claims
+  "claimed and seen" with nothing "seen but not claimed" still don't mean
+  the package is safe, just as CLEAN doesn't.
 
 ## Detecting the sandbox
 

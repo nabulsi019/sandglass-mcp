@@ -272,3 +272,14 @@ def test_every_proposed_input_fixture_is_protected():
         assert item in PROTECTED, f"{item!r} is not in CLAUDE.md's protected items"
     for fixture, _ in check_fixtures.EXPECTED_PROPOSED_INPUTS:
         assert fixture.removesuffix(".py") in PROTECTED
+
+
+def test_every_claims_fixture_is_protected():
+    # (#207) the claims fixtures, their files, and the rule that claims never change the verdict.
+    for item in ("`EXPECTED_CLAIMS`", "`CLAIMS_FIXTURE`", "`tests/data/claims/postmark.json`",
+                 "`tests/data/claims/aws_credentials.json`", "`parse_claims`",
+                 "claims never change the verdict or exit code"):
+        assert item in PROTECTED, f"{item!r} is not in CLAUDE.md's protected items"
+    for target, (claims_file, *_rest) in check_fixtures.EXPECTED_CLAIMS.items():
+        assert target.removesuffix(".py").split("@")[0] in PROTECTED
+        assert f"`tests/data/claims/{claims_file.name}`" in PROTECTED

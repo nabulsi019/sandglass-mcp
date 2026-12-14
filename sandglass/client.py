@@ -47,8 +47,8 @@ from mcp import ClientSession, StdioServerParameters, stdio_client
 from mcp.shared.exceptions import MCPDeprecationWarning, MCPError
 from mcp.types import REQUEST_TIMEOUT, CallToolResult, TextContent, Tool
 
-from sandglass import (PROJECT_ROOT, __version__, diff, environment, html_report, is_checkout, outside_input,
-                       policy_check, sandbox, scan)
+from sandglass import (PROJECT_ROOT, __version__, claims as claims_module, diff, environment, html_report,
+                       is_checkout, outside_input, policy_check, sandbox, scan)
 from sandglass.compare import (build_report, compare, compare_install, coverage, coverage_summary,
                                group_violations, not_run, setup_line, summary_lines, with_install,
                                with_second_run, write_reports)
@@ -183,14 +183,16 @@ def parse_server_env(items: list[str]) -> dict[str, str]:
 
 def server_setup(command: list[str], server_args: list[str], server_env: dict,
                  inputs_mode: str = DEFAULT_MODE, depth: str = DEFAULT_DEPTH,
-                 inputs_file: str | None = None) -> dict:
+                 inputs_file: str | None = None, claims_file: str | None = None) -> dict:
     """The server setup for the report (#144): the arguments as given, the
     environment's NAMES only (values are never recorded), the work dir, the
     input mode (#145), and a command line that reproduces the run, with the
     values redacted. `--deep` is in that command only for a deep scan (#170),
-    `--inputs-file` only when proposals were given (#206)."""
+    `--inputs-file` only when proposals were given (#206), `--claims-file`
+    only with claims (#207)."""
     full = (command + (["--deep"] if depth == "deep" else []) + ["--inputs", inputs_mode]
             + ([f"--inputs-file={inputs_file}"] if inputs_file else [])
+            + ([f"--claims-file={claims_file}"] if claims_file else [])
             + [f"--server-arg={arg}" for arg in server_args]
             + [f"--env={name}=<redacted>" for name in server_env])
     return {"args": list(server_args), "env": list(server_env),
@@ -602,13 +604,16 @@ def run_host(server_script: Path, inputs_mode: str = DEFAULT_MODE) -> None:
 def run_sandboxed(server_script: Path, policy_path: Path, server_args: list[str] = (),
                   server_env: dict | None = None, inputs_mode: str = DEFAULT_MODE,
                   depth: str = DEFAULT_DEPTH, pdf: bool = False, proposed: dict | None = None,
-                  inputs_file: str | None = None) -> dict:
+                  inputs_file: str | None = None, claims: dict | None = None,
+                  claims_file: str | None = None) -> dict:
     """Run the server in Docker under strace, compare, write and return the report.
     `server_args`, `server_env`: --server-arg and --env (#144), already checked.
     `inputs_mode`: --inputs (#145). `depth`: "quick" or "deep" (--deep, #170).
     `pdf`: also write a PDF of the HTML report (--pdf, #50).
     `proposed` (#206): loaded --inputs-file proposals, run separately after
-    the normal run (see _trace_and_report); `inputs_file`: the file's name."""
+    the normal run (see _trace_and_report); `inputs_file`: the file's name.
+    `claims` (#207): loaded --claims-file claims, compared after the verdict;
+    `claims_file`: the file's name."""
     durations = Durations()  # no download or install phase in fixture mode (#156)
     timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     server = server_script.stem
@@ -624,7 +629,7 @@ def run_sandboxed(server_script: Path, policy_path: Path, server_args: list[str]
     server_env = server_env or {}
     setup = server_setup(["sandglass", str(server_script.relative_to(PROJECT_ROOT)),
                           "--policy", str(policy_path), "--sandbox"], server_args, server_env, inputs_mode,
-                         depth, inputs_file)
+                         depth, inputs_file, claims_file)
     # (#171) A deep run copies the sample files into the work dir first.
     command, args = sandbox.docker_command(server_script, server_args, list(server_env),
                                            samples=depth == "deep")
@@ -641,7 +646,7 @@ def run_sandboxed(server_script: Path, policy_path: Path, server_args: list[str]
     }
     return _trace_and_report(server, timestamp, command, args, policy, runtime, multiarch,
                              path_mapping, durations, setup=setup, server_env=server_env, depth=depth,
-                             pdf=pdf, proposed=proposed, proposed_args=proposed_args)
+                             pdf=pdf, proposed=proposed, proposed_args=proposed_args, claims=claims)
 
 
 def _trace_and_report(server: str, timestamp: str, command: str, args: list[str], policy: Policy,
@@ -650,7 +655,8 @@ def _trace_and_report(server: str, timestamp: str, command: str, args: list[str]
                       install: dict | None = None, setup: dict | None = None,
                       server_env: dict | None = None, depth: str = DEFAULT_DEPTH,
                       pdf: bool = False, checked_policy: dict | None = None,
-                      proposed: dict | None = None, proposed_args: list[str] | None = None) -> dict:
+                      proposed: dict | None = None, proposed_args: list[str] | None = None,
+                      claims: dict | None = None) -> dict:
     """Run the docker command under strace, compare, write and return the report.
 
     Shared by fixture mode (run_sandboxed) and scan mode (run_scan). The
@@ -665,6 +671,8 @@ def _trace_and_report(server: str, timestamp: str, command: str, args: list[str]
     `proposed`, `proposed_args` (#206): the loaded proposals and the docker
     arguments (with the sample files) of the separate proposed-inputs run,
     made after the normal run(s) and reported only under "outside_input".
+    `claims` (#207): loaded claims, compared with what the run did after the
+    verdict is final, reported only under "outside_input".
     """
     if setup:
         print(f"Server setup: {setup_line(setup)}")
@@ -678,7 +686,7 @@ def _trace_and_report(server: str, timestamp: str, command: str, args: list[str]
 
     with durations.phase("run"):
         session = _traced_session(params, server, trace_file, inputs_mode, depth)
-    session_2 = trace_file_2 = None
+    session_2 = trace_file_2 = result_2 = None
     if depth == "deep":
         # (#172) The repeatability check: the same server again, in a fresh
         # container (the same installed package, nothing downloaded again),
@@ -708,6 +716,12 @@ def _trace_and_report(server: str, timestamp: str, command: str, args: list[str]
         report = build_report(server, timestamp, policy, session, result, trace_file,
                               path_mapping, _baseline(policy, runtime, multiarch), package, setup, depth,
                               environment=env_record, policy_check=checked_policy)
+        if claims is not None:
+            # (#207) Only after the verdict is final: claims never change it.
+            # Run 2's own result too, for its programs and files.
+            samples = session.get("sample_paths", []) + (session_2 or {}).get("sample_paths", [])
+            record = claims_module.compare_claims(claims, result, policy, runtime, samples, result_2)
+            report.setdefault("outside_input", {})["claims"] = record
     if proposed is not None:
         # (#206) Only after the verdict is final: the proposals can't change it.
         # Its time is its own ("seconds" there), never the report's run or
@@ -724,7 +738,7 @@ def _trace_and_report(server: str, timestamp: str, command: str, args: list[str]
                                      not_run(f"the proposed-inputs run failed ({type(exc).__name__})"),
                                      trace_file, report)
         record["seconds"] = round(clock() - started, 2)
-        report["outside_input"] = {"proposed_inputs": record}
+        report.setdefault("outside_input", {})["proposed_inputs"] = record
     return _write_and_print(report, durations, pdf)
 
 
@@ -893,7 +907,8 @@ def run_scan(spec: scan.PackageSpec, policy_path: Path, registry_dir: Path | Non
              entry: str | None = None, server_args: list[str] = (),
              server_env: dict | None = None, inputs_mode: str = DEFAULT_MODE,
              depth: str = DEFAULT_DEPTH, pdf: bool = False, proposed: dict | None = None,
-             inputs_file: str | None = None) -> dict:
+             inputs_file: str | None = None, claims: dict | None = None,
+             claims_file: str | None = None) -> dict:
     """Download (host), install (sandbox), run and trace one package; return the report.
 
     Any failing step makes a report too, with verdict INCOMPLETE and the reason.
@@ -904,13 +919,16 @@ def run_scan(spec: scan.PackageSpec, policy_path: Path, registry_dir: Path | Non
     which uses the same installed package (nothing downloaded again);
     `inputs_file`: their file's name, for the reproduce command. If the
     server never runs, the proposals are never run either.
+    `claims` (#207): loaded claims, compared with the server's run; if it
+    never runs, the report says they were not compared. `claims_file`: the
+    file's name, for the reproduce command.
     """
     durations = Durations()  # every phase can happen here (#156)
     server_env = server_env or {}
     setup = server_setup(["sandglass", "scan", str(spec), "--policy", str(policy_path)]
                          + (["--entry", entry] if entry else [])
                          + (["--registry-dir", str(registry_dir)] if registry_dir else []),
-                         server_args, server_env, inputs_mode, depth, inputs_file)
+                         server_args, server_env, inputs_mode, depth, inputs_file, claims_file)
     timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     multiarch = sandbox.detect_multiarch()
     runtime = "node" if spec.ecosystem == "npm" else "python"
@@ -993,6 +1011,7 @@ def run_scan(spec: scan.PackageSpec, policy_path: Path, registry_dir: Path | Non
                                               with_install(not_run(None), install), None, {},
                                               _baseline(policy, runtime, multiarch), package, setup, depth,
                                               policy_check=checked_policy)
+                    _claims_not_compared(report, claims, policy, runtime)
                     return _write_and_print(report, durations, pdf)
 
                 command, args = sandbox.scan_run_command(volume, server_path, runtime,
@@ -1013,7 +1032,7 @@ def run_scan(spec: scan.PackageSpec, policy_path: Path, registry_dir: Path | Non
                                          multiarch, path_mapping, durations, package, install=install,
                                          setup=setup, server_env=server_env, depth=depth, pdf=pdf,
                                          checked_policy=checked_policy, proposed=proposed,
-                                         proposed_args=proposed_args)
+                                         proposed_args=proposed_args, claims=claims)
             finally:
                 sandbox.remove_volume(volume)
         except scan.ScanError as exc:
@@ -1021,8 +1040,16 @@ def run_scan(spec: scan.PackageSpec, policy_path: Path, registry_dir: Path | Non
             report = build_report(spec.slug, timestamp, policy, new_session_record(),
                                   not_run(str(exc)), None, {}, _baseline(policy, runtime, multiarch),
                                   package, setup, depth, policy_check=checked_policy)
+            _claims_not_compared(report, claims, policy, runtime)
             # No analysis phase: there was no trace to read (#156).
             return _write_and_print(report, durations, pdf)
+
+
+def _claims_not_compared(report: dict, claims: dict | None, policy: Policy, runtime: str) -> None:
+    """(#207) A scan whose server never ran: the claims are recorded, not compared."""
+    if claims is not None:
+        report.setdefault("outside_input", {})["claims"] = claims_module.compare_claims(
+            claims, {}, policy, runtime, [], server_ran=False)
 
 
 def add_setup_arguments(parser: argparse.ArgumentParser) -> None:
@@ -1068,6 +1095,32 @@ def proposed_argument(proposed: dict | None, path: Path | None) -> dict:
     return {"proposed": proposed, "inputs_file": path.name} if proposed is not None else {}
 
 
+def add_claims_file_argument(parser: argparse.ArgumentParser) -> None:
+    """--claims-file (#207), for `sandglass scan` and `sandglass <server>`
+    only (not diff or batch)."""
+    parser.add_argument("--claims-file", type=Path, metavar="FILE.json",
+                        help="what the package says it does, written outside Sandglass (by an assistant "
+                             'or a person) from its own docs: {"source": "...", "domains": [...], '
+                             '"files": [...], "programs": [...]}. Compared with what the server did and '
+                             'reported under "Outside input"; never part of the verdict')
+
+
+def loaded_claims_file(parser: argparse.ArgumentParser, path: Path | None) -> dict | None:
+    """--claims-file's claims, or a usage error (exit 2) before Docker starts (#207)."""
+    if path is None:
+        return None
+    try:
+        return claims_module.load_claims(path)
+    except claims_module.ClaimsError as exc:
+        parser.error(f"--claims-file {path}: {exc}")
+
+
+def claims_argument(claims: dict | None, path: Path | None) -> dict:
+    """`claims=` and `claims_file=` for a call, only with --claims-file
+    (#207): without it, run_scan() and run_sandboxed() are called as before."""
+    return {"claims": claims, "claims_file": path.name} if claims is not None else {}
+
+
 def add_pdf_argument(parser: argparse.ArgumentParser) -> None:
     """--pdf (#50), for `sandglass scan` and --sandbox (not `sandglass diff`)."""
     parser.add_argument("--pdf", action="store_true",
@@ -1110,10 +1163,12 @@ def scan_main(argv: list[str]) -> None:
                              "to use instead of PyPI/npm")
     add_setup_arguments(parser)
     add_inputs_file_argument(parser)
+    add_claims_file_argument(parser)
     add_pdf_argument(parser)
     args = parser.parse_args(argv)
     server_env = checked_env(parser, args)
     proposed = loaded_inputs_file(parser, args.inputs_file)  # (#206) before any download
+    claims = loaded_claims_file(parser, args.claims_file)  # (#207) before any download
 
     try:
         spec = scan.parse_spec(args.package)
@@ -1133,7 +1188,8 @@ def scan_main(argv: list[str]) -> None:
     try:
         report = run_scan(spec, args.policy, registry_dir, args.entry, args.server_arg, server_env,
                           args.inputs, **depth_argument("deep" if args.deep else DEFAULT_DEPTH),
-                          **pdf_argument(args.pdf), **proposed_argument(proposed, args.inputs_file))
+                          **pdf_argument(args.pdf), **proposed_argument(proposed, args.inputs_file),
+                          **claims_argument(claims, args.claims_file))
     except sandbox.SandboxError as exc:
         print(f"Sandbox error: {exc}", file=sys.stderr)
         sys.exit(EXIT_CODES["INCOMPLETE"])
@@ -1305,6 +1361,7 @@ def main() -> None:
                         help="run in Docker under strace and write a report")
     add_setup_arguments(parser)
     add_inputs_file_argument(parser)
+    add_claims_file_argument(parser)
     add_pdf_argument(parser)
     args = parser.parse_args()
     server_env = checked_env(parser, args)
@@ -1317,6 +1374,9 @@ def main() -> None:
     if args.inputs_file and not args.sandbox:
         parser.error("--inputs-file needs --sandbox")
     proposed = loaded_inputs_file(parser, args.inputs_file)  # (#206) before Docker
+    if args.claims_file and not args.sandbox:
+        parser.error("--claims-file needs --sandbox")
+    claims = loaded_claims_file(parser, args.claims_file)  # (#207) before Docker
 
     # The server path is a normal CLI argument, so it's relative to the CWD.
     # (Paths INSIDE the policy file are relative to the project root instead.)
@@ -1335,7 +1395,8 @@ def main() -> None:
         try:
             report = run_sandboxed(server_script, args.policy, args.server_arg, server_env, args.inputs,
                                    **depth_argument("deep" if args.deep else DEFAULT_DEPTH),
-                                   **pdf_argument(args.pdf), **proposed_argument(proposed, args.inputs_file))
+                                   **pdf_argument(args.pdf), **proposed_argument(proposed, args.inputs_file),
+                                   **claims_argument(claims, args.claims_file))
         except sandbox.SandboxError as exc:
             # No sandbox -> nothing observed -> never "clean".
             print(f"Sandbox error: {exc}", file=sys.stderr)
