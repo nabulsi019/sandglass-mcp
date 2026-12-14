@@ -202,7 +202,7 @@ names you give, #144):
 | `PATH` | `/opt/venv/bin:/usr/local/bin:…` | the image |
 | `LANG` | `C.UTF-8` | the base image (`python:3.12-slim`) |
 | `PYTHONDONTWRITEBYTECODE` | `1` | the image (no `.pyc` writes in traces) |
-| `HOSTNAME` | the container id | Docker |
+| `HOSTNAME` | `workstation` | `docker run --hostname` (#183): fixed, so both runs of a deep scan and two scans look up the same name, and not Docker's random 12-hex id. Not `localhost`, which `/etc/hosts` answers: a lookup of `workstation` still reaches the DNS recorder and is reported |
 | `HOME` | `/home/sandglass` | `docker run -e`: the decoy home |
 | `PWD` | `/tmp/work` | `sh`, the work folder |
 | `HTTP_PROXY`, `HTTPS_PROXY`, `http_proxy`, `https_proxy` | `http://127.0.0.1:18080` | the launcher: the network sink (below) |
