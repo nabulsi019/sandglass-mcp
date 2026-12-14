@@ -247,6 +247,13 @@ Sandglass runs an MCP server in a sandbox, records what it actually does
     scans the job's copy of those bytes); and the warnings of
     `sandglass/policy_check.py`, never dropped from validate_policy,
     scan_result or the report
+  - every `EXPECTED_SCORES` entry in `scripts/check_fixtures.py` (#209:
+    the finding score of good_notes_server 0, overreach_notes_server 2,
+    listing_notes_server 4, tamper_trace_server 6, undeclared_domain_server
+    3, unstable_server 2, missing_program_server none (INCOMPLETE) and the
+    batch row of npm:sandglass-test-postinstall 2), with `WEIGHTS` and
+    `FORMULA` in `sandglass/score.py` (a change is a new formula number,
+    made on purpose); the score never changes the verdict or the exit code
   - `EXPECTED_EXIT_CODES` in `scripts/check_fixtures.py` (the exit code of
     every verdict: 0 CLEAN, 1 VIOLATIONS, 3 INCOMPLETE; 2 is a usage error)
   - the sandbox hardening flags (--network none, --read-only, non-root user,

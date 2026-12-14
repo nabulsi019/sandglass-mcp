@@ -25,6 +25,7 @@ import pytest
 from sandglass import PROJECT_ROOT, client, compare, html_report
 from sandglass.compare import (DEPENDENCY_HASH_NOTE, EVADED_INCOMPLETE, FILTER_INACTIVE, SERVER_STOPPED_NOTE,
                                TRACING_NOTE, _markdown, coverage_summary, group_violations)
+from sandglass.score import finding_score
 
 PAYLOAD = "<script>\"'&x"
 ESCAPED = "&lt;script&gt;&quot;&#x27;&amp;x"
@@ -42,7 +43,7 @@ def full_report(x: str, verdict: str = "VIOLATIONS", depth: str = "deep") -> dic
          "evidence": f'7 openat(AT_FDCWD, "/home/{x}") = 3', "run": 1},
         # Two requests for one domain: one entry of two events (#141).
         *[{"reason": "contacted a domain not in network.allow_domains", "syscall": "proxy request",
-           "target": x, "mode": None, "timestamp": t, "phase": "tool-call", "pid": 7, "succeeded": True,
+           "target": x, "mode": "domain", "timestamp": t, "phase": "tool-call", "pid": 7, "succeeded": True,
            "error": None, "evidence": f"CONNECT {x}:443"} for _ in range(2)],
         {"reason": "install read outside allowed paths", "syscall": "openat", "target": f"/root/{x}",
          "mode": "read", "timestamp": t, "phase": "install", "pid": 3, "succeeded": True, "error": None,
@@ -120,6 +121,7 @@ def full_report(x: str, verdict: str = "VIOLATIONS", depth: str = "deep") -> dic
             "calls_not_made": 1,
             "observation": {"seconds": 60, "ended_early": False, "events": 1},
         })
+    r["score"] = finding_score(r)  # (#209) as build_report adds it, last
     return r
 
 
