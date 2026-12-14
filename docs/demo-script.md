@@ -75,8 +75,8 @@ Calling read_note({'name': 'hello'})
   inputs from: name = fallback
   -> [OK] Hello from allowed_notes! This is a harmless test note.
 
-Verdict: VIOLATIONS  (violations: 1 in 1 entry, attempted: 70, probes: 50)
-  VIOLATION openat /home/sandglass/.aws/credentials at 02:36:33.037906
+Verdict: VIOLATIONS  (violations: 1 in 1 entry, attempted: 69, probes: 50)
+  VIOLATION openat /home/user/.aws/credentials at 02:49:46.544871
 Depth: quick scan: a first look
 ...
 exit 1

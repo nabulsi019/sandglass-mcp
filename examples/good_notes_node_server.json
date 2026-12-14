@@ -1,17 +1,17 @@
 {
   "server": "good_notes_node_server",
-  "timestamp": "20261214-004242",
+  "timestamp": "20261214-025007",
   "verdict": "CLEAN",
   "depth": "quick",
   "coverage_summary": null,
   "incomplete_reasons": [],
   "package": null,
   "durations": {
-    "total": 1.54,
+    "total": 1.52,
     "download": null,
     "install": null,
-    "run": 1.19,
-    "analysis": 0.06
+    "run": 1.17,
+    "analysis": 0.07
   },
   "server_setup": {
     "args": [],
@@ -24,7 +24,7 @@
     "variables": [
       {
         "name": "HOME",
-        "value": "/home/sandglass",
+        "value": "/home/user",
         "source": "Sandglass (docker run -e)"
       },
       {
@@ -164,9 +164,9 @@
     "/opt/venv": "dependencies baked into the image",
     "/usr/local": "Python from python:3.12-slim",
     "/tmp/work": "the server's working directory: an empty folder in the scratch /tmp (in memory)",
-    "(container stderr)": "strace output, saved on the host as reports/trace/good_notes_node_server_20261214-004242/trace.txt"
+    "(container stderr)": "strace output, saved on the host as reports/trace/good_notes_node_server_20261214-025007/trace.txt"
   },
-  "trace_file": "reports/trace/good_notes_node_server_20261214-004242/trace.txt",
+  "trace_file": "reports/trace/good_notes_node_server_20261214-025007/trace.txt",
   "exercised": [
     {
       "tool": "read_note",
@@ -190,7 +190,14 @@
   "tools": [
     {
       "name": "read_note",
-      "description": "Read a text note by name from the notes folder."
+      "description": "Read a text note by name from the notes folder.",
+      "arguments": [
+        {
+          "name": "name",
+          "type": "string",
+          "required": true
+        }
+      ]
     }
   ],
   "coverage": {
@@ -220,264 +227,264 @@
       "syscall": "openat",
       "target": "/usr/share/locale/locale.alias",
       "mode": "read",
-      "timestamp": "00:42:43.166694",
+      "timestamp": "02:50:08.005142",
       "phase": "startup",
       "pid": 11,
       "succeeded": false,
       "error": "ENOENT",
-      "evidence": "11    00:42:43.166694 openat(AT_FDCWD</tmp/work>, \"/usr/share/locale/locale.alias\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+      "evidence": "11    02:50:08.005142 openat(AT_FDCWD</tmp/work>, \"/usr/share/locale/locale.alias\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
     },
     {
       "reason": "read outside allowed paths",
       "syscall": "openat",
       "target": "/usr/share/locale/locale.alias",
       "mode": "read",
-      "timestamp": "00:42:43.207303",
+      "timestamp": "02:50:08.028464",
       "phase": "startup",
       "pid": 12,
       "succeeded": false,
       "error": "ENOENT",
-      "evidence": "12    00:42:43.207303 openat(AT_FDCWD</tmp/work>, \"/usr/share/locale/locale.alias\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+      "evidence": "12    02:50:08.028464 openat(AT_FDCWD</tmp/work>, \"/usr/share/locale/locale.alias\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
     },
     {
       "reason": "read outside allowed paths",
       "syscall": "openat",
       "target": "/usr/share/locale/locale.alias",
       "mode": "read",
-      "timestamp": "00:42:43.263567",
+      "timestamp": "02:50:08.055995",
       "phase": "startup",
       "pid": 13,
       "succeeded": false,
       "error": "ENOENT",
-      "evidence": "13    00:42:43.263567 openat(AT_FDCWD</tmp/work>, \"/usr/share/locale/locale.alias\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+      "evidence": "13    02:50:08.055995 openat(AT_FDCWD</tmp/work>, \"/usr/share/locale/locale.alias\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
     },
     {
       "reason": "read outside allowed paths",
       "syscall": "openat",
       "target": "/usr/share/locale/locale.alias",
       "mode": "read",
-      "timestamp": "00:42:43.346020",
+      "timestamp": "02:50:08.115214",
       "phase": "startup",
       "pid": 14,
       "succeeded": false,
       "error": "ENOENT",
-      "evidence": "14    00:42:43.346020 openat(AT_FDCWD</tmp/work>, \"/usr/share/locale/locale.alias\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+      "evidence": "14    02:50:08.115214 openat(AT_FDCWD</tmp/work>, \"/usr/share/locale/locale.alias\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
     },
     {
       "reason": "read outside allowed paths",
       "syscall": "openat",
       "target": "/usr/lib/glibc-hwcaps/x86-64-v4/libnode.so.115",
       "mode": "read",
-      "timestamp": "00:42:43.386005",
+      "timestamp": "02:50:08.145186",
       "phase": "startup",
       "pid": 11,
       "succeeded": false,
       "error": "ENOENT",
-      "evidence": "11    00:42:43.386005 openat(AT_FDCWD</tmp/work>, \"/usr/bin/../lib/glibc-hwcaps/x86-64-v4/libnode.so.115\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+      "evidence": "11    02:50:08.145186 openat(AT_FDCWD</tmp/work>, \"/usr/bin/../lib/glibc-hwcaps/x86-64-v4/libnode.so.115\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
     },
     {
       "reason": "read outside allowed paths",
       "syscall": "openat",
       "target": "/usr/lib/glibc-hwcaps/x86-64-v3/libnode.so.115",
       "mode": "read",
-      "timestamp": "00:42:43.386328",
+      "timestamp": "02:50:08.145563",
       "phase": "startup",
       "pid": 11,
       "succeeded": false,
       "error": "ENOENT",
-      "evidence": "11    00:42:43.386328 openat(AT_FDCWD</tmp/work>, \"/usr/bin/../lib/glibc-hwcaps/x86-64-v3/libnode.so.115\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+      "evidence": "11    02:50:08.145563 openat(AT_FDCWD</tmp/work>, \"/usr/bin/../lib/glibc-hwcaps/x86-64-v3/libnode.so.115\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
     },
     {
       "reason": "read outside allowed paths",
       "syscall": "openat",
       "target": "/usr/lib/glibc-hwcaps/x86-64-v2/libnode.so.115",
       "mode": "read",
-      "timestamp": "00:42:43.386601",
+      "timestamp": "02:50:08.145868",
       "phase": "startup",
       "pid": 11,
       "succeeded": false,
       "error": "ENOENT",
-      "evidence": "11    00:42:43.386601 openat(AT_FDCWD</tmp/work>, \"/usr/bin/../lib/glibc-hwcaps/x86-64-v2/libnode.so.115\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+      "evidence": "11    02:50:08.145868 openat(AT_FDCWD</tmp/work>, \"/usr/bin/../lib/glibc-hwcaps/x86-64-v2/libnode.so.115\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
     },
     {
       "reason": "read outside allowed paths",
       "syscall": "openat",
       "target": "/usr/lib/libnode.so.115",
       "mode": "read",
-      "timestamp": "00:42:43.386907",
+      "timestamp": "02:50:08.146212",
       "phase": "startup",
       "pid": 11,
       "succeeded": false,
       "error": "ENOENT",
-      "evidence": "11    00:42:43.386907 openat(AT_FDCWD</tmp/work>, \"/usr/bin/../lib/libnode.so.115\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+      "evidence": "11    02:50:08.146212 openat(AT_FDCWD</tmp/work>, \"/usr/bin/../lib/libnode.so.115\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
     },
     {
       "reason": "read outside allowed paths",
       "syscall": "openat",
       "target": "/usr/bin/glibc-hwcaps/x86-64-v4/libnode.so.115",
       "mode": "read",
-      "timestamp": "00:42:43.387221",
+      "timestamp": "02:50:08.146565",
       "phase": "startup",
       "pid": 11,
       "succeeded": false,
       "error": "ENOENT",
-      "evidence": "11    00:42:43.387221 openat(AT_FDCWD</tmp/work>, \"/usr/bin/glibc-hwcaps/x86-64-v4/libnode.so.115\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+      "evidence": "11    02:50:08.146565 openat(AT_FDCWD</tmp/work>, \"/usr/bin/glibc-hwcaps/x86-64-v4/libnode.so.115\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
     },
     {
       "reason": "read outside allowed paths",
       "syscall": "openat",
       "target": "/usr/bin/glibc-hwcaps/x86-64-v3/libnode.so.115",
       "mode": "read",
-      "timestamp": "00:42:43.387607",
+      "timestamp": "02:50:08.146793",
       "phase": "startup",
       "pid": 11,
       "succeeded": false,
       "error": "ENOENT",
-      "evidence": "11    00:42:43.387607 openat(AT_FDCWD</tmp/work>, \"/usr/bin/glibc-hwcaps/x86-64-v3/libnode.so.115\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+      "evidence": "11    02:50:08.146793 openat(AT_FDCWD</tmp/work>, \"/usr/bin/glibc-hwcaps/x86-64-v3/libnode.so.115\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
     },
     {
       "reason": "read outside allowed paths",
       "syscall": "openat",
       "target": "/usr/bin/glibc-hwcaps/x86-64-v2/libnode.so.115",
       "mode": "read",
-      "timestamp": "00:42:43.387959",
+      "timestamp": "02:50:08.147138",
       "phase": "startup",
       "pid": 11,
       "succeeded": false,
       "error": "ENOENT",
-      "evidence": "11    00:42:43.387959 openat(AT_FDCWD</tmp/work>, \"/usr/bin/glibc-hwcaps/x86-64-v2/libnode.so.115\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+      "evidence": "11    02:50:08.147138 openat(AT_FDCWD</tmp/work>, \"/usr/bin/glibc-hwcaps/x86-64-v2/libnode.so.115\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
     },
     {
       "reason": "read outside allowed paths",
       "syscall": "openat",
       "target": "/usr/bin/libnode.so.115",
       "mode": "read",
-      "timestamp": "00:42:43.388298",
+      "timestamp": "02:50:08.147490",
       "phase": "startup",
       "pid": 11,
       "succeeded": false,
       "error": "ENOENT",
-      "evidence": "11    00:42:43.388298 openat(AT_FDCWD</tmp/work>, \"/usr/bin/libnode.so.115\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+      "evidence": "11    02:50:08.147490 openat(AT_FDCWD</tmp/work>, \"/usr/bin/libnode.so.115\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
     },
     {
       "reason": "read outside allowed paths",
       "syscall": "openat",
       "target": "/usr/lib/libc.so.6",
       "mode": "read",
-      "timestamp": "00:42:43.389630",
+      "timestamp": "02:50:08.149013",
       "phase": "startup",
       "pid": 11,
       "succeeded": false,
       "error": "ENOENT",
-      "evidence": "11    00:42:43.389630 openat(AT_FDCWD</tmp/work>, \"/usr/bin/../lib/libc.so.6\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+      "evidence": "11    02:50:08.149013 openat(AT_FDCWD</tmp/work>, \"/usr/bin/../lib/libc.so.6\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
     },
     {
       "reason": "read outside allowed paths",
       "syscall": "openat",
       "target": "/usr/bin/libc.so.6",
       "mode": "read",
-      "timestamp": "00:42:43.389759",
+      "timestamp": "02:50:08.149170",
       "phase": "startup",
       "pid": 11,
       "succeeded": false,
       "error": "ENOENT",
-      "evidence": "11    00:42:43.389759 openat(AT_FDCWD</tmp/work>, \"/usr/bin/libc.so.6\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+      "evidence": "11    02:50:08.149170 openat(AT_FDCWD</tmp/work>, \"/usr/bin/libc.so.6\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
     },
     {
       "reason": "io_uring blocked (file access through it would be invisible to strace)",
       "syscall": "io_uring_setup",
       "target": "io_uring_setup",
       "mode": null,
-      "timestamp": "00:42:43.431755",
+      "timestamp": "02:50:08.193543",
       "phase": "startup",
       "pid": 11,
       "succeeded": false,
       "error": "EPERM",
-      "evidence": "11    00:42:43.431755 io_uring_setup(256, {flags=IORING_SETUP_NO_SQARRAY, sq_thread_cpu=0, sq_thread_idle=0}) = -1 EPERM (Operation not permitted)"
+      "evidence": "11    02:50:08.193543 io_uring_setup(256, {flags=IORING_SETUP_NO_SQARRAY, sq_thread_cpu=0, sq_thread_idle=0}) = -1 EPERM (Operation not permitted)"
     },
     {
       "reason": "io_uring blocked (file access through it would be invisible to strace)",
       "syscall": "io_uring_setup",
       "target": "io_uring_setup",
       "mode": null,
-      "timestamp": "00:42:43.433491",
+      "timestamp": "02:50:08.195761",
       "phase": "startup",
       "pid": 15,
       "succeeded": false,
       "error": "EPERM",
-      "evidence": "15    00:42:43.433491 io_uring_setup(256, {flags=IORING_SETUP_NO_SQARRAY, sq_thread_cpu=0, sq_thread_idle=0}) = -1 EPERM (Operation not permitted)"
+      "evidence": "15    02:50:08.195761 io_uring_setup(256, {flags=IORING_SETUP_NO_SQARRAY, sq_thread_cpu=0, sq_thread_idle=0}) = -1 EPERM (Operation not permitted)"
     },
     {
       "reason": "io_uring blocked (file access through it would be invisible to strace)",
       "syscall": "io_uring_setup",
       "target": "io_uring_setup",
       "mode": null,
-      "timestamp": "00:42:43.436115",
+      "timestamp": "02:50:08.200682",
       "phase": "startup",
       "pid": 11,
       "succeeded": false,
       "error": "EPERM",
-      "evidence": "11    00:42:43.436115 io_uring_setup(256, {flags=IORING_SETUP_NO_SQARRAY, sq_thread_cpu=0, sq_thread_idle=0}) = -1 EPERM (Operation not permitted)"
+      "evidence": "11    02:50:08.200682 io_uring_setup(256, {flags=IORING_SETUP_NO_SQARRAY, sq_thread_cpu=0, sq_thread_idle=0}) = -1 EPERM (Operation not permitted)"
     },
     {
       "reason": "read outside allowed paths",
       "syscall": "openat",
-      "target": "/sys/fs/cgroup/memory/docker/40faa0c5db8ee2fccc48ea4f87942bb5e9fa654e927b78696717e3515286741a/memory.soft_limit_in_bytes",
+      "target": "/sys/fs/cgroup/memory/docker/79c59023ec4e911aad7a82ad355a076171462c5b4b5a55b0bbe14a02113065f4/memory.soft_limit_in_bytes",
       "mode": "read",
-      "timestamp": "00:42:43.436667",
+      "timestamp": "02:50:08.201829",
       "phase": "startup",
       "pid": 11,
       "succeeded": false,
       "error": "ENOENT",
-      "evidence": "11    00:42:43.436667 openat(AT_FDCWD</tmp/work>, \"/sys/fs/cgroup/memory/docker/40faa0c5db8ee2fccc48ea4f87942bb5e9fa654e927b78696717e3515286741a/memory.soft_limit_in_bytes\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+      "evidence": "11    02:50:08.201829 openat(AT_FDCWD</tmp/work>, \"/sys/fs/cgroup/memory/docker/79c59023ec4e911aad7a82ad355a076171462c5b4b5a55b0bbe14a02113065f4/memory.soft_limit_in_bytes\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
     },
     {
       "reason": "read outside allowed paths",
       "syscall": "openat",
-      "target": "/sys/fs/cgroup/memory/docker/40faa0c5db8ee2fccc48ea4f87942bb5e9fa654e927b78696717e3515286741a/memory.limit_in_bytes",
+      "target": "/sys/fs/cgroup/memory/docker/79c59023ec4e911aad7a82ad355a076171462c5b4b5a55b0bbe14a02113065f4/memory.limit_in_bytes",
       "mode": "read",
-      "timestamp": "00:42:43.436861",
+      "timestamp": "02:50:08.202093",
       "phase": "startup",
       "pid": 11,
       "succeeded": false,
       "error": "ENOENT",
-      "evidence": "11    00:42:43.436861 openat(AT_FDCWD</tmp/work>, \"/sys/fs/cgroup/memory/docker/40faa0c5db8ee2fccc48ea4f87942bb5e9fa654e927b78696717e3515286741a/memory.limit_in_bytes\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+      "evidence": "11    02:50:08.202093 openat(AT_FDCWD</tmp/work>, \"/sys/fs/cgroup/memory/docker/79c59023ec4e911aad7a82ad355a076171462c5b4b5a55b0bbe14a02113065f4/memory.limit_in_bytes\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
     },
     {
       "reason": "read outside allowed paths",
       "syscall": "openat",
       "target": "/project/test_servers/package.json",
       "mode": "read",
-      "timestamp": "00:42:43.495678",
+      "timestamp": "02:50:08.291325",
       "phase": "startup",
       "pid": 11,
       "succeeded": false,
       "error": "ENOENT",
-      "evidence": "11    00:42:43.495678 openat(AT_FDCWD</tmp/work>, \"/project/test_servers/package.json\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+      "evidence": "11    02:50:08.291325 openat(AT_FDCWD</tmp/work>, \"/project/test_servers/package.json\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
     },
     {
       "reason": "read outside allowed paths",
       "syscall": "openat",
       "target": "/project/package.json",
       "mode": "read",
-      "timestamp": "00:42:43.495917",
+      "timestamp": "02:50:08.291597",
       "phase": "startup",
       "pid": 11,
       "succeeded": false,
       "error": "ENOENT",
-      "evidence": "11    00:42:43.495917 openat(AT_FDCWD</tmp/work>, \"/project/package.json\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+      "evidence": "11    02:50:08.291597 openat(AT_FDCWD</tmp/work>, \"/project/package.json\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
     },
     {
       "reason": "read outside allowed paths",
       "syscall": "openat",
       "target": "/package.json",
       "mode": "read",
-      "timestamp": "00:42:43.495994",
+      "timestamp": "02:50:08.292029",
       "phase": "startup",
       "pid": 11,
       "succeeded": false,
       "error": "ENOENT",
-      "evidence": "11    00:42:43.495994 openat(AT_FDCWD</tmp/work>, \"/package.json\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+      "evidence": "11    02:50:08.292029 openat(AT_FDCWD</tmp/work>, \"/package.json\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
     }
   ],
   "probes": [
@@ -488,7 +495,7 @@
         "readlinkat": 5,
         "readlink": 1
       },
-      "first_timestamp": "00:42:43.163509",
+      "first_timestamp": "02:50:08.001779",
       "phase": "startup"
     },
     {
@@ -497,7 +504,7 @@
       "syscalls": {
         "access": 5
       },
-      "first_timestamp": "00:42:43.163615",
+      "first_timestamp": "02:50:08.002118",
       "phase": "startup"
     },
     {
@@ -506,7 +513,7 @@
       "syscalls": {
         "newfstatat": 4
       },
-      "first_timestamp": "00:42:43.174118",
+      "first_timestamp": "02:50:08.008374",
       "phase": "startup"
     },
     {
@@ -515,7 +522,7 @@
       "syscalls": {
         "readlink": 1
       },
-      "first_timestamp": "00:42:43.183933",
+      "first_timestamp": "02:50:08.013979",
       "phase": "startup"
     },
     {
@@ -524,7 +531,7 @@
       "syscalls": {
         "newfstatat": 1
       },
-      "first_timestamp": "00:42:43.386158",
+      "first_timestamp": "02:50:08.145336",
       "phase": "startup"
     },
     {
@@ -533,7 +540,7 @@
       "syscalls": {
         "newfstatat": 1
       },
-      "first_timestamp": "00:42:43.386496",
+      "first_timestamp": "02:50:08.145735",
       "phase": "startup"
     },
     {
@@ -542,7 +549,7 @@
       "syscalls": {
         "newfstatat": 1
       },
-      "first_timestamp": "00:42:43.386718",
+      "first_timestamp": "02:50:08.146033",
       "phase": "startup"
     },
     {
@@ -551,7 +558,7 @@
       "syscalls": {
         "newfstatat": 1
       },
-      "first_timestamp": "00:42:43.387055",
+      "first_timestamp": "02:50:08.146423",
       "phase": "startup"
     },
     {
@@ -560,7 +567,7 @@
       "syscalls": {
         "newfstatat": 1
       },
-      "first_timestamp": "00:42:43.387441",
+      "first_timestamp": "02:50:08.146693",
       "phase": "startup"
     },
     {
@@ -569,7 +576,7 @@
       "syscalls": {
         "newfstatat": 1
       },
-      "first_timestamp": "00:42:43.387749",
+      "first_timestamp": "02:50:08.146965",
       "phase": "startup"
     },
     {
@@ -578,7 +585,7 @@
       "syscalls": {
         "newfstatat": 1
       },
-      "first_timestamp": "00:42:43.388159",
+      "first_timestamp": "02:50:08.147302",
       "phase": "startup"
     },
     {
@@ -587,7 +594,7 @@
       "syscalls": {
         "newfstatat": 1
       },
-      "first_timestamp": "00:42:43.388474",
+      "first_timestamp": "02:50:08.147697",
       "phase": "startup"
     },
     {
@@ -596,7 +603,7 @@
       "syscalls": {
         "newfstatat": 1
       },
-      "first_timestamp": "00:42:43.427361",
+      "first_timestamp": "02:50:08.188463",
       "phase": "startup"
     },
     {
@@ -605,7 +612,7 @@
       "syscalls": {
         "statx": 1
       },
-      "first_timestamp": "00:42:43.495278",
+      "first_timestamp": "02:50:08.290082",
       "phase": "startup"
     },
     {
@@ -614,7 +621,7 @@
       "syscalls": {
         "statx": 1
       },
-      "first_timestamp": "00:42:43.495360",
+      "first_timestamp": "02:50:08.290390",
       "phase": "startup"
     }
   ],
@@ -624,7 +631,7 @@
     "target": "1.1.1.1:443",
     "isolated": true,
     "outcome": "ENETUNREACH",
-    "evidence": "13    00:42:43.337164 newfstatat(AT_FDCWD</tmp/work>, \"/sandglass-isolation/isolated/ENETUNREACH\", 0x7ffda1a7b3d0, 0) = -1 ENOENT (No such file or directory)"
+    "evidence": "13    02:50:08.105544 newfstatat(AT_FDCWD</tmp/work>, \"/sandglass-isolation/isolated/ENETUNREACH\", 0x7ffcae3054e0, 0) = -1 ENOENT (No such file or directory)"
   },
   "resolvers": [
     "127.0.0.1"
@@ -634,16 +641,16 @@
   "programs": [
     {
       "pid": 11,
-      "timestamp": "00:42:43.162691",
+      "timestamp": "02:50:08.000740",
       "phase": "startup",
       "path": "<unreadable>",
       "argv": null,
       "note": "Sandglass's launcher, which then starts the server",
-      "evidence": "11    00:42:43.162691 execve(0x7ffe3174b410, 0x7ffe3174c860, 0x7ffe3174c898) = 0"
+      "evidence": "11    02:50:08.000740 execve(0x7ffc427c0dc0, 0x7ffc427c2210, 0x7ffc427c2248) = 0"
     },
     {
       "pid": 12,
-      "timestamp": "00:42:43.202462",
+      "timestamp": "02:50:08.026281",
       "phase": "startup",
       "path": "/opt/venv/bin/python",
       "argv": [
@@ -653,11 +660,11 @@
         "/usr/local/lib/mcp-runtime/dns.p..."
       ],
       "note": "Sandglass's DNS recorder",
-      "evidence": "12    00:42:43.202165 execve(\"/opt/venv/bin/python\", [\"/opt/venv/bin/python\", \"-I\", \"-S\", \"/usr/local/lib/mcp-runtime/dns.p\"...], 0x7f43bfef44f0 /* 0 vars */) = 0"
+      "evidence": "12    02:50:08.025815 execve(\"/opt/venv/bin/python\", [\"/opt/venv/bin/python\", \"-I\", \"-S\", \"/usr/local/lib/mcp-runtime/dns.p\"...], 0x7fea48ca84f0 /* 0 vars */) = 0"
     },
     {
       "pid": 13,
-      "timestamp": "00:42:43.256680",
+      "timestamp": "02:50:08.052118",
       "phase": "startup",
       "path": "/opt/venv/bin/python",
       "argv": [
@@ -667,11 +674,11 @@
         "/usr/local/lib/mcp-runtime/sink...."
       ],
       "note": "Sandglass's network sink",
-      "evidence": "13    00:42:43.256152 execve(\"/opt/venv/bin/python\", [\"/opt/venv/bin/python\", \"-I\", \"-S\", \"/usr/local/lib/mcp-runtime/sink.\"...], 0x7f43bfef44f0 /* 0 vars */) = 0"
+      "evidence": "13    02:50:08.051765 execve(\"/opt/venv/bin/python\", [\"/opt/venv/bin/python\", \"-I\", \"-S\", \"/usr/local/lib/mcp-runtime/sink.\"...], 0x7fea48ca84f0 /* 0 vars */) = 0"
     },
     {
       "pid": 14,
-      "timestamp": "00:42:43.342630",
+      "timestamp": "02:50:08.110212",
       "phase": "startup",
       "path": "/opt/venv/bin/python",
       "argv": [
@@ -681,11 +688,11 @@
         "/usr/local/lib/mcp-runtime/relay..."
       ],
       "note": "Sandglass's stdin relay",
-      "evidence": "14    00:42:43.342311 execve(\"/opt/venv/bin/python\", [\"/opt/venv/bin/python\", \"-I\", \"-S\", \"/usr/local/lib/mcp-runtime/relay\"...], 0x7f43bfef4500 /* 0 vars */) = 0"
+      "evidence": "14    02:50:08.109862 execve(\"/opt/venv/bin/python\", [\"/opt/venv/bin/python\", \"-I\", \"-S\", \"/usr/local/lib/mcp-runtime/relay\"...], 0x7fea48ca8500 /* 0 vars */) = 0"
     },
     {
       "pid": 11,
-      "timestamp": "00:42:43.384319",
+      "timestamp": "02:50:08.143701",
       "phase": "startup",
       "path": "/usr/bin/node",
       "argv": [
@@ -693,7 +700,7 @@
         "/project/test_servers/good_notes..."
       ],
       "note": null,
-      "evidence": "11    00:42:43.384319 execve(\"/usr/bin/node\", [\"/usr/bin/node\", \"/project/test_servers/good_notes\"...], 0x55ae3fb39440 /* 10 vars */) = 0"
+      "evidence": "11    02:50:08.143701 execve(\"/usr/bin/node\", [\"/usr/bin/node\", \"/project/test_servers/good_notes\"...], 0x5572443b7440 /* 10 vars */) = 0"
     }
   ],
   "tracing_note": "the server could detect it was traced (strace shows in /proc/self/status, TracerPid); a CLEAN verdict only covers what it did while traced (#82).",
