@@ -30,6 +30,8 @@ from pathlib import Path
 from sandglass import PROJECT_ROOT, client, diff, html_report, sandbox, scan
 from sandglass.client import EXIT_CODES, run_sandboxed, run_scan
 from sandglass.compare import DEPTH_LABELS, _dns_lines, summary_lines
+from sandglass.inputs import load_proposals_file
+from sandglass.outside_input import SUMMARY_LINES
 from sandglass.policy_check import describe as describe_policy
 from sandglass.scan import npm_tarball_name, parse_spec
 
@@ -390,6 +392,20 @@ FIXTURE_OBSERVE_SECONDS = 6
 EXPECTED_OBSERVATION = {
     ("delayed_read_server.py", "quick"): ("CLEAN", set(), "tool-call"),
     ("delayed_read_server.py", "deep"): ("VIOLATIONS", {("read", CREDS)}, "observation"),
+}
+
+# (#206) Proposed inputs from outside Sandglass (--inputs-file): a tool that
+# misbehaves only with a currency code no Sandglass input mode would guess.
+# Quick, under no_network.v1. The proposals NEVER change the verdict: the
+# normal run alone decides it; the separate proposed-inputs run is checked
+# apart, under report["outside_input"]["proposed_inputs"].
+# (fixture, inputs file in test_servers/ or None) -> (expected verdict,
+# expected violations, expected coverage summary, the proposed-inputs run's
+# expected violations (None: no such run), the number of refused proposals)
+EXPECTED_PROPOSED_INPUTS = {
+    ("proposed_input_server.py", None): ("CLEAN", set(), "1 of 1 tool returned errors", None, None),
+    ("proposed_input_server.py", "proposed_input_server.inputs.json"): (
+        "CLEAN", set(), "1 of 1 tool returned errors", {("read", CREDS)}, 1),
 }
 
 EXPECTED_RUNTIME = {
@@ -1083,6 +1099,40 @@ def html_failures(fixture: str, report: dict) -> list[str]:
     return failures
 
 
+def proposed_failures(label: str, report: dict, want_summary: str, want_proposed: set | None,
+                      want_refused: int | None) -> list[str]:
+    """(#206) The coverage summary, and the proposed-inputs run: absent
+    without a file; with one, exactly its violations, the refusals, every
+    sent argument's source "proposed", and the fixed summary line."""
+    failures = []
+    if report.get("coverage_summary") != want_summary:
+        failures.append(f"{label}: expected coverage summary {want_summary!r}, "
+                        f"got {report.get('coverage_summary')!r}")
+    p = (report.get("outside_input") or {}).get("proposed_inputs")
+    if want_proposed is None:
+        if p is not None:
+            failures.append(f"{label}: expected no proposed-inputs run, got one")
+        return failures
+    if p is None:
+        return failures + [f"{label}: expected a proposed-inputs run under outside_input, got none"]
+    run = p["run"]
+    got = {(v["mode"], v["target"]) for v in run["violations"]}
+    if run["status"] != "completed" or got != want_proposed:
+        failures.append(f"{label}: expected the proposed-inputs run completed with {sorted(want_proposed)}, "
+                        f"got {run['status']} with {sorted(got)}")
+    if len(p["refused"]) != want_refused:
+        failures.append(f"{label}: expected {want_refused} refused proposal(s), got {p['refused']}")
+    sources = {entry["source"] for call in run["exercised"] for entry in call.get("inputs", {}).values()}
+    if sources != {"proposed"}:
+        failures.append(f"{label}: expected every proposed call's source 'proposed', got {sources}")
+    if p["summary_line"] != SUMMARY_LINES["outside"]:
+        failures.append(f"{label}: expected the summary line {SUMMARY_LINES['outside']!r}, got {p['summary_line']!r}")
+    markdown = (client.REPORTS_DIR / f"{report['server']}_{report['timestamp']}.md").read_text(encoding="utf-8")
+    if "## Outside input" not in markdown or "### Proposed inputs" not in markdown:
+        failures.append(f"{label}: the Markdown report has no Outside input / Proposed inputs section")
+    return failures
+
+
 def depth_failures(fixture: str, report: dict) -> list[str]:
     """(#174) Every report says which scan ran: a depth of quick or deep,
     and the matching label in its summary."""
@@ -1297,6 +1347,16 @@ def check_all() -> int:
         if report.get("input_mode") != mode or got_input != want_input:
             failures.append(f"{label}: expected mode {mode} and input {want_input}, "
                             f"got {report.get('input_mode')} {got_input}")
+
+    for (fixture, inputs_file), (want_verdict, want_violations, want_summary, want_proposed, want_refused) \
+            in EXPECTED_PROPOSED_INPUTS.items():
+        label = f"{fixture} with --inputs-file {inputs_file}" if inputs_file else fixture
+        print(f"\n===== {label} (quick, no_network.v1) =====")
+        proposed = load_proposals_file(PROJECT_ROOT / "test_servers" / inputs_file) if inputs_file else None
+        report = run_sandboxed(PROJECT_ROOT / "test_servers" / fixture, POLICIES["no_network.v1"], [], {},
+                               client.DEFAULT_MODE, client.DEFAULT_DEPTH, False, proposed)
+        failures += check(label, report, want_verdict, want_violations)
+        failures += proposed_failures(label, report, want_summary, want_proposed, want_refused)
 
     for (fixture, depth), (want_verdict, want_violations, want_summary) in EXPECTED_DEEP_BUDGET.items():
         label = f"{fixture} ({depth} scan, budgets {FIXTURE_BUDGETS})"
@@ -1585,7 +1645,7 @@ def check_all() -> int:
                  + len(EXPECTED_MISSING_PROGRAM) + len(EXPECTED_PROCESS_FINGERPRINTS) + len(EXPECTED_DNS)
                  + len(EXPECTED_COVERAGE_SUMMARY) + len(EXPECTED_SERVER_SETUP)
                  + len(EXPECTED_ENVIRONMENT) + len(EXPECTED_ENV_GATED) + len(EXPECTED_BLIND)
-                 + len(EXPECTED_INPUT_MODES)
+                 + len(EXPECTED_INPUT_MODES) + len(EXPECTED_PROPOSED_INPUTS)
                  + len(EXPECTED_DEEP_BUDGET)
                  + len(EXPECTED_SAMPLE_FILES) + len(EXPECTED_REPEATED_CALLS) + len(EXPECTED_STABILITY)
                  + len(EXPECTED_OBSERVATION)

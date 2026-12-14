@@ -829,6 +829,7 @@ name = "sandglass-mcp"
 version = "0.7.0"
 source = { editable = "." }
 dependencies = [
+    { name = "jsonschema" },
     { name = "mcp" },
     { name = "packaging" },
     { name = "pip" },
@@ -842,6 +843,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "jsonschema", specifier = ">=4.18" },
     { name = "mcp", specifier = ">=2.3.0" },
     { name = "packaging", specifier = ">=24.0" },
     { name = "pip", specifier = ">=25.0" },

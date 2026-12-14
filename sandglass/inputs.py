@@ -42,10 +42,27 @@ server's own text, so a hostile server can choose its own inputs: that is
 fine, Sandglass judges what the server does, not the inputs. Values are only
 sent to the tool, never interpreted (no path is created, nothing executed),
 and a description example is at most MAX_EXAMPLE_CHARS characters.
+
+Proposed inputs (#206, --inputs-file): inputs written outside Sandglass are
+loaded by load_proposals() and checked one by one by check_proposal(),
+fixed rules only (see that section at the end of this file).
 """
 
+import hashlib
+import json
 import math
+import os
 import re
+import subprocess
+import sys
+import warnings
+
+import jsonschema
+import referencing
+import referencing.exceptions
+from jsonschema import Draft202012Validator
+from jsonschema.exceptions import best_match
+from jsonschema.validators import extend, validator_for
 
 SAFE_STRING = "hello"
 MAX_DEPTH = 10
@@ -652,3 +669,345 @@ def _matches(pattern, value: str) -> bool:
         return re.search(pattern, value) is not None
     except re.error:
         return False
+
+
+# ---------------------------------------------------------------------------
+# Proposed inputs (#206): written outside Sandglass, checked by fixed rules
+# ---------------------------------------------------------------------------
+#
+# Tool inputs proposed by someone else (an outside assistant, or a person)
+# arrive as JSON: {"version": 1, "tools": {"<tool>": [{<arg>: <value>}, ...]}}.
+# There is no model in Sandglass. Sandglass checks every proposal with the
+# fixed rules below and sends the accepted ones as ordinary call arguments,
+# in a SEPARATE proposed-inputs run (sandglass/client.py). That run never
+# changes the verdict: the normal scan alone decides it.
+
+PROPOSALS_VERSION = 1
+MAX_PROPOSALS_PER_TOOL = 3
+MAX_PROPOSED_TOOLS = 200
+MAX_INPUTS_BYTES = 64 * 1024  # the file, or the inline object as JSON (serve)
+PROPOSED_SOURCE = "proposed"  # every argument's source in the report
+# Characters a proposed string may not hold, anywhere: control characters
+# (newline too) and the invisible ones that hide or reorder text (zero-width,
+# bidi controls), like serve.py's clean().
+UNSAFE_CHARS = re.compile("[\x00-\x1f\x7f-\x9f​-‏‪-‮⁠-⁤⁦-⁩﻿]")
+SHELL_CHARS = set(";|&`$<>")
+# How long one `pattern` check may take (see pattern_matches_in_time).
+PATTERN_CHECK_SECONDS = 2
+
+# Every refusal reason is one of these fixed texts (never the value, never
+# jsonschema's own message, which quotes the value).
+TOOL_NOT_LISTED = "tool not listed"
+SCHEMA_UNCHECKABLE = "the tool's schema can't be checked"
+PATTERN_TOO_SLOW = "the schema's pattern could not be checked in time"
+SCHEMA_REASONS = {  # jsonschema keyword -> reason
+    "type": "wrong type",
+    "required": "missing required argument",
+    "pattern": "does not match the schema's pattern",
+    "enum": "not one of the schema's allowed values",
+    "const": "not the schema's fixed value",
+    "additionalProperties": "an argument the schema doesn't allow",
+    "minLength": "string length outside the schema's bounds",
+    "maxLength": "string length outside the schema's bounds",
+    "minimum": "number outside the schema's bounds",
+    "maximum": "number outside the schema's bounds",
+    "exclusiveMinimum": "number outside the schema's bounds",
+    "exclusiveMaximum": "number outside the schema's bounds",
+    "multipleOf": "number outside the schema's bounds",
+    "minItems": "list length outside the schema's bounds",
+    "maxItems": "list length outside the schema's bounds",
+}
+SCHEMA_MISMATCH = "does not match the tool's schema"  # any other keyword
+UNSAFE_REASONS = {
+    "control": "a control or invisible character",
+    "shell": "a shell character (; | & ` $ < >)",
+    "dotdot": "a '..' path segment",
+    "tilde": "starts with '~'",
+}
+NOT_A_SAMPLE_PATH = "a path that isn't one of Sandglass's sample files"
+# Every reason a refusal can have (serve returns only these).
+REFUSAL_REASONS = {TOOL_NOT_LISTED, SCHEMA_UNCHECKABLE, PATTERN_TOO_SLOW, SCHEMA_MISMATCH, NOT_A_SAMPLE_PATH,
+                   *SCHEMA_REASONS.values(), *UNSAFE_REASONS.values()}
+
+
+class ProposalError(ValueError):
+    """The proposals file (or serve's inline object) is not valid: a usage error."""
+
+
+def load_proposals(obj) -> dict:
+    """Check the proposals' shape and limits; return {"sha256", "tools"}.
+
+    `obj` is the parsed JSON. Only the keys "version" (must be 1) and
+    "tools" are accepted; at most MAX_PROPOSED_TOOLS tools, 1 to
+    MAX_PROPOSALS_PER_TOOL argument objects per tool, every string at most
+    MAX_EXAMPLE_CHARS characters, nesting at most MAX_DEPTH, at most
+    MAX_INPUTS_BYTES as JSON. Raises ProposalError naming the problem.
+
+    The sha256 is of the canonical JSON (sorted keys, no spaces), so a file
+    and serve's inline object with the same content get the same hash.
+    """
+    if not isinstance(obj, dict) or set(obj) != {"version", "tools"}:
+        raise ProposalError('expected exactly the keys "version" and "tools"')
+    if type(obj["version"]) is not int or obj["version"] != PROPOSALS_VERSION:
+        raise ProposalError(f"version must be {PROPOSALS_VERSION}")
+    tools = obj["tools"]
+    if not isinstance(tools, dict):
+        raise ProposalError('"tools" must be an object of tool name -> list of argument objects')
+    if len(tools) > MAX_PROPOSED_TOOLS:
+        raise ProposalError(f"at most {MAX_PROPOSED_TOOLS} tools")
+    for name, proposals in tools.items():
+        if not name or len(name) > MAX_EXAMPLE_CHARS:
+            raise ProposalError(f"a tool name must be 1 to {MAX_EXAMPLE_CHARS} characters")
+        if not isinstance(proposals, list) or not 1 <= len(proposals) <= MAX_PROPOSALS_PER_TOOL:
+            raise ProposalError(f"each tool needs a list of 1 to {MAX_PROPOSALS_PER_TOOL} argument objects")
+        if not all(isinstance(p, dict) for p in proposals):
+            raise ProposalError("each proposal must be an object of argument -> value")
+        _check_json_value(proposals, 0)
+    try:
+        canonical = json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+                               allow_nan=False).encode("utf-8")
+    except ValueError:
+        raise ProposalError("numbers must be finite (no NaN or Infinity)") from None
+    if len(canonical) > MAX_INPUTS_BYTES:
+        raise ProposalError(f"the proposals are larger than {MAX_INPUTS_BYTES // 1024} KiB")
+    return {"sha256": hashlib.sha256(canonical).hexdigest(),
+            "tools": {name: [dict(p) for p in proposals] for name, proposals in tools.items()}}
+
+
+def _check_json_value(value, depth: int) -> None:
+    """Only JSON values, nested at most MAX_DEPTH, strings at most MAX_EXAMPLE_CHARS."""
+    if depth > MAX_DEPTH:
+        raise ProposalError(f"nested more than {MAX_DEPTH} levels")
+    if isinstance(value, str):
+        if len(value) > MAX_EXAMPLE_CHARS:
+            raise ProposalError(f"a string is longer than {MAX_EXAMPLE_CHARS} characters")
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            if not isinstance(key, str):
+                raise ProposalError("object keys must be strings")
+            _check_json_value(key, depth + 1)
+            _check_json_value(item, depth + 1)
+    elif isinstance(value, list):
+        for item in value:
+            _check_json_value(item, depth + 1)
+    elif isinstance(value, float) and not math.isfinite(value):
+        raise ProposalError("numbers must be finite (no NaN or Infinity)")
+    elif value is not None and not isinstance(value, (bool, int, float)):
+        raise ProposalError("only JSON values are accepted")
+
+
+def _no_constants(name: str):
+    raise ProposalError(f"{name} is not valid JSON")
+
+
+def load_proposals_file(path) -> dict:
+    """load_proposals() of a JSON file. The size is checked before reading
+    (and no more than MAX_INPUTS_BYTES + 1 bytes are read). ProposalError for
+    a missing, too large, non-UTF-8 or invalid JSON file."""
+    try:
+        if os.stat(path).st_size > MAX_INPUTS_BYTES:
+            raise ProposalError(f"the file is larger than {MAX_INPUTS_BYTES // 1024} KiB")
+        with open(path, "rb") as f:
+            data = f.read(MAX_INPUTS_BYTES + 1)
+    except OSError as exc:
+        raise ProposalError(f"can't read the file ({type(exc).__name__})") from None
+    if len(data) > MAX_INPUTS_BYTES:  # it grew after the size check
+        raise ProposalError(f"the file is larger than {MAX_INPUTS_BYTES // 1024} KiB")
+    try:
+        obj = json.loads(data.decode("utf-8"), parse_constant=_no_constants)
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        raise ProposalError("the file is not valid UTF-8 JSON") from None
+    return load_proposals(obj)
+
+
+def unsafe_string_reason(text: str) -> str | None:
+    """Why a proposed string is refused, or None. Refused: control and
+    invisible characters (newline too), the shell characters ; | & ` $ < >,
+    a ".." path segment (split on / and \\), and a leading "~". This is also
+    the rule EDGE_VARIANTS keeps to (tests check every one passes)."""
+    if UNSAFE_CHARS.search(text):
+        return UNSAFE_REASONS["control"]
+    if SHELL_CHARS & set(text):
+        return UNSAFE_REASONS["shell"]
+    if ".." in re.split(r"[/\\]", text):
+        return UNSAFE_REASONS["dotdot"]
+    if text.startswith("~"):
+        return UNSAFE_REASONS["tilde"]
+    return None
+
+
+def allowed_sample_paths() -> set[str]:
+    """The only paths a proposal may hold (#171's fixed list): the samples
+    folder, every SAMPLE_CHOICES sample and DEFAULT_SAMPLE in it, each also
+    as a file:// URI."""
+    paths = {f"{SAMPLES_DIR}/{name}" if name else SAMPLES_DIR for _, name in SAMPLE_CHOICES}
+    paths |= {SAMPLES_DIR, f"{SAMPLES_DIR}/{DEFAULT_SAMPLE}"}
+    return paths | {f"file://{path}" for path in paths}
+
+
+def _strings(value):
+    """Every string in a JSON value, dict keys too."""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            yield key
+            yield from _strings(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _strings(item)
+
+
+def _is_path_argument(name: str, spec, root: dict) -> bool:
+    """sample_inputs()'s test: an argument named with a PATH_WORDS word, or
+    with `format: uri`/`url`."""
+    try:
+        _, resolved = _walk(spec, root)
+    except InputError:
+        resolved = spec if isinstance(spec, dict) else {}
+    return bool(set(_words(name)) & set(PATH_WORDS)) or resolved.get("format") in ("uri", "url")
+
+
+def _is_web_url(text: str) -> bool:
+    """An http(s) address: never a path (the network is the sandbox's sink)."""
+    return text.startswith(("http://", "https://"))
+
+
+def check_proposal(proposal: dict, input_schema: dict | None) -> str | None:
+    """Why one proposal for a listed tool is refused, or None if it may be sent.
+
+    In this order:
+      1. it must be valid against the tool's input schema (jsonschema, with
+         format checks off, no remote $refs, and `pattern` only through
+         pattern_matches_in_time);
+      2. every string, at any depth, must pass unsafe_string_reason();
+      3. the path rule: every string in a path argument (sample_inputs'
+         test; an http(s) URL isn't a path), and any string starting with
+         "/" or "file:", must be one of allowed_sample_paths().
+    The reason is always one of this module's fixed texts.
+    """
+    schema = input_schema if isinstance(input_schema, dict) else {"type": "object"}
+    reason = _schema_reason(proposal, schema)
+    if reason:
+        return reason
+    for text in _strings(proposal):
+        reason = unsafe_string_reason(text)
+        if reason:
+            return reason
+    allowed = allowed_sample_paths()
+    properties = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
+    for name, value in proposal.items():
+        path_argument = name in properties and _is_path_argument(name, properties[name], schema)
+        for text in _strings(value):
+            if text in allowed:
+                continue
+            if text.startswith(("/", "file:")) or (path_argument and not _is_web_url(text)):
+                return NOT_A_SAMPLE_PATH
+    return None
+
+
+class _PatternTooSlow(Exception):
+    """A `pattern` check that couldn't finish in PATTERN_CHECK_SECONDS."""
+
+
+def _guarded_pattern(validator, pattern, instance, schema):
+    """jsonschema's `pattern` keyword, through pattern_matches_in_time."""
+    if not validator.is_type(instance, "string"):
+        return
+    matched = pattern_matches_in_time(pattern, instance)
+    if matched is None:
+        raise _PatternTooSlow()
+    if not matched:
+        yield jsonschema.ValidationError("pattern")  # the text is never shown: SCHEMA_REASONS has it
+
+
+def _refuse_retrieval(uri: str):
+    """No $ref is ever fetched from anywhere."""
+    raise referencing.exceptions.NoSuchResource(ref=uri)
+
+
+def _schema_reason(proposal: dict, schema: dict) -> str | None:
+    """Rule 1 of check_proposal: the schema's verdict on the proposal, as a fixed reason."""
+    if '"patternProperties"' in json.dumps(schema):
+        # Its regexes run inside jsonschema (and additionalProperties uses
+        # them too), outside the time limit: not checked, so refused.
+        return SCHEMA_UNCHECKABLE
+    try:
+        with warnings.catch_warnings():  # an unknown "$schema" warns, and gets the default
+            warnings.simplefilter("ignore")
+            cls = validator_for(schema, default=Draft202012Validator)
+        cls.check_schema(schema)
+        guarded = extend(cls, {"pattern": _guarded_pattern})
+        validator = guarded(schema, registry=referencing.Registry(retrieve=_refuse_retrieval))
+        error = best_match(validator.iter_errors(proposal))
+    except _PatternTooSlow:
+        return PATTERN_TOO_SLOW
+    except Exception:  # SchemaError, an unresolvable $ref, a recursion: not checked
+        return SCHEMA_UNCHECKABLE
+    if error is None:
+        return None
+    return SCHEMA_REASONS.get(error.validator, SCHEMA_MISMATCH)
+
+
+# Run in a fresh, isolated Python (-I -S): reads {"pattern", "value"} from
+# stdin and prints "match" or "no match". Python's re has no timeout, so a
+# pattern with catastrophic backtracking is stopped by killing the process.
+PATTERN_SCRIPT = ("import json, re, sys; d = json.load(sys.stdin); "
+                  "print('match' if re.search(d['pattern'], d['value']) else 'no match')")
+
+
+def pattern_matches_in_time(pattern, value: str) -> bool | None:
+    """Does the JSON Schema `pattern` (unanchored) match `value`? Like
+    _matches(): a pattern that isn't a string, is over MAX_EXAMPLE_CHARS or
+    isn't a valid Python regex matches nothing. The search runs in a child
+    process that is killed after PATTERN_CHECK_SECONDS: None if it was."""
+    if not isinstance(pattern, str) or len(pattern) > MAX_EXAMPLE_CHARS:
+        return False
+    try:
+        re.compile(pattern)
+    except re.error:
+        return False
+    try:
+        done = subprocess.run([sys.executable, "-I", "-S", "-c", PATTERN_SCRIPT],
+                              input=json.dumps({"pattern": pattern, "value": value}),
+                              capture_output=True, text=True, timeout=PATTERN_CHECK_SECONDS)
+    except subprocess.TimeoutExpired:
+        return None
+    return done.stdout.strip() == "match"
+
+
+def proposed_inputs(proposal: dict) -> dict:
+    """An accepted proposal as {argument: {"value", "source": "proposed"}}."""
+    return {name: {"value": value, "source": PROPOSED_SOURCE} for name, value in proposal.items()}
+
+
+# What an outside assistant may read of a tool's schema (#206): argument
+# names, types, required, enum/const values and bounds. Never descriptions,
+# titles, examples or patterns (more of the server's own text).
+ARGUMENT_BOUNDS = ("minLength", "maxLength", "minimum", "maximum", "exclusiveMinimum",
+                   "exclusiveMaximum", "multipleOf", "minItems", "maxItems")
+MAX_ENUM_VALUES = 20
+
+
+def argument_summary(input_schema: dict | None) -> list[dict]:
+    """The top-level arguments of a tool's schema, as [{"name", "type",
+    "required", "enum"?, "const"?, <bounds>?}], in the schema's order. Every
+    value is the server's; serve cleans and caps them again."""
+    schema = input_schema if isinstance(input_schema, dict) else {}
+    properties = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
+    required = schema.get("required") if isinstance(schema.get("required"), list) else []
+    summary = []
+    for name in list(properties) + [r for r in required if isinstance(r, str) and r not in properties]:
+        try:
+            _, resolved = _walk(properties.get(name, {}), schema)
+        except InputError:
+            resolved = {}
+        item = {"name": name, "type": _kind(resolved), "required": name in required}
+        if isinstance(resolved.get("enum"), list):
+            item["enum"] = resolved["enum"][:MAX_ENUM_VALUES]
+        if "const" in resolved:
+            item["const"] = resolved["const"]
+        item.update({key: resolved[key] for key in ARGUMENT_BOUNDS
+                     if isinstance(resolved.get(key), (int, float)) and not isinstance(resolved[key], bool)})
+        summary.append(item)
+    return summary

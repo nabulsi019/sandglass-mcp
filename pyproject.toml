@@ -7,6 +7,9 @@ requires-python = ">=3.11"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 dependencies = [
+    # (#206) Checks proposed tool inputs against each tool's schema. Already
+    # installed with mcp (which needs it); listed so the import is honest.
+    "jsonschema>=4.18",
     "mcp>=2.3.0",
     "packaging>=24.0",
     "pip>=25.0",

@@ -109,7 +109,7 @@ from pathlib import Path
 
 from mcp.types import CONNECTION_CLOSED, REQUEST_TIMEOUT
 
-from sandglass import dnssink, launcher, netsink, sandbox, stdin_relay
+from sandglass import dnssink, launcher, netsink, outside_input, sandbox, stdin_relay
 from sandglass.inputs import SAMPLE_DIRS
 from sandglass.policy import InstallBaseline, Policy
 from sandglass.trace_parser import MAX_TRACE_BYTES, NETWORK_SYSCALLS, UNREADABLE, Event, exec_argv
@@ -1738,6 +1738,8 @@ def _markdown(r: dict) -> str:
         f"- Violations: {len(r['violations'])} · Attempted: {len(r['attempted'])}"
         f" · Probes: {len(r['probes'])}",
         f"- Note: {r.get('tracing_note', TRACING_NOTE)}",
+        # (#206) One fixed line per kind of outside input; never part of the verdict.
+        *[f"- {line}" for line in outside_input.summary_lines(r)],
     ]
     if r.get("server_stopped_note"):
         out.append(f"- Note: {r['server_stopped_note']}.")
@@ -1768,6 +1770,7 @@ def _markdown(r: dict) -> str:
     out += _sample_section(r)
     if r.get("not_tested"):
         out += ["", "## Not tested", ""] + [f"- {line}" for line in r["not_tested"]]
+    out += outside_input.markdown_section(r)  # (#206) "## Outside input", if any
     out += _network_section(r)
     out += _phase_sections(r)
     out += _programs_section(r)
