@@ -1,0 +1,7 @@
+package,category
+pypi:sandglass-test-notes@1.0.0,notes
+pypi:sandglass-test-peek@1.0.0,notes
+npm:sandglass-test-notes@1.0.0,notes
+npm:sandglass-test-postinstall@1.0.0,notes
+npm:sandglass-test-configplanter@1.0.0,notes
+npm:sandglass-test-postmark@2.0.0,mail

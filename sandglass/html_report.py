@@ -12,6 +12,8 @@ results, paths and evidence come from the scanned server and its trace.
 The five sections, in order: Summary, Policy applied, What was checked,
 Violations with evidence, What was NOT tested. The last one is built here
 only; it never adds anything to the JSON report.
+(#206) A report with outside input (sandglass/outside_input.py) has a sixth,
+"Outside input", after them; it is never part of the verdict.
 
 write_pdf() turns the written HTML into a PDF on the host, with the first
 engine that works: Playwright, a Chrome/Chromium binary, or WeasyPrint. Each
@@ -26,10 +28,11 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from sandglass import outside_input
 from sandglass.compare import (ENVIRONMENT_NOT_RECORDED, INSTALL_ENVIRONMENT_NOTE, PHASES,
                                POLICY_WARNINGS_INTRO, TRACING_NOTE, coverage_summary, depth_line,
                                duration_line, group_attempted, group_violations, observation_line,
-                               setup_line, stability_line, verdict_line)
+                               score_line, setup_line, stability_line, verdict_line)
 
 # The page may load and run nothing; only its own inline <style> applies.
 CSP = "default-src 'none'; style-src 'unsafe-inline'"
@@ -106,7 +109,9 @@ def none() -> list[str]:
 
 def render(r: dict) -> str:
     """The whole HTML page of one report."""
-    body = (_summary(r) + _policy(r) + _checked(r) + _violations(r) + _not_tested(r))
+    # (#206) "Outside input" comes last, and only when the report has some.
+    body = (_summary(r) + _policy(r) + _checked(r) + _violations(r) + _not_tested(r)
+            + outside_input.html_section(r))
     return "\n".join([
         "<!DOCTYPE html>",
         '<html lang="en">',
@@ -151,9 +156,12 @@ def _summary(r: dict) -> list[str]:
     lines.append(e(f"Violations: {len(r['violations'])} in {len(groups)} "
                    f"{'entry' if len(groups) == 1 else 'entries'} · Attempted: {len(r['attempted'])}"
                    f" · Probes: {len(r['probes'])}"))
+    if score_line(r):
+        lines.append(e(score_line(r)))  # (#209) the finding score, never the verdict
     counts = ", ".join(f"{k}: {v}" for k, v in (r.get("event_counts") or {}).items())
     lines.append(e(f"Event counts: {counts}"))
     lines.append("Note: " + e(r.get("tracing_note") or TRACING_NOTE))
+    lines += [e(line) for line in outside_input.summary_lines(r)]  # (#206) never part of the verdict
     if r.get("server_stopped_note"):
         lines.append("Note: " + e(r["server_stopped_note"]) + ".")
     out += items(lines)

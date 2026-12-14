@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "tools": {
+    "convert": [
+      {"amount": 10, "currency": "EUR"},
+      {"amount": 1, "currency": "../../etc/passwd"}
+    ]
+  }
+}

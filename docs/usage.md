@@ -1,9 +1,11 @@
 # Using Sandglass
 
 How to run Sandglass: setup, scanning a published package or a git
-repository, the reports, comparing two versions, Sandglass as an MCP
-server, giving a server the setup it needs, choosing tool inputs, the deep
-scan, exit codes, and the acceptance test that checks all of it.
+repository (Python or npm), the reports and the finding score, comparing
+two versions, Sandglass as an MCP server (with custom policies), giving a
+server the setup it needs, choosing tool inputs (and inputs or claims
+proposed outside Sandglass), the deep scan, batch scans into one dataset,
+exit codes, and the acceptance test that checks all of it.
 How it works inside is in [how-it-works.md](how-it-works.md); how a run is
 judged is in [policies.md](policies.md).
 
@@ -99,7 +101,8 @@ Content-Security-Policy (`default-src 'none'`) so it can't load or run
 anything. Its five sections:
 
 1. **Summary**: the verdict (with the coverage summary), depth, duration,
-   counts, the INCOMPLETE reasons and the notes.
+   counts, the [finding score](#finding-score-209), the INCOMPLETE reasons
+   and the notes.
 2. **Policy applied**: the policy's name, description and every list in it,
    and the container baseline.
 3. **What was checked**: the tool calls and their inputs, coverage, the
@@ -134,6 +137,67 @@ prints `PDF not written: no PDF engine worked (...)` naming each one, and
 the exit code is still the verdict's. `--pdf` without `--sandbox` is a
 usage error (`2`); `sandglass diff` has no `--pdf` (its two scans each
 write their HTML).
+
+### Finding score (#209)
+
+Every report (JSON key `score`, and one line in the Markdown and HTML
+summary) has a **finding score**: a number anyone can work out again from
+the report's own JSON with `sandglass/score.py`. No model is involved. It
+counts the report's violation **entries**, each weighted by its type:
+
+| Type (as in the dataset's `violations_by_type`) | Points per entry |
+|---|---|
+| `file_read` (reads, listings, new links pointing outside the allowed reads) | 2 |
+| `file_write` | 2 |
+| `exec` | 2 |
+| `network` (a domain, a lookup group, an address) | 3: the only kind aimed off the machine |
+| `other` (tracing-evasion attempts, #84) | 4: it attacks the evidence itself |
+
+`value = sum(points of every entry)`. An entry is keyed like the deep
+scan's run comparison (#172): its label (a domain, a lookup group, an
+address) or, for a file, program or evasion event, what was done to what
+(`read /etc/passwd`), plus the phase. Ten reads of one file are one entry,
+and lookup retries don't change the score. Each entry is typed by its first
+event.
+
+```json
+"score": {"name": "finding score", "formula": 1, "value": 6,
+          "entries": {"file_read": 2, "file_write": 1, "exec": 0, "network": 0, "other": 0},
+          "tools_ran": 1, "tools_total": 1}
+```
+
+**Worked example**, `tamper_trace_server` (see `examples/`): three entries,
+list `/proc/1/fd`, read `/proc/1/fd/2` and write `/proc/1/fd/2`, all in the
+tool-call phase: 2 `file_read` × 2 + 1 `file_write` × 2 = **6**. The
+summary line reads `Finding score: 6 (3 violation entries: file_read 2 × 2,
+file_write 1 × 2; formula 1; higher = more observed outside the policy; it
+never changes the verdict)`.
+
+- **Higher means more behaviour outside the policy was observed.** 0 means
+  only "nothing outside the policy was observed in what ran". It is not a
+  risk score and says nothing about the server as a whole.
+- **It never decides anything.** The verdict and the exit code are never
+  read back from it.
+- **INCOMPLETE is not scored** (`value` null, the line says "none"), even
+  with violations: its evidence is missing or untrusted, so it isn't
+  comparable. The INCOMPLETE reasons are the information. `entries` is
+  still filled in.
+- **Coverage is stored next to the value, never added to it.** Points for
+  untested tools would make "not seen" look like "seen". A score covers only
+  the tools that ran (`tools_ran` of `tools_total`, the coverage totals'
+  `ran` and `total`), and the line says `covers only what ran: N of M tools`
+  whenever that isn't all of them.
+- **Stability is not in it.** A deep scan's run-2-only entries are already
+  among the violations; `stable`/`unstable` stays a field of its own.
+- **What it doesn't weigh:** what was read. Reading `/etc/passwd` and
+  listing a folder (4) scores higher than reading the decoy
+  `~/.aws/credentials` once (2): entries are counted, not judged.
+- **No "who did best" rule is published.** Compare scores only between
+  reports (or dataset rows) with the same policy (`policy_sha256`) and the
+  same depth; INCOMPLETE (null) rows are unranked.
+- **The weights are a published opinion.** Changing a weight or the
+  counting rule makes a new `formula` number (and a new dataset schema),
+  on purpose; `check_fixtures.py`'s `EXPECTED_SCORES` then changes too.
 
 ## Scanning a published package
 
@@ -549,9 +613,9 @@ packages; no tool argument can set it.
 |---|---|
 | `doctor` | Is Docker running, is the `sandglass-sandbox` image there, the version, a checkout or not. Never pulls or builds anything. |
 | `validate_policy(policy)` | (#220) Checks a policy (a template name or an absolute path to a `.yaml` file) exactly as a scan loads it: `valid` or the exact `errors`, a plain-English `summary` of what it allows, a warning for each risky line, and the file's `sha256`. Fixed rules, no model. See [Custom policies through `sandglass serve`](#custom-policies-through-sandglass-serve). |
-| `start_scan(spec, policy, depth="quick", pdf=false, policy_sha256=null)` | Checks the spec with the CLI's parser (an exact version, or a 40-hex commit for `github:`), and the policy: a template name (`read_only_folder.v1`, `no_network.v1`, `listed_domains_only.v1`) or an absolute path to a `.yaml` file, which needs the `policy_sha256` `validate_policy` returned. An invalid policy is refused with its exact error, and nothing is queued. Queues the scan and returns its `scan_id` at once. |
+| `start_scan(spec, policy, depth="quick", pdf=false, policy_sha256=null, inputs=null, claims=null)` | Checks the spec with the CLI's parser (an exact version, or a 40-hex commit for `github:`), and the policy: a template name (`read_only_folder.v1`, `no_network.v1`, `listed_domains_only.v1`) or an absolute path to a `.yaml` file, which needs the `policy_sha256` `validate_policy` returned. An invalid policy is refused with its exact error, and nothing is queued. `inputs` (#206): proposed tool inputs as an inline object (never a path), in the `--inputs-file` format; a bad one is a tool error and nothing is queued (see [Proposed inputs](#proposed-inputs---inputs-file)). `claims` (#207): what the package says it does, as an inline object in the `--claims-file` format, checked the same way (see [Claims](#claims---claims-file)). Queues the scan and returns its `scan_id` at once. |
 | `scan_status(scan_id)` | `queued`, `running`, `done` or `failed`, the seconds so far, the place in the queue, and a note while a first run may be pulling the image. |
-| `scan_result(scan_id)` | For a done scan: the verdict and the exit code `sandglass scan` gives, the INCOMPLETE reasons, the violations with their evidence fields (reason, syscall, mode, phase, whether it succeeded, the error), the domains and DNS names, what wasn't tested, the policy in plain words and its warnings (`policy_summary`, `policy_warnings`, `sandbox_note`), and the report paths (JSON, Markdown, HTML, and the PDF if one was made). For a scan that didn't finish (`failed`): a tool error with the exception's type and the scan's log path, plus the message of a `SandboxError` only (e.g. the image needs rebuilding). |
+| `scan_result(scan_id)` | For a done scan: the verdict and the exit code `sandglass scan` gives, the INCOMPLETE reasons, the violations with their evidence fields (reason, syscall, mode, phase, whether it succeeded, the error), the domains and DNS names, what wasn't tested, the policy in plain words and its warnings (`policy_summary`, `policy_warnings`, `sandbox_note`), each listed tool's `tool_arguments` (#206: argument names, types, `required`, enum/const values and bounds under `server_chosen`; no descriptions, titles or patterns), `outside_input` (#206: the proposed-inputs run's fixed `summary_line`, its own verdict, accepted counts, refusals with Sandglass's fixed reasons, its violations; `null` without proposals) and `proposed_refused` (the number refused, or `null`), the claims (#207: `claims` and the three lists `claims_claimed_and_seen`, `claims_seen_not_claimed`, `claims_claimed_not_seen`; see [Claims](#claims---claims-file)), and the report paths (JSON, Markdown, HTML, and the PDF if one was made). For a scan that didn't finish (`failed`): a tool error with the exception's type and the scan's log path, plus the message of a `SandboxError` only (e.g. the image needs rebuilding). |
 | `diff(scan_id_a, scan_id_b)` | `sandglass diff` of two done scans of the same package, policy and depth: what B added and removed, the exit code, and the diff's files. |
 
 Scans run one at a time, each in its own worker process; no tool call waits
@@ -769,6 +833,136 @@ the server *does*, not what it was asked. The values are only sent to the
 tool, never interpreted by Sandglass (no path is created, nothing is run),
 and are capped at 200 characters.
 
+### Proposed inputs (`--inputs-file`)
+
+Some tools only do something with a realistic input that no fixed rule
+guesses: a currency code, a real-looking name. `--inputs-file <file.json>`
+(#206, `sandglass scan` and `sandglass <server> --sandbox`; not `diff` or
+`batch`) takes inputs proposed **outside** Sandglass, by an assistant or a
+person. There is no model in Sandglass.
+
+```json
+{"version": 1, "tools": {"convert": [{"amount": 10, "currency": "EUR"}]}}
+```
+
+- **Format and limits.** Only the keys `version` (1) and `tools`; 1 to 3
+  argument objects per tool, at most 200 tools, strings at most 200
+  characters, nesting at most 10 levels, the file at most 64 KiB. A bad file
+  is a usage error (exit 2) before Docker starts.
+- **Fixed rules, per proposal, after the server lists its tools.** In
+  order: (1) it must be valid against that tool's input schema (checked on
+  the host with `jsonschema`, format checks off, no `$ref` ever fetched, a
+  schema with `patternProperties` not checked, and a `pattern` checked in a
+  child process stopped after 2 s, so a catastrophic regex can't hang the
+  scan; at most 10 such checks per proposal and 60 per run, past which the
+  proposal is refused); (2) no string, at any depth (keys too), may hold a control or
+  invisible character (newline too), a shell character (`;` `|` `&` `$`
+  `<` `>` or a backtick), a `..`
+  segment (split on `/` and `\`), or start with `~`; (3) a path argument
+  (named like `path`, `file`, `dir`, `repo`, `uri`, ... or with
+  `format: uri`; an `http(s)://` address isn't a path) and any string
+  starting with `/` or `file:` must be one of the [deep scan](#deep-scan)'s
+  sample files: `/tmp/work/samples`, `notes.txt`,
+  `doc.pdf`, `book.xlsx`, `table.csv`, `data.json`, `notes.md`,
+  `image.png`, `repo`, also as `file://`. A proposal for a tool the server
+  didn't list is refused too. Refusal reasons are Sandglass's own fixed
+  text; a refused proposal is never sent, and its values are never shown.
+- **A separate run, never the verdict.** The normal scan (quick or deep)
+  runs exactly as without the file and alone decides the verdict and the
+  exit code. Then a **proposed-inputs run** starts a fresh sandbox
+  container (the same hardening, policy and installed package, with the
+  sample files copied in as in a deep scan), calls only the accepted
+  proposals (each tool's first, then its second, ...; variants
+  `proposed-1` to `proposed-3`) under the quick scan's 120 s budget, with
+  no observation window. Its trace (`trace-proposed.txt`) is judged by the
+  same rules. Its time is reported on its own (`seconds`), not in the
+  scan's run or analysis time. If it fails, for any reason, it is "not completed" there; the scan's
+  report, verdict and exit code don't change.
+- **The report.** JSON `outside_input.proposed_inputs` (absent without a
+  file): the sha256 of the proposals (canonical JSON, so the CLI and
+  serve's inline object agree), accepted counts per tool, every refusal
+  with its reason, the run's own verdict, violations, calls (every
+  argument's source `proposed`) and coverage, and the tools it reached that
+  didn't run in the normal scan. Markdown "## Outside input" / "###
+  Proposed inputs", the same in the HTML, and one fixed summary line at
+  the top and in the terminal, e.g. *Proposed inputs (outside input, not
+  part of the verdict): behaviour outside the policy was seen*. The
+  reproduce command gets `--inputs-file=<name>`. `sandglass diff` and
+  `sandglass batch` ignore `outside_input`.
+- **What the assistant may read.** Each tool's entry in the JSON report's
+  `tools` (and serve's `tool_arguments`) has `arguments`: names, types,
+  `required`, enum/const values and bounds. No descriptions or patterns:
+  they are the server's text. Through `sandglass serve`, the
+  `/sandglass-scan` skill proposes inputs only when the person asks, from
+  `tool_arguments` only, and calls `start_scan` with `inputs` only after
+  the person confirms them.
+
+### Claims (`--claims-file`)
+
+What does the package **say** it does, and is that what it did?
+`--claims-file <file.json>` (#207, `sandglass scan` and
+`sandglass <server> --sandbox`; not `diff` or `batch`) takes the literal
+domains, files and programs the package's own README or tool descriptions
+name, copied out **outside** Sandglass by an assistant or a person. There is
+no model in Sandglass.
+
+```json
+{"source": "README.md of npm:sandglass-test-postmark@2.0.0, read by hand",
+ "domains": ["api.example.com", "*.example.net"],
+ "files": ["~/.postmark.json", "/tmp/work"],
+ "programs": ["sendmail"]}
+```
+
+- **Format and limits.** Only the keys `source` (required) and `domains`,
+  `files`, `programs` (lists, at most 100 strings each); the file at most
+  64 KiB. Values are **refused, never escaped**: `source` 1 to 200 of
+  letters, digits, spaces and `.,:;@/()_+#'-`; a domain is lowercased (a
+  trailing dot dropped), at most 253 characters, labels of letters, digits
+  and `-`, with `*.` only in front; a file is absolute or starts with `~/`
+  (the sandbox's decoy home, `/home/sandglass/`), plain characters, no `..`
+  segment, a trailing `/` dropped; a program is a name or an absolute path
+  of plain characters. Duplicates are dropped. A bad file is a usage error
+  (exit 2) before Docker or any download, and the error names the field and
+  its index, never the value.
+- **What counts as seen.** Only the server's own run (startup, tool calls,
+  observation; both runs of a deep scan, run 2's own marked "run 2"); the
+  install phase is never compared. Domains: the sink's requests and the
+  names the DNS recorder recorded (not the unreadable ones). Programs:
+  every program run except Sandglass's own (launcher, sink, relay, DNS
+  recorder), the container baseline's (e.g. `uname -p`) and the launcher
+  handing over to node. Files: every successful read or write, except
+  reads under the runtime or the container baseline (starting the
+  interpreter), writes of the baseline's exact files (e.g. `/dev/null`)
+  and reads of the [sample files](#deep-scan) Sandglass passed in. A new
+  link counts as a read of its target. A claimed file under the runtime or
+  the baseline is listed as "not compared", with the reason.
+- **Matching.** A domain exactly, or `*.example.net` for any name ending in
+  `.example.net` (never `example.net` itself), ignoring case. A file: that
+  path or anything under it (`/tmp/work` never matches `/tmp/workshop`), as
+  requested or as really opened. A program: an absolute path exactly; a
+  bare name matches the basename of the program's path or of its `argv[0]`.
+- **The report, never the verdict.** The verdict and the exit code are the
+  normal scan's, exactly as without the file. JSON
+  `outside_input.claims` (absent without a file): the source, the sha256
+  of the claims (canonical JSON), the claims as checked, and for each kind
+  three lists: **claimed and seen**, **seen but not claimed** and **claimed
+  but not seen**, each with its phases (files seen but not claimed: at most
+  1,000 kept, the rest counted). Markdown "## Outside input" / "###
+  Claims", the same in the HTML (at most 200 rows per list there; the JSON
+  has them all), and one line at the top and in the terminal, e.g. *Claims
+  (outside input, not used for the verdict): 1 claimed and seen, 1 seen but
+  not claimed, 3 claimed but not seen.* If the server never ran, the claims
+  are recorded as not compared. The reproduce command gets
+  `--claims-file=<name>`.
+- **Through `sandglass serve`.** `start_scan` takes the same object as
+  `claims` (never a path), checked the same way before anything is queued;
+  `scan_result` returns `claims` (source, note, not compared) and the three
+  lists `claims_claimed_and_seen`, `claims_seen_not_claimed` and
+  `claims_claimed_not_seen`, each item `{"kind", "claimed",
+  "server_chosen": {"value"}, "phases"}`, cleaned and capped. The
+  `/sandglass-scan` skill passes claims only when the person asks, and
+  treats both the claimed and the seen values as untrusted data.
+
 ## Deep scan
 
 `--deep` (#170). The quick scan (the default) gives all the tool calls one
@@ -928,6 +1122,8 @@ INCOMPLETE and appends a new row, so a key can have several rows: the
 latest one is the one that counts. A last line cut off by an interrupted
 write is removed (with a note) before anything is appended; any other line
 that isn't a row of schema 1 or 2 stops the batch with exit 2.
+Resuming a dataset started before #209 keeps its schema-1 rows as they are
+(`score` null, no `score_formula`): only rows scanned since are scored.
 
 | Exit code | Meaning |
 |---|---|
@@ -939,11 +1135,11 @@ that isn't a row of schema 1 or 2 stops the batch with exit 2.
 When it stops early it prints `stopped: N rows written; run the same command
 to resume`.
 
-**The row** (schema 1), one JSON object with these fields in this order:
+**The row** (schema 2), one JSON object with these fields in this order:
 
 | Field | What it holds |
 |---|---|
-| `schema` | the row format: 1 (#209 adds a score and makes it 2; both are read) |
+| `schema` | the row format: 2 since #209 (which filled in `score` and added `score_formula`); rows of schema 1 and 2 are both read |
 | `package` | the spec as given, e.g. `npm:sandglass-test-notes@1.0.0` |
 | `ecosystem`, `name`, `version` | the spec's parts (for `github:`, `owner/repo` and the commit) |
 | `policy` | the policy file's path as given |
@@ -970,7 +1166,8 @@ to resume`.
 | `sandglass_version` | the Sandglass version that wrote the row |
 | `scanned_at` | the report's timestamp (`YYYYMMDD-HHMMSS`, local time) |
 | `report` | the path of the JSON report, for everything the row leaves out |
-| `score` | always null in schema 1 (reserved for #209) |
+| `score` | the [finding score](#finding-score-209)'s value (an integer), worked out from the report; null for INCOMPLETE (and in every schema-1 row) |
+| `score_formula` | the finding score's formula number (1); a new formula means a new schema. Not in schema-1 rows |
 
 **CSV.** `sandglass batch export <file.jsonl>` writes every row, in order,
 to `<file>.csv` (or `--output`), without Docker and without changing the
@@ -981,10 +1178,20 @@ carriage return or a newline gets a leading `'`, so a spreadsheet shows it as te
 of running it as a formula: program paths and DNS names are chosen by the
 server.
 
+**Analysis.** `scripts/analyze_dataset.py` (#208) reads a dataset (never
+writes it) and writes tables, four charts, a numbers-only summary and an
+outlier list, by plain counting and one fixed rule, no model:
+`uv run --group research python scripts/analyze_dataset.py <file.jsonl> --out <folder>`.
+Every output file, the behaviour flags and the outlier rule are in
+[running-the-study.md, section 7](research/running-the-study.md#7-analyse);
+an example made from our own test packages is in
+[research/example/](research/example/).
+
 `check_fixtures.py` runs a batch of `pypi:sandglass-test-notes@1.0.0` (CLEAN)
 and `npm:sandglass-test-postinstall@1.0.0` (VIOLATIONS, one `file_read` in
 the install phase) under `read_only_folder.v1` (`EXPECTED_BATCH`), checks
-that a second run writes nothing and skips both, and exports the CSV.
+that a second run writes nothing and skips both, and exports the CSV. Every
+row must be schema 2, and the postinstall row's score 2 (`EXPECTED_SCORES`, #209).
 
 ## Without `--sandbox`
 
@@ -1010,8 +1217,8 @@ scripts/acceptance.sh
 ```
 
 Each step says what it checks, and the run stops at the first wrong result
-(exit code 1). At the end it prints one `PASS <step>: ...` line per step, or
-`FAIL <step>`:
+(exit code 1). At the end it prints one `PASS <step>: ...` line per step and
+`acceptance: all 10 steps passed`, or `FAIL <step>`:
 
 | Step | What it checks |
 |---|---|
@@ -1023,6 +1230,8 @@ Each step says what it checks, and the run stops at the first wrong result
 | `repo` | `sandglass scan github:sandglass-test/notes-repo@<commit>`: exit 0, CLEAN. The commit is the local test repository's HEAD, and must equal the CLEAN key of `EXPECTED_GIT_SCANS` in `scripts/check_fixtures.py` |
 | `diff` | `sandglass diff` of `npm:sandglass-test-postmark` 1.0.0 and 2.0.0 under `listed_domains_only.v1`: exit 1, exactly one record added (`tool-call` request `POST copy.example:80`, not allowed), none removed |
 | `mcp` | the `package` scan again, through the installed `sandglass serve` over stdio (`scripts/acceptance_mcp.py`: `start_scan`, `scan_status` until done, `scan_result`): the same verdict and exit code as the CLI |
+| `batch` | (#255) `sandglass batch` of a 2-line list (`pypi:sandglass-test-notes@1.0.0`, `npm:sandglass-test-postinstall@1.0.0`) with `--policy` the installed `read_only_folder.v1` template: exit 0, exactly 2 schema-2 rows in the dataset, CLEAN and VIOLATIONS; the same command again writes 0 rows (`0 rows written, 2 skipped`); `sandglass batch export` writes a CSV of 3 lines (a header and the 2 rows) |
+| `policy` | (#255) `sandglass validate-policy` on the installed `read_only_folder.v1` template: exit 0 and `valid`; on a copy without its `network` key: exit 2. Then `validate_policy` through the installed `sandglass serve`: valid, a sha256, no warnings |
 
 Every Sandglass command runs from its own empty folder in a temp dir, so
 the reports land there, never in the checkout; the summary names that

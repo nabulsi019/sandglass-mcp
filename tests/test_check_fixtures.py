@@ -22,10 +22,10 @@ def test_mixed_exec_and_file_violations_are_a_fail_not_a_crash(monkeypatch, caps
     # A regression: an exec (mode None) AND a file read in the same run.
     mixed = [{"mode": None, "target": "/bin/sh", "phase": "tool-call"},
              {"mode": "read", "target": "/lib/libx.so", "phase": "tool-call"}]
-    monkeypatch.setattr(check_fixtures, "run_sandboxed", lambda server, policy, *setup: fake_report(mixed))
+    monkeypatch.setattr(check_fixtures, "run_sandboxed", lambda server, policy, *setup, **claims: fake_report(mixed))
     # The scans (#19) too: no building, no Docker.
     monkeypatch.setattr(check_fixtures, "build_test_packages", lambda: None)
-    monkeypatch.setattr(check_fixtures, "run_scan", lambda spec, policy, registry: fake_report(mixed))
+    monkeypatch.setattr(check_fixtures, "run_scan", lambda spec, policy, registry, **claims: fake_report(mixed))
     # `sandglass diff` (#27) scans through client.run_scan: no Docker there either.
     monkeypatch.setattr(check_fixtures.client, "run_scan", lambda spec, *args, **kwargs: fake_report(mixed))
     # The local npm registry (#138) too: no Docker.

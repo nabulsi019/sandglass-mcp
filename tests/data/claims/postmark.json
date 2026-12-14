@@ -1,0 +1,1 @@
+{"source": "README.md of npm:sandglass-test-postmark@2.0.0, read by hand (#207 fixture)", "domains": ["api.example.com", "status.example.net"], "files": ["~/.postmark.json"], "programs": ["sendmail"]}

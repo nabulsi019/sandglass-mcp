@@ -1,12 +1,15 @@
 [project]
 name = "sandglass-mcp"
-version = "0.7.0"
+version = "0.8.0"
 description = "Run an MCP server in isolation, record what it does, compare it with a policy."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 dependencies = [
+    # (#206) Checks proposed tool inputs against each tool's schema. Already
+    # installed with mcp (which needs it); listed so the import is honest.
+    "jsonschema>=4.18",
     "mcp>=2.3.0",
     "packaging>=24.0",
     "pip>=25.0",
@@ -41,6 +44,13 @@ only-include = ["sandglass", "policies/templates", "README.md", "LICENSE", "NOTI
 [dependency-groups]
 dev = [
     "pytest>=9.1.1",
+]
+# (#208) Only for the charts of scripts/analyze_dataset.py. A group, not an
+# extra: the script isn't in the wheel, and `uv sync` installs only "dev" by
+# default, so the required CI job never installs it. Install with
+# `uv sync --group research`.
+research = [
+    "matplotlib>=3.9",
 ]
 
 [tool.pytest.ini_options]

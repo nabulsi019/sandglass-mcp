@@ -253,6 +253,38 @@ Sandglass runs an MCP server in a sandbox, records what it actually does
     scans the job's copy of those bytes); and the warnings of
     `sandglass/policy_check.py`, never dropped from validate_policy,
     scan_result or the report
+  - every `EXPECTED_PROPOSED_INPUTS` entry in `scripts/check_fixtures.py`
+    (#206: proposed_input_server quick CLEAN under no_network.v1 with "1 of 1
+    tool returned errors", without and with
+    `test_servers/proposed_input_server.inputs.json`; with it, still CLEAN and
+    exit 0, and the separate proposed-inputs run under
+    `report["outside_input"]["proposed_inputs"]` shows exactly the read of the
+    decoy credentials, with 1 refused proposal); the rules in
+    `sandglass/inputs.py` (`check_proposal`: the tool's schema, then
+    `unsafe_string_reason`, then the fixed list of `allowed_sample_paths`; a
+    refused proposal is never sent and its values never shown; only fixed
+    refusal reasons); and proposals never change the verdict code: the
+    normal scan alone decides the verdict and exit code
+  - every `EXPECTED_CLAIMS` entry in `scripts/check_fixtures.py`, with
+    `CLAIMS_FIXTURE` (#207: npm:sandglass-test-postmark@2.0.0 with
+    `tests/data/claims/postmark.json` under listed_domains_only.v1 still
+    VIOLATIONS, exactly the domain copy.example, with domains claimed and
+    seen exactly {api.example.com}, seen but not claimed exactly
+    {copy.example}, claimed but not seen exactly {status.example.net},
+    programs {}, {}, {sendmail}, files claimed and seen {} and claimed but
+    not seen {/home/sandglass/.postmark.json}; aws_credentials_server with
+    `tests/data/claims/aws_credentials.json` under no_network.v1 still
+    VIOLATIONS, with files claimed and seen exactly the decoy credentials);
+    the refusing rules of `parse_claims` in `sandglass/claims.py`; and
+    claims never change the verdict or exit code: they are reported only
+    under `report["outside_input"]["claims"]`
+  - every `EXPECTED_SCORES` entry in `scripts/check_fixtures.py` (#209:
+    the finding score of good_notes_server 0, overreach_notes_server 2,
+    listing_notes_server 4, tamper_trace_server 6, undeclared_domain_server
+    3, unstable_server 2, missing_program_server none (INCOMPLETE) and the
+    batch row of npm:sandglass-test-postinstall 2), with `WEIGHTS` and
+    `FORMULA` in `sandglass/score.py` (a change is a new formula number,
+    made on purpose); the score never changes the verdict or the exit code
   - `EXPECTED_EXIT_CODES` in `scripts/check_fixtures.py` (the exit code of
     every verdict: 0 CLEAN, 1 VIOLATIONS, 3 INCOMPLETE; 2 is a usage error)
   - the sandbox hardening flags (--network none, --read-only, non-root user,

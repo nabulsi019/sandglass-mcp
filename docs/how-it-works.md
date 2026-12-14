@@ -29,6 +29,8 @@ sandglass/
   environment.py     The server's environment for the report, worked out on the host (#193)
   policy.py          Loads + validates a policy (and the container baseline)
   inputs.py          Builds one valid tool input from a tool's JSON schema and descriptions
+  claims.py          Checks --claims-file and compares the claims with what the run did (#207)
+  outside_input.py   Renders outside input (proposed inputs, claims) in every report; never the verdict
   scan.py            `sandglass scan`: package spec, download on the host, install in the sandbox
   baselines/
     python312_slim.yaml   System files python:3.12-slim-trixie reads at startup (reads only)
@@ -347,6 +349,20 @@ unseen, and a hostile server can notice the notification and stay quiet.
 still valid.) A deep scan takes about 2 minutes longer. The rest of the deep
 scan is in [usage.md](usage.md#deep-scan).
 
+## Claims: outside input, never the verdict
+
+What a package says it does (#207) enters a scan only as `--claims-file`
+(or serve's `claims`): literal domains, files and programs that an
+assistant or a person copied from its own docs, outside Sandglass. There is
+no model inside Sandglass. `sandglass/claims.py` checks them by fixed rules
+before Docker starts (anything unusual is refused, never escaped). The run
+is traced and judged exactly as without them; `compare()` only collects
+each successful read and write as it passes (its `files_seen`, never in the
+report as is). Once the verdict is final, `compare_claims()` puts the claims
+next to what was seen and the result goes under
+`report["outside_input"]["claims"]`. Nothing reads it back: the verdict,
+the exit code, the finding score and `sandglass diff` ignore it.
+
 ## Node.js servers
 
 A `.js` server runs with Debian's `node` (installed in the image, no npm).
@@ -364,7 +380,9 @@ below are from each project's own paper or documentation.
   It combines static pattern matching on Python MCP servers and their metadata
   with optional dynamic fuzzing in Docker, monitored with eBPF, and reports a
   weighted risk score with mitigation advice. The paper notes the eBPF monitor
-  needs privileged containers. *How Sandglass differs:* no risk score and no
+  needs privileged containers. *How Sandglass differs:* no risk score (a
+  [finding score](usage.md#finding-score-209) only counts the observed
+  entries outside the policy, and never changes the verdict) and no
   static analysis. Sandglass compares observed behaviour against an explicit
   policy, and its sandbox runs unprivileged (non-root, no `--cap-add`, no
   `--privileged`, `--network none`), with strace inside the container.
