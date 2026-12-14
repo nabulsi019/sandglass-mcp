@@ -111,11 +111,15 @@ def test_row_from_the_postmark_example():
     # Programs the report explains (the launcher, the helpers, the installer's shell) are left out.
     assert row["programs"] == ["/usr/bin/node"]
     assert row["install_programs"] == ["/usr/bin/cp", "/usr/bin/node", "/usr/bin/npm"]
-    assert row["coverage"]["ran"] == 1 and row["durations"]["total"] == 3.25
+    assert row["coverage"]["ran"] == 1 and row["durations"] == POSTMARK["durations"]  # the run's own
     assert row["environment"] == {"host_os": "Darwin", "host_arch": "arm64", "multiarch": "x86_64-linux-gnu",
-                                  "runtime": "node", "variables": None}  # an older report: no environment
+                                  "runtime": "node",
+                                  "variables": [v["name"] for v in POSTMARK["environment"]["variables"]]}
     assert row["stability"] is None and row["observation_events"] is None  # quick
-    assert row["report"].endswith("npm_sandglass-test-postmark_2.0.0_20261212-205018.json")
+    assert row["report"].endswith(f"npm_sandglass-test-postmark_2.0.0_{POSTMARK['timestamp']}.json")
+    # An older report, from before #193, has no environment record.
+    older = {k: v for k, v in POSTMARK.items() if k != "environment"}
+    assert row_from_report(older, "npm:x@1.0", POLICY, "abc", HOST)["environment"]["variables"] is None
 
 
 def test_row_from_a_deep_report():
