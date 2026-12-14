@@ -32,7 +32,7 @@ from sandglass import outside_input
 from sandglass.compare import (ENVIRONMENT_NOT_RECORDED, INSTALL_ENVIRONMENT_NOTE, PHASES,
                                POLICY_WARNINGS_INTRO, TRACING_NOTE, coverage_summary, depth_line,
                                duration_line, group_attempted, group_violations, observation_line,
-                               setup_line, stability_line, verdict_line)
+                               score_line, setup_line, stability_line, verdict_line)
 
 # The page may load and run nothing; only its own inline <style> applies.
 CSP = "default-src 'none'; style-src 'unsafe-inline'"
@@ -156,6 +156,8 @@ def _summary(r: dict) -> list[str]:
     lines.append(e(f"Violations: {len(r['violations'])} in {len(groups)} "
                    f"{'entry' if len(groups) == 1 else 'entries'} · Attempted: {len(r['attempted'])}"
                    f" · Probes: {len(r['probes'])}"))
+    if score_line(r):
+        lines.append(e(score_line(r)))  # (#209) the finding score, never the verdict
     counts = ", ".join(f"{k}: {v}" for k, v in (r.get("event_counts") or {}).items())
     lines.append(e(f"Event counts: {counts}"))
     lines.append("Note: " + e(r.get("tracing_note") or TRACING_NOTE))

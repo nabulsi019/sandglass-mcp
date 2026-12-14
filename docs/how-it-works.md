@@ -364,7 +364,9 @@ below are from each project's own paper or documentation.
   It combines static pattern matching on Python MCP servers and their metadata
   with optional dynamic fuzzing in Docker, monitored with eBPF, and reports a
   weighted risk score with mitigation advice. The paper notes the eBPF monitor
-  needs privileged containers. *How Sandglass differs:* no risk score and no
+  needs privileged containers. *How Sandglass differs:* no risk score (a
+  [finding score](usage.md#finding-score-209) only counts the observed
+  entries outside the policy, and never changes the verdict) and no
   static analysis. Sandglass compares observed behaviour against an explicit
   policy, and its sandbox runs unprivileged (non-root, no `--cap-add`, no
   `--privileged`, `--network none`), with strace inside the container.

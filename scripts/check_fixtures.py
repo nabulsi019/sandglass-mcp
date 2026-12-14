@@ -27,7 +27,7 @@ import time
 import urllib.request
 from pathlib import Path
 
-from sandglass import PROJECT_ROOT, client, diff, html_report, sandbox, scan
+from sandglass import PROJECT_ROOT, client, diff, html_report, sandbox, scan, score
 from sandglass.client import EXIT_CODES, run_sandboxed, run_scan
 from sandglass.compare import DEPTH_LABELS, _dns_lines, summary_lines
 from sandglass.inputs import load_proposals_file
@@ -668,6 +668,42 @@ EXPECTED_BATCH = {
 }
 
 
+# (#209) The finding score of reports this script already makes (no new
+# Docker runs): each value worked out by hand from the expected violations
+# above, as distinct entries (label or "mode target", plus phase) x WEIGHTS
+# (file_read/file_write/exec 2, network 3, other 4); INCOMPLETE is None.
+#   good_notes: no entries                                   -> 0
+#   overreach_notes: 1 read                                  -> 2
+#   listing_notes: 1 read + 1 list                           -> 4
+#   tamper_trace: 1 list + 1 read + 1 write                  -> 6
+#   undeclared_domain: 1 domain entry (network)              -> 3
+#   unstable (deep): 1 read, only in run 2                   -> 2
+#   missing_program: INCOMPLETE                              -> None
+#   npm:sandglass-test-postinstall (batch): 1 install read   -> 2
+# fixture or package spec -> the expected score value
+EXPECTED_SCORES = {
+    "good_notes_server.py": 0,
+    "overreach_notes_server.py": 2,
+    "listing_notes_server.py": 4,
+    "tamper_trace_server.py": 6,
+    "undeclared_domain_server.py": 3,
+    "unstable_server.py": 2,
+    "missing_program_server.py": None,
+    "npm:sandglass-test-postinstall@1.0.0": 2,
+}
+
+
+def score_failures(label: str, report: dict, key: str) -> list[str]:
+    """(#209) The report's finding score against EXPECTED_SCORES[key], if it has one."""
+    if key not in EXPECTED_SCORES:
+        return []
+    got = (report.get("score") or {}).get("value", "missing")
+    print(f"{label}: finding score {got}")
+    if got != EXPECTED_SCORES[key]:
+        return [f"{label}: expected finding score {EXPECTED_SCORES[key]}, got {got} ({report.get('score')})"]
+    return []
+
+
 def batch_failures() -> list[str]:
     """Run EXPECTED_BATCH through sandglass/batch.py in a temp folder and
     check every dataset row, the resume and the CSV. A crash is a failure."""
@@ -700,6 +736,12 @@ def batch_failures() -> list[str]:
                     failures.append(f"batch {spec}: expected every violation in {want_phase}, got {sorted(phases)}")
                 if tuple(row) != batch.ROW_FIELDS or not Path(row["report"]).is_file():
                     failures.append(f"batch {spec}: the row's fields or report path are wrong: {row['report']}")
+                # (#209) schema 2, and the score of the row is its report's.
+                if row["schema"] != 2 or row["score_formula"] != score.FORMULA:
+                    failures.append(f"batch {spec}: expected schema 2, formula {score.FORMULA}, got "
+                                    f"{row['schema']}, {row['score_formula']}")
+                if spec in EXPECTED_SCORES and row["score"] != EXPECTED_SCORES[spec]:
+                    failures.append(f"batch {spec}: expected score {EXPECTED_SCORES[spec]}, got {row['score']}")
             second = batch.run_batch(rows, dataset, TEST_REGISTRY)
             if second != (0, len(EXPECTED_BATCH)):
                 failures.append(f"batch: the second run wrote/skipped {second}, expected (0, {len(EXPECTED_BATCH)})")
@@ -1065,7 +1107,23 @@ def check(fixture: str, report: dict, want_verdict: str, want_violations: set,
     failures += duration_failures(fixture, report)
     failures += depth_failures(fixture, report)
     failures += html_failures(fixture, report)
+    failures += rescore_failures(fixture, report)
     return failures
+
+
+def rescore_failures(fixture: str, report: dict) -> list[str]:
+    """(#209) Anyone can work the finding score out again from the report's
+    JSON file: it must equal the score in the report. A missing file is a
+    failure, never a crash of this script."""
+    try:
+        written = json.loads(client.report_path(report).read_text(encoding="utf-8"))
+    except (KeyError, OSError, ValueError) as exc:
+        return [f"{fixture}: could not read the report's JSON file to check its finding score: {exc!r}"]
+    again = score.finding_score(written)
+    if report.get("score") != again:
+        return [f"{fixture}: the finding score {report.get('score')} is not the one worked out "
+                f"from its JSON file: {again}"]
+    return []
 
 
 # (#50) A tag with a src= or href= attribute. Only inside a tag: server text
@@ -1265,6 +1323,7 @@ def check_all() -> int:
         print(f"\n===== {fixture} =====")
         report = run_sandboxed(PROJECT_ROOT / "test_servers" / fixture, POLICY)
         failures += check(fixture, report, want_verdict, want_violations)
+        failures += score_failures(fixture, report, fixture)  # (#209)
 
     for fixture, (want_verdict, want_violations, want_reasons) in EXPECTED_V04.items():
         print(f"\n===== {fixture} =====")
@@ -1312,6 +1371,7 @@ def check_all() -> int:
         failures += [f"{fixture}: INCOMPLETE reasons don't include exactly {text!r}: "
                      f"{report.get('incomplete_reasons')}"
                      for text in want_reasons if text not in report.get("incomplete_reasons", [])]
+        failures += score_failures(fixture, report, fixture)  # (#209)
 
     for fixture, (want_verdict, want_violations, want_coverage, want_stopped) in EXPECTED_TIMEOUTS.items():
         print(f"\n===== {fixture} (call timeout {FIXTURE_CALL_TIMEOUT_SECONDS} s) =====")
@@ -1413,6 +1473,7 @@ def check_all() -> int:
         if [v.get("run") for v in report["violations"]] != [2]:
             failures.append(f"{label}: expected the violation tagged run 2, got "
                             f"{[v.get('run') for v in report['violations']]}")
+        failures += score_failures(label, report, fixture)  # (#209)
 
     for (fixture, depth), (want_verdict, want_violations, want_phase) in EXPECTED_OBSERVATION.items():
         label = f"{fixture} ({depth} scan, observation {FIXTURE_OBSERVE_SECONDS} s) under no_network.v1"

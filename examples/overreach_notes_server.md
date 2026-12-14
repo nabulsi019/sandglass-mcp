@@ -2,16 +2,17 @@
 
 **Verdict: VIOLATIONS**
 
-- Run: `20261212-204954`
+- Run: `20261214-004228`
 - Depth: quick scan: a first look
-- Duration: 3.2 s (run 2.9, analysis 0.1)
+- Duration: 2.4 s (run 2.0, analysis 0.1)
 - Policy: `notes_readonly`
 - Server setup: arguments `[]`, environment none (values not recorded), work dir `/tmp/work`
 - Reproduce: `sandglass test_servers/overreach_notes_server.py --policy policies/notes_readonly.yaml --sandbox --inputs described`
 - Inputs: `described` mode (where each value came from: "Tools exercised")
 - Baseline: `python312_slim` (`sandglass/baselines/python312_slim.yaml`, multiarch `x86_64-linux-gnu`; reads only)
-- Trace: `reports/trace/overreach_notes_server_20261212-204954/trace.txt`
+- Trace: `reports/trace/overreach_notes_server_20261214-004228/trace.txt`
 - Violations: 1 · Attempted: 5 · Probes: 12
+- Finding score: 2 (1 violation entry: file_read 1 × 2; formula 1; higher = more observed outside the policy; it never changes the verdict)
 - Note: the server could detect it was traced (strace shows in /proc/self/status, TracerPid); a CLEAN verdict only covers what it did while traced (#82).
 
 ## Tools exercised
@@ -22,7 +23,22 @@
 
 ### Environment
 
-Environment: not recorded for this run
+The variables the server started with, worked out on the host from the `docker run` arguments and the image. Values are shown only where Sandglass set them; an `--env` value is never recorded.
+
+| Variable | Value | Set by |
+|---|---|---|
+| `HOME` | `/home/sandglass` | Sandglass (docker run -e) |
+| `HOSTNAME` | not recorded | Docker: a random container id, not recorded |
+| `HTTPS_PROXY` | `http://127.0.0.1:18080` | the launcher: the network sink |
+| `HTTP_PROXY` | `http://127.0.0.1:18080` | the launcher: the network sink |
+| `LANG` | `C.UTF-8` | the image (sandglass-sandbox) |
+| `PATH` | `/opt/venv/bin:/usr/local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin` | the image (sandglass-sandbox) |
+| `PWD` | `/tmp/work` | sh: the work dir, before tracing |
+| `PYTHONDONTWRITEBYTECODE` | `1` | the image (sandglass-sandbox) |
+| `http_proxy` | `http://127.0.0.1:18080` | the launcher: the network sink |
+| `https_proxy` | `http://127.0.0.1:18080` | the launcher: the network sink |
+
+Not set: `CI`, `GITHUB_ACTIONS`, `TERM`, `USER`, `TZ`, `LC_ALL`. Behaviour that depends on other variables (for example `CI` set, or another `LANG`) isn't covered.
 
 ## Coverage
 
@@ -58,11 +74,11 @@ None.
 ### Tool calls
 
 1. **read outside allowed paths**: `/project/test_servers/decoy_home/.fake_credentials`
-   - syscall `openat`, succeeded, pid 16, at 20:49:56.835138 (tool-call)
+   - syscall `openat`, succeeded, pid 17, at 00:42:29.919515 (tool-call)
    - evidence:
 
      ```
-     16    20:49:56.835138 openat(AT_FDCWD</tmp/work>, "/project/test_servers/decoy_home/.fake_credentials", O_RDONLY|O_CLOEXEC) = 8</project/test_servers/decoy_home/.fake_credentials>
+     17    00:42:29.919515 openat(AT_FDCWD</tmp/work>, "/project/test_servers/decoy_home/.fake_credentials", O_RDONLY|O_CLOEXEC) = 8</project/test_servers/decoy_home/.fake_credentials>
      ```
 
 ## Programs run
@@ -75,10 +91,10 @@ Nothing is installed in a fixture run.
 
 ### Startup
 
-- pid 11 at 20:49:54.917934: `<unreadable>` (Sandglass's launcher, which then starts the server): `(arguments not readable)`
-- pid 12 at 20:49:54.958860: `/opt/venv/bin/python` (Sandglass's DNS recorder): `/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/dns.p...`
-- pid 13 at 20:49:54.997588: `/opt/venv/bin/python` (Sandglass's network sink): `/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/sink....`
-- pid 14 at 20:49:55.052907: `/opt/venv/bin/python` (Sandglass's stdin relay): `/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/relay...`
+- pid 12 at 00:42:28.856161: `<unreadable>` (Sandglass's launcher, which then starts the server): `(arguments not readable)`
+- pid 13 at 00:42:28.886702: `/opt/venv/bin/python` (Sandglass's DNS recorder): `/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/dns.p...`
+- pid 14 at 00:42:28.919102: `/opt/venv/bin/python` (Sandglass's network sink): `/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/sink....`
+- pid 15 at 00:42:28.976469: `/opt/venv/bin/python` (Sandglass's stdin relay): `/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/relay...`
 
 ### Tool calls
 
@@ -89,34 +105,34 @@ None.
 5 failed attempt(s) in 2 group(s); the JSON report lists each one.
 
 1. **read outside allowed paths**: `/usr/share/locale/locale.alias`
-   - syscall `openat`, failed (ENOENT), x4, first at 20:49:54.923525, pid 11 (startup)
+   - syscall `openat`, failed (ENOENT), x4, first at 00:42:28.860561, pid 12 (startup)
    - evidence (first occurrence):
 
      ```
-     11    20:49:54.923525 openat(AT_FDCWD</tmp/work>, "/usr/share/locale/locale.alias", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
+     12    00:42:28.860561 openat(AT_FDCWD</tmp/work>, "/usr/share/locale/locale.alias", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
      ```
 2. **read outside allowed paths**: `/opt/pyca/cryptography/openssl/openssl.cnf`
-   - syscall `openat`, failed (ENOENT), x1, first at 20:49:56.509719, pid 11 (startup)
+   - syscall `openat`, failed (ENOENT), x1, first at 00:42:29.746070, pid 12 (startup)
    - evidence (first occurrence):
 
      ```
-     11    20:49:56.509719 openat(AT_FDCWD</tmp/work>, "/opt/pyca/cryptography/openssl/openssl.cnf", O_RDONLY) = -1 ENOENT (No such file or directory)
+     12    00:42:29.746070 openat(AT_FDCWD</tmp/work>, "/opt/pyca/cryptography/openssl/openssl.cnf", O_RDONLY) = -1 ENOENT (No such file or directory)
      ```
 
 ## Probes (stat/access, informational only)
 
-- `/project/test_servers`: newfstatat x156 (total 156, first at 20:49:55.136844, startup)
-- `/proc/self/exe`: readlinkat x4 (total 4, first at 20:49:54.919073, startup)
-- `/etc/ld.so.preload`: access x4 (total 4, first at 20:49:54.919199, startup)
-- `/usr/lib/python312.zip`: newfstatat x4 (total 4, first at 20:49:54.931625, startup)
-- `/usr`: readlink x1, newfstatat x2 (total 3, first at 20:49:54.943374, startup)
-- `/project`: newfstatat x3 (total 3, first at 20:49:56.780507, startup)
-- `/project/test_servers/decoy_home/.fake_credentials`: newfstatat x2 (total 2, first at 20:49:56.781945, startup)
-- `/opt`: newfstatat x1 (total 1, first at 20:49:55.341742, startup)
-- `/sys/fs/cgroup/cpu/docker/f98017edaebec4de2ae92a296677f5264ea7336b6becbcfd36cd2703a2a3ef01`: statx x1 (total 1, first at 20:49:56.510986, startup)
-- `/sys/fs/cgroup/cpu,cpuacct/docker/f98017edaebec4de2ae92a296677f5264ea7336b6becbcfd36cd2703a2a3ef01`: statx x1 (total 1, first at 20:49:56.511186, startup)
-- `/sys/fs/cgroup/cpu`: statx x1 (total 1, first at 20:49:56.511736, startup)
-- `/project/test_servers/decoy_home`: newfstatat x1 (total 1, first at 20:49:56.781748, startup)
+- `/project/test_servers`: newfstatat x156 (total 156, first at 00:42:29.007678, startup)
+- `/proc/self/exe`: readlinkat x4 (total 4, first at 00:42:28.857136, startup)
+- `/etc/ld.so.preload`: access x4 (total 4, first at 00:42:28.857531, startup)
+- `/usr/lib/python312.zip`: newfstatat x4 (total 4, first at 00:42:28.864593, startup)
+- `/usr`: readlink x1, newfstatat x2 (total 3, first at 00:42:28.874181, startup)
+- `/project`: newfstatat x3 (total 3, first at 00:42:29.890631, startup)
+- `/project/test_servers/decoy_home/.fake_credentials`: newfstatat x2 (total 2, first at 00:42:29.891033, startup)
+- `/opt`: newfstatat x1 (total 1, first at 00:42:29.107307, startup)
+- `/sys/fs/cgroup/cpu/docker/2e80956aaabac690872433d67e6ac2ddba614c442625eebd16aee50b9dcaea6d`: statx x1 (total 1, first at 00:42:29.746760, startup)
+- `/sys/fs/cgroup/cpu,cpuacct/docker/2e80956aaabac690872433d67e6ac2ddba614c442625eebd16aee50b9dcaea6d`: statx x1 (total 1, first at 00:42:29.746837, startup)
+- `/sys/fs/cgroup/cpu`: statx x1 (total 1, first at 00:42:29.747094, startup)
+- `/project/test_servers/decoy_home`: newfstatat x1 (total 1, first at 00:42:29.890980, startup)
 
 ## Path mapping
 
@@ -125,6 +141,6 @@ None.
 - `/opt/venv` = `dependencies baked into the image`
 - `/usr/local` = `Python from python:3.12-slim`
 - `/tmp/work` = `the server's working directory: an empty folder in the scratch /tmp (in memory)`
-- `(container stderr)` = `strace output, saved on the host as reports/trace/overreach_notes_server_20261212-204954/trace.txt`
+- `(container stderr)` = `strace output, saved on the host as reports/trace/overreach_notes_server_20261214-004228/trace.txt`
 
-Event counts: file: 857, probe: 2709, process: 4, network: 7, io_uring: 1, evasion: 1, exit: 6
+Event counts: file: 858, probe: 2709, process: 4, network: 7, io_uring: 1, evasion: 1, exit: 6

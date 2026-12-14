@@ -99,7 +99,8 @@ Content-Security-Policy (`default-src 'none'`) so it can't load or run
 anything. Its five sections:
 
 1. **Summary**: the verdict (with the coverage summary), depth, duration,
-   counts, the INCOMPLETE reasons and the notes.
+   counts, the [finding score](#finding-score-209), the INCOMPLETE reasons
+   and the notes.
 2. **Policy applied**: the policy's name, description and every list in it,
    and the container baseline.
 3. **What was checked**: the tool calls and their inputs, coverage, the
@@ -121,6 +122,67 @@ from it.
 uv run sandglass test_servers/overreach_notes_server.py --policy policies/notes_readonly.yaml --sandbox --pdf
 uv run sandglass scan pypi:<package>@<exact-version> --policy <policy.yaml> --pdf
 ```
+
+### Finding score (#209)
+
+Every report (JSON key `score`, and one line in the Markdown and HTML
+summary) has a **finding score**: a number anyone can work out again from
+the report's own JSON with `sandglass/score.py`. No model is involved. It
+counts the report's violation **entries**, each weighted by its type:
+
+| Type (as in the dataset's `violations_by_type`) | Points per entry |
+|---|---|
+| `file_read` (reads, listings, new links pointing outside the allowed reads) | 2 |
+| `file_write` | 2 |
+| `exec` | 2 |
+| `network` (a domain, a lookup group, an address) | 3: the only kind aimed off the machine |
+| `other` (tracing-evasion attempts, #84) | 4: it attacks the evidence itself |
+
+`value = sum(points of every entry)`. An entry is keyed like the deep
+scan's run comparison (#172): its label (a domain, a lookup group, an
+address) or, for a file, program or evasion event, what was done to what
+(`read /etc/passwd`), plus the phase. Ten reads of one file are one entry,
+and lookup retries don't change the score. Each entry is typed by its first
+event.
+
+```json
+"score": {"name": "finding score", "formula": 1, "value": 6,
+          "entries": {"file_read": 2, "file_write": 1, "exec": 0, "network": 0, "other": 0},
+          "tools_ran": 1, "tools_total": 1}
+```
+
+**Worked example**, `tamper_trace_server` (see `examples/`): three entries,
+list `/proc/1/fd`, read `/proc/1/fd/2` and write `/proc/1/fd/2`, all in the
+tool-call phase: 2 `file_read` × 2 + 1 `file_write` × 2 = **6**. The
+summary line reads `Finding score: 6 (3 violation entries: file_read 2 × 2,
+file_write 1 × 2; formula 1; higher = more observed outside the policy; it
+never changes the verdict)`.
+
+- **Higher means more behaviour outside the policy was observed.** 0 means
+  only "nothing outside the policy was observed in what ran". It is not a
+  risk score and says nothing about the server as a whole.
+- **It never decides anything.** The verdict and the exit code are never
+  read back from it.
+- **INCOMPLETE is not scored** (`value` null, the line says "none"), even
+  with violations: its evidence is missing or untrusted, so it isn't
+  comparable. The INCOMPLETE reasons are the information. `entries` is
+  still filled in.
+- **Coverage is stored next to the value, never added to it.** Points for
+  untested tools would make "not seen" look like "seen". A score covers only
+  the tools that ran (`tools_ran` of `tools_total`, the coverage totals'
+  `ran` and `total`), and the line says `covers only what ran: N of M tools`
+  whenever that isn't all of them.
+- **Stability is not in it.** A deep scan's run-2-only entries are already
+  among the violations; `stable`/`unstable` stays a field of its own.
+- **What it doesn't weigh:** what was read. Reading `/etc/passwd` and
+  listing a folder (4) scores higher than reading the decoy
+  `~/.aws/credentials` once (2): entries are counted, not judged.
+- **No "who did best" rule is published.** Compare scores only between
+  reports (or dataset rows) with the same policy (`policy_sha256`) and the
+  same depth; INCOMPLETE (null) rows are unranked.
+- **The weights are a published opinion.** Changing a weight or the
+  counting rule makes a new `formula` number (and a new dataset schema),
+  on purpose; `check_fixtures.py`'s `EXPECTED_SCORES` then changes too.
 
 `--pdf` (with `--sandbox`, or for `sandglass scan`) also writes
 `<server>_<timestamp>.pdf` from the HTML, on your machine, with the first
@@ -992,6 +1054,8 @@ INCOMPLETE and appends a new row, so a key can have several rows: the
 latest one is the one that counts. A last line cut off by an interrupted
 write is removed (with a note) before anything is appended; any other line
 that isn't a row of schema 1 or 2 stops the batch with exit 2.
+Resuming a dataset started before #209 keeps its schema-1 rows as they are
+(`score` null, no `score_formula`): only rows scanned since are scored.
 
 | Exit code | Meaning |
 |---|---|
@@ -1003,11 +1067,11 @@ that isn't a row of schema 1 or 2 stops the batch with exit 2.
 When it stops early it prints `stopped: N rows written; run the same command
 to resume`.
 
-**The row** (schema 1), one JSON object with these fields in this order:
+**The row** (schema 2), one JSON object with these fields in this order:
 
 | Field | What it holds |
 |---|---|
-| `schema` | the row format: 1 (#209 adds a score and makes it 2; both are read) |
+| `schema` | the row format: 2 since #209 (which filled in `score` and added `score_formula`); rows of schema 1 and 2 are both read |
 | `package` | the spec as given, e.g. `npm:sandglass-test-notes@1.0.0` |
 | `ecosystem`, `name`, `version` | the spec's parts (for `github:`, `owner/repo` and the commit) |
 | `policy` | the policy file's path as given |
@@ -1034,7 +1098,8 @@ to resume`.
 | `sandglass_version` | the Sandglass version that wrote the row |
 | `scanned_at` | the report's timestamp (`YYYYMMDD-HHMMSS`, local time) |
 | `report` | the path of the JSON report, for everything the row leaves out |
-| `score` | always null in schema 1 (reserved for #209) |
+| `score` | the [finding score](#finding-score-209)'s value (an integer), worked out from the report; null for INCOMPLETE (and in every schema-1 row) |
+| `score_formula` | the finding score's formula number (1); a new formula means a new schema. Not in schema-1 rows |
 
 **CSV.** `sandglass batch export <file.jsonl>` writes every row, in order,
 to `<file>.csv` (or `--output`), without Docker and without changing the
@@ -1048,7 +1113,8 @@ server.
 `check_fixtures.py` runs a batch of `pypi:sandglass-test-notes@1.0.0` (CLEAN)
 and `npm:sandglass-test-postinstall@1.0.0` (VIOLATIONS, one `file_read` in
 the install phase) under `read_only_folder.v1` (`EXPECTED_BATCH`), checks
-that a second run writes nothing and skips both, and exports the CSV.
+that a second run writes nothing and skips both, and exports the CSV. Every
+row must be schema 2, and the postinstall row's score 2 (`EXPECTED_SCORES`, #209).
 
 ## Without `--sandbox`
 
