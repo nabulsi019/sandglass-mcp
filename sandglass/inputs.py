@@ -692,14 +692,19 @@ PROPOSED_SOURCE = "proposed"  # every argument's source in the report
 # bidi controls), like serve.py's clean().
 UNSAFE_CHARS = re.compile("[\x00-\x1f\x7f-\x9f​-‏‪-‮⁠-⁤⁦-⁩﻿]")
 SHELL_CHARS = set(";|&`$<>")
-# How long one `pattern` check may take (see pattern_matches_in_time).
+# How long one `pattern` check may take (see pattern_matches_in_time), and
+# how many of these child-process checks one proposal, and one whole
+# proposed-inputs run, may need. Past either, the proposal is refused.
 PATTERN_CHECK_SECONDS = 2
+MAX_PATTERN_CHECKS_PER_PROPOSAL = 10
+MAX_PATTERN_CHECKS_PER_RUN = 60
 
 # Every refusal reason is one of these fixed texts (never the value, never
 # jsonschema's own message, which quotes the value).
 TOOL_NOT_LISTED = "tool not listed"
 SCHEMA_UNCHECKABLE = "the tool's schema can't be checked"
 PATTERN_TOO_SLOW = "the schema's pattern could not be checked in time"
+TOO_MANY_PATTERNS = "the schema has too many patterns to check"
 SCHEMA_REASONS = {  # jsonschema keyword -> reason
     "type": "wrong type",
     "required": "missing required argument",
@@ -726,7 +731,7 @@ UNSAFE_REASONS = {
 }
 NOT_A_SAMPLE_PATH = "a path that isn't one of Sandglass's sample files"
 # Every reason a refusal can have (serve returns only these).
-REFUSAL_REASONS = {TOOL_NOT_LISTED, SCHEMA_UNCHECKABLE, PATTERN_TOO_SLOW, SCHEMA_MISMATCH, NOT_A_SAMPLE_PATH,
+REFUSAL_REASONS = {TOOL_NOT_LISTED, SCHEMA_UNCHECKABLE, PATTERN_TOO_SLOW, TOO_MANY_PATTERNS, SCHEMA_MISMATCH, NOT_A_SAMPLE_PATH,
                    *SCHEMA_REASONS.values(), *UNSAFE_REASONS.values()}
 
 
@@ -873,7 +878,12 @@ def _is_web_url(text: str) -> bool:
     return text.startswith(("http://", "https://"))
 
 
-def check_proposal(proposal: dict, input_schema: dict | None) -> str | None:
+def new_pattern_budget() -> dict:
+    """The child-process pattern checks one proposed-inputs run may still make."""
+    return {"left": MAX_PATTERN_CHECKS_PER_RUN}
+
+
+def check_proposal(proposal: dict, input_schema: dict | None, pattern_budget: dict | None = None) -> str | None:
     """Why one proposal for a listed tool is refused, or None if it may be sent.
 
     In this order:
@@ -884,10 +894,12 @@ def check_proposal(proposal: dict, input_schema: dict | None) -> str | None:
       3. the path rule: every string in a path argument (sample_inputs'
          test; an http(s) URL isn't a path), and any string starting with
          "/" or "file:", must be one of allowed_sample_paths().
-    The reason is always one of this module's fixed texts.
+    The reason is always one of this module's fixed texts. `pattern_budget`
+    (new_pattern_budget(), shared by a whole run) caps the pattern checks;
+    each proposal may also make at most MAX_PATTERN_CHECKS_PER_PROPOSAL.
     """
     schema = input_schema if isinstance(input_schema, dict) else {"type": "object"}
-    reason = _schema_reason(proposal, schema)
+    reason = _schema_reason(proposal, schema, new_pattern_budget() if pattern_budget is None else pattern_budget)
     if reason:
         return reason
     for text in _strings(proposal):
@@ -906,19 +918,29 @@ def check_proposal(proposal: dict, input_schema: dict | None) -> str | None:
     return None
 
 
-class _PatternTooSlow(Exception):
-    """A `pattern` check that couldn't finish in PATTERN_CHECK_SECONDS."""
+class _PatternRefused(Exception):
+    """A `pattern` check that couldn't be made: its fixed reason is args[0]."""
 
 
-def _guarded_pattern(validator, pattern, instance, schema):
-    """jsonschema's `pattern` keyword, through pattern_matches_in_time."""
-    if not validator.is_type(instance, "string"):
-        return
-    matched = pattern_matches_in_time(pattern, instance)
-    if matched is None:
-        raise _PatternTooSlow()
-    if not matched:
-        yield jsonschema.ValidationError("pattern")  # the text is never shown: SCHEMA_REASONS has it
+def _guarded_pattern(run_budget: dict):
+    """jsonschema's `pattern` keyword, through pattern_matches_in_time, for
+    one proposal: at most MAX_PATTERN_CHECKS_PER_PROPOSAL checks, and at most
+    what is left of the run's `run_budget`."""
+    used = {"checks": 0}
+
+    def pattern(validator, pattern, instance, schema):
+        if not validator.is_type(instance, "string"):
+            return
+        if used["checks"] >= MAX_PATTERN_CHECKS_PER_PROPOSAL or run_budget["left"] <= 0:
+            raise _PatternRefused(TOO_MANY_PATTERNS)
+        used["checks"] += 1
+        run_budget["left"] -= 1
+        matched = pattern_matches_in_time(pattern, instance)
+        if matched is None:
+            raise _PatternRefused(PATTERN_TOO_SLOW)
+        if not matched:
+            yield jsonschema.ValidationError("pattern")  # the text is never shown: SCHEMA_REASONS has it
+    return pattern
 
 
 def _refuse_retrieval(uri: str):
@@ -926,7 +948,7 @@ def _refuse_retrieval(uri: str):
     raise referencing.exceptions.NoSuchResource(ref=uri)
 
 
-def _schema_reason(proposal: dict, schema: dict) -> str | None:
+def _schema_reason(proposal: dict, schema: dict, pattern_budget: dict) -> str | None:
     """Rule 1 of check_proposal: the schema's verdict on the proposal, as a fixed reason."""
     if '"patternProperties"' in json.dumps(schema):
         # Its regexes run inside jsonschema (and additionalProperties uses
@@ -937,11 +959,11 @@ def _schema_reason(proposal: dict, schema: dict) -> str | None:
             warnings.simplefilter("ignore")
             cls = validator_for(schema, default=Draft202012Validator)
         cls.check_schema(schema)
-        guarded = extend(cls, {"pattern": _guarded_pattern})
+        guarded = extend(cls, {"pattern": _guarded_pattern(pattern_budget)})
         validator = guarded(schema, registry=referencing.Registry(retrieve=_refuse_retrieval))
         error = best_match(validator.iter_errors(proposal))
-    except _PatternTooSlow:
-        return PATTERN_TOO_SLOW
+    except _PatternRefused as refused:
+        return refused.args[0]
     except Exception:  # SchemaError, an unresolvable $ref, a recursion: not checked
         return SCHEMA_UNCHECKABLE
     if error is None:
@@ -989,25 +1011,41 @@ ARGUMENT_BOUNDS = ("minLength", "maxLength", "minimum", "maximum", "exclusiveMin
 MAX_ENUM_VALUES = 20
 
 
+# The JSON types an argument_summary "type" can be; anything else is "other".
+JSON_TYPES = ("string", "integer", "number", "boolean", "object", "array", "null")
+
+
 def argument_summary(input_schema: dict | None) -> list[dict]:
     """The top-level arguments of a tool's schema, as [{"name", "type",
     "required", "enum"?, "const"?, <bounds>?}], in the schema's order. Every
-    value is the server's; serve cleans and caps them again."""
-    schema = input_schema if isinstance(input_schema, dict) else {}
-    properties = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
-    required = schema.get("required") if isinstance(schema.get("required"), list) else []
-    summary = []
-    for name in list(properties) + [r for r in required if isinstance(r, str) and r not in properties]:
-        try:
-            _, resolved = _walk(properties.get(name, {}), schema)
-        except InputError:
-            resolved = {}
-        item = {"name": name, "type": _kind(resolved), "required": name in required}
+    value is the server's; serve cleans and caps them again.
+
+    It runs for every listed tool before any call, so it NEVER raises: a
+    malformed argument becomes {"name", "type": "other", "required"}, and a
+    schema that can't be read at all gives []."""
+    try:
+        schema = input_schema if isinstance(input_schema, dict) else {}
+        properties = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
+        required = schema.get("required") if isinstance(schema.get("required"), list) else []
+        names = list(properties) + [r for r in required if isinstance(r, str) and r not in properties]
+        return [_argument_entry(str(name), properties.get(name, {}), schema, name in required)
+                for name in names]
+    except Exception:  # a malformed schema must never stop the scan
+        return []
+
+
+def _argument_entry(name: str, spec, schema: dict, required: bool) -> dict:
+    """One argument for argument_summary; "other" if its schema can't be read."""
+    try:
+        _, resolved = _walk(spec, schema)
+        kind = _kind(resolved)
+        item = {"name": name, "type": kind if kind in JSON_TYPES else "other", "required": required}
         if isinstance(resolved.get("enum"), list):
             item["enum"] = resolved["enum"][:MAX_ENUM_VALUES]
         if "const" in resolved:
             item["const"] = resolved["const"]
         item.update({key: resolved[key] for key in ARGUMENT_BOUNDS
                      if isinstance(resolved.get(key), (int, float)) and not isinstance(resolved[key], bool)})
-        summary.append(item)
-    return summary
+        return item
+    except Exception:  # e.g. {"allOf": 5}, {"$ref": 5}, {"enum": 5}
+        return {"name": name, "type": "other", "required": required}

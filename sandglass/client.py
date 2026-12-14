@@ -55,7 +55,7 @@ from sandglass.compare import (build_report, compare, compare_install, coverage,
 from sandglass.inputs import (DEFAULT_MODE, MAX_PROPOSALS_PER_TOOL, MAX_VARIANTS, MODES, TOOL_NOT_LISTED,
                               InputError, ProposalError, argument_summary, arguments_of, build_arguments,
                               build_inputs, check_proposal, input_variants, load_proposals_file,
-                              proposed_inputs, sample_path)
+                              new_pattern_budget, proposed_inputs, sample_path)
 from sandglass.policy import (BASELINE_FILES, Policy, PolicyError, check_scan_paths,
                               load_install_baseline, load_policy)
 from sandglass.trace_parser import parse_trace_file
@@ -524,10 +524,11 @@ async def _proposed_calls(session: ClientSession, tools: list[Tool], session_rec
     listed = {tool.name: tool for tool in tools}
     record = session_record["proposed"] = {"sha256": proposed["sha256"], "accepted": {}, "refused": []}
     accepted: dict[str, list] = {}
+    pattern_budget = new_pattern_budget()  # the pattern checks this whole run may make
     for name, proposals in proposed["tools"].items():
         for index, proposal in enumerate(proposals, start=1):
             tool = listed.get(name)
-            reason = TOOL_NOT_LISTED if tool is None else check_proposal(proposal, tool.input_schema)
+            reason = TOOL_NOT_LISTED if tool is None else check_proposal(proposal, tool.input_schema, pattern_budget)
             if reason:
                 print(f"Proposed input {index} for {diff.terminal(name)}: refused ({reason})")
                 record["refused"].append({"tool": name, "index": index, "reason": reason})
@@ -709,13 +710,26 @@ def _trace_and_report(server: str, timestamp: str, command: str, args: list[str]
                               environment=env_record, policy_check=checked_policy)
     if proposed is not None:
         # (#206) Only after the verdict is final: the proposals can't change it.
-        report["outside_input"] = {"proposed_inputs": _proposed_run(
-            server, timestamp, command, proposed_args, server_env, policy, runtime, proposed, report, durations)}
+        # Its time is its own ("seconds" there), never the report's run or
+        # analysis phases. Whatever goes wrong in it, the scan's report is
+        # still written with its own verdict and exit code.
+        started = clock()
+        trace_file = _trace_dir(server, timestamp) / PROPOSED_TRACE_FILENAME
+        try:
+            record = _proposed_run(server, trace_file, command, proposed_args, server_env, policy, runtime,
+                                   proposed, report)
+        except Exception as exc:
+            print(f"Proposed-inputs run failed: {describe_error(exc)}")
+            record = proposed_record(proposed, {"error": describe_error(exc)},
+                                     not_run(f"the proposed-inputs run failed ({type(exc).__name__})"),
+                                     trace_file, report)
+        record["seconds"] = round(clock() - started, 2)
+        report["outside_input"] = {"proposed_inputs": record}
     return _write_and_print(report, durations, pdf)
 
 
-def _proposed_run(server: str, timestamp: str, command: str, args: list[str], server_env: dict | None,
-                  policy: Policy, runtime: str, proposed: dict, report: dict, durations: Durations) -> dict:
+def _proposed_run(server: str, trace_file: Path, command: str, args: list[str], server_env: dict | None,
+                  policy: Policy, runtime: str, proposed: dict, report: dict) -> dict:
     """(#206) The separate proposed-inputs run: a fresh sandbox container
     (the same hardening and policy, the sample files copied in), calling
     only the accepted proposals under the quick budget. Its events are
@@ -723,13 +737,10 @@ def _proposed_run(server: str, timestamp: str, command: str, args: list[str], se
     report["outside_input"]["proposed_inputs"], never for the verdict. If
     it fails, it is "not completed" there; the scan's verdict stays."""
     print("\nProposed-inputs run (outside input, not part of the verdict): a fresh container\n")
-    trace_file = _trace_dir(server, timestamp) / PROPOSED_TRACE_FILENAME
     params = StdioServerParameters(command=command, args=args, env=server_env or None)
-    with durations.phase("run"):
-        session = _traced_session(params, server, trace_file, DEFAULT_MODE, DEFAULT_DEPTH, proposed=proposed)
-    with durations.phase("analysis"):
-        events, cut_short = parse_trace_file(trace_file, cwd=str(sandbox.CONTAINER_WORKDIR))
-        result = compare(events, policy, session, runtime=runtime, trace_cut_short=cut_short)
+    session = _traced_session(params, server, trace_file, DEFAULT_MODE, DEFAULT_DEPTH, proposed=proposed)
+    events, cut_short = parse_trace_file(trace_file, cwd=str(sandbox.CONTAINER_WORKDIR))
+    result = compare(events, policy, session, runtime=runtime, trace_cut_short=cut_short)
     return proposed_record(proposed, session, result, trace_file, report)
 
 

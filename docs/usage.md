@@ -790,7 +790,8 @@ person. There is no model in Sandglass.
   the host with `jsonschema`, format checks off, no `$ref` ever fetched, a
   schema with `patternProperties` not checked, and a `pattern` checked in a
   child process stopped after 2 s, so a catastrophic regex can't hang the
-  scan); (2) no string, at any depth (keys too), may hold a control or
+  scan; at most 10 such checks per proposal and 60 per run, past which the
+  proposal is refused); (2) no string, at any depth (keys too), may hold a control or
   invisible character (newline too), a shell character (`;` `|` `&` `$`
   `<` `>` or a backtick), a `..`
   segment (split on `/` and `\`), or start with `~`; (3) a path argument
@@ -810,8 +811,9 @@ person. There is no model in Sandglass.
   proposals (each tool's first, then its second, ...; variants
   `proposed-1` to `proposed-3`) under the quick scan's 120 s budget, with
   no observation window. Its trace (`trace-proposed.txt`) is judged by the
-  same rules. If it fails, it is "not completed" there; the scan's verdict
-  doesn't change.
+  same rules. Its time is reported on its own (`seconds`), not in the
+  scan's run or analysis time. If it fails, for any reason, it is "not completed" there; the scan's
+  report, verdict and exit code don't change.
 - **The report.** JSON `outside_input.proposed_inputs` (absent without a
   file): the sha256 of the proposals (canonical JSON, so the CLI and
   serve's inline object agree), accepted counts per tool, every refusal

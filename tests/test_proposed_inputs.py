@@ -462,3 +462,78 @@ def test_scan_result_has_tool_arguments_and_the_outside_input(tmp_path):
     # Without proposals: none.
     plain = serve.safe_result({**report, "outside_input": None}, tmp_path / "x.json")
     assert plain["outside_input"] is None and plain["proposed_refused"] is None
+
+
+# --- review fixes: malformed schemas, pattern caps, a crashing proposed run -------------
+
+@pytest.mark.parametrize("spec", [{"allOf": 5}, {"anyOf": 5}, {"allOf": ["s"]}, {"$ref": 5}, {"enum": 5},
+                                  {"examples": 5}, {"type": 7}, {"type": "wat"}])
+def test_argument_summary_never_raises_on_a_malformed_argument(spec):
+    assert inputs.argument_summary({"properties": {"x": spec}, "required": ["x"]}) == [
+        {"name": "x", "type": "other", "required": True}]
+
+
+@pytest.mark.parametrize("schema", [{"allOf": 5}, {"properties": 5}, {"required": 5}, 5, None, [1]])
+def test_argument_summary_of_a_malformed_schema_is_a_list(schema):
+    assert isinstance(inputs.argument_summary(schema), list)
+
+
+def test_a_bad_schema_on_tool_2_still_lets_tool_1_be_called():
+    params = StdioServerParameters(command=sys.executable,
+                                   args=[str(Path(__file__).parent / "fake_servers" / "bad_schema_server.py")])
+    record = client.new_session_record()
+    try:
+        asyncio.run(client.run(params, "bad_schema_server", session_record=record))
+    except BaseException:
+        pass  # building tool 2's own input may still fail; tool 1 must have been called first
+    assert record["calls"][0]["tool"] == "good" and record["calls"][0]["status"] == "OK"
+    assert record["tools"][1]["arguments"][0] == {"name": "a", "type": "other", "required": True}
+
+
+def test_pattern_checks_are_capped_per_proposal_and_per_run(monkeypatch):
+    checks = []
+    monkeypatch.setattr(inputs, "pattern_matches_in_time", lambda p, v: checks.append(p) or True)
+    many = {"properties": {"code": {"type": "string",
+                                    "allOf": [{"pattern": f"^.{{0,{i}}}$"} for i in range(1, 40)]}}}
+    assert check_proposal({"code": "x"}, many) == inputs.TOO_MANY_PATTERNS
+    assert len(checks) == inputs.MAX_PATTERN_CHECKS_PER_PROPOSAL
+    # The run's budget is shared by every proposal in it.
+    few = {"properties": {"code": {"type": "string", "allOf": [{"pattern": "^x$"}] * 5}}}
+    budget = inputs.new_pattern_budget()
+    results = [check_proposal({"code": "x"}, few, budget) for _ in range(20)]
+    assert results.count(None) == inputs.MAX_PATTERN_CHECKS_PER_RUN // 5
+    assert set(results) == {None, inputs.TOO_MANY_PATTERNS}
+
+
+def test_a_crashing_proposed_run_keeps_the_report_and_its_verdict(monkeypatch, tmp_path):
+    fake_flow(monkeypatch, tmp_path)
+
+    def crash(*args, **kwargs):
+        raise RuntimeError("something broke")
+    monkeypatch.setattr(client, "_proposed_run", crash)
+    server = PROJECT_ROOT / "test_servers" / "proposed_input_server.py"
+    report = client.run_sandboxed(server, POLICY, proposed=load_proposals(
+        {"version": 1, "tools": {"convert": [{"amount": 1, "currency": "EUR"}]}}))
+    assert report["verdict"] == "CLEAN" and client.EXIT_CODES[report["verdict"]] == 0
+    p = report["outside_input"]["proposed_inputs"]
+    assert p["run"]["status"] == outside_input.NOT_COMPLETED
+    assert p["summary_line"] == outside_input.SUMMARY_LINES[outside_input.NOT_COMPLETED]
+    assert (tmp_path / f"{report['server']}_{report['timestamp']}.json").is_file()
+
+
+def test_the_proposed_run_has_its_own_time(monkeypatch, tmp_path):
+    fake_flow(monkeypatch, tmp_path)
+    ticks = iter(range(1000))
+    monkeypatch.setattr(client, "clock", lambda: float(next(ticks)))
+    real_run = client._proposed_run
+
+    def slow(*args, **kwargs):
+        for _ in range(50):
+            next(ticks)  # 50 "seconds" inside the proposed run
+        return real_run(*args, **kwargs)
+    monkeypatch.setattr(client, "_proposed_run", slow)
+    report = client.run_sandboxed(PROJECT_ROOT / "test_servers" / "proposed_input_server.py", POLICY,
+                                  proposed=load_proposals({"version": 1, "tools": {"convert": [{}]}}))
+    p = report["outside_input"]["proposed_inputs"]
+    assert p["seconds"] >= 50
+    assert report["durations"]["run"] < 50 and report["durations"]["analysis"] < 50

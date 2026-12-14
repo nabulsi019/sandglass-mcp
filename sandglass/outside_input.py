@@ -64,6 +64,8 @@ def _proposed_markdown(p: dict) -> list[str]:
              f"- Run: {run['status']}" + (f" (its own verdict, not the scan's: {run['verdict']})"
                                           if run["status"] != NONE_ACCEPTED else ""),
              f"- Trace: `{run['trace_file']}`"]
+    if p.get("seconds") is not None:  # its own time, not in the report's Duration line
+        lines.append(f"- Time: {p['seconds']:.1f} s (not counted in the scan's run or analysis time)")
     lines += [f"  - not completed: {reason}" for reason in run["incomplete_reasons"]]
     accepted = ", ".join(f"{code(tool)} ×{n}" for tool, n in p["accepted"].items()) or "none"
     lines += [f"- Accepted: {accepted}"]
@@ -99,6 +101,9 @@ def _proposed_html(p: dict) -> list[str]:
            f"<li>Run: {e(run['status'])}" + (f" (its own verdict, not the scan's: {e(run['verdict'])})"
                                              if run["status"] != NONE_ACCEPTED else "") + "</li>",
            f"<li>Trace: <code>{e(run['trace_file'])}</code></li>"]
+    if p.get("seconds") is not None:
+        out.append(f"<li>Time: {e(format(p['seconds'], '.1f'))} s (not counted in the scan's run or analysis "
+                   "time)</li>")
     out += [f"<li>not completed: {e(reason)}</li>" for reason in run["incomplete_reasons"]]
     accepted = ", ".join(f"<code>{e(tool)}</code> ×{e(n)}" for tool, n in p["accepted"].items()) or "none"
     out += [f"<li>Accepted: {accepted}</li>", "</ul>"]
