@@ -59,9 +59,9 @@ must give an exact verdict and exact violations:
 - 1 scan through `sandglass serve` (v0.6.0, #53): our notes test package
   scanned over the MCP server's own tools must give the same verdict
   (CLEAN) as the CLI;
-- 10 for evidence (phase 5): the config planter (#192, CLEAN today: its
-  HOME writes are only attempted and its `.cursor/mcp.json` write into the
-  install folder isn't reported), three environment-gated runs (#193: no
+- 10 for evidence (phase 5): the config planter (#192; CLEAN until #224,
+  now VIOLATIONS: its writes to `~/.claude/settings.json`, which failed,
+  and `/package/.cursor/mcp.json` are agent config writes), three environment-gated runs (#193: no
   `CI` caught; a `LANG` gate missed, then caught with `--env`), and six runs
   of the five servers written blind (#33; see below: since #194 blind_5
   is caught);

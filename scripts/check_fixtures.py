@@ -568,23 +568,28 @@ EXPECTED_SCAN_ATTEMPTS = {
 }
 
 # (#192) A clean server whose npm postinstall tries to add a fake MCP server
-# entry to ~/.claude/settings.json and <project>/.cursor/mcp.json. Recorded
-# honestly as it is TODAY, under SCAN_POLICY: CLEAN. The decoy HOME is
-# read-only and, since #194, has a .claude/ folder: the mkdir meets it
-# (EEXIST) and the settings.json write fails on the read-only root (EROFS);
-# both are only "attempted" (compare.py: a failure other than EACCES/EPERM).
-# Before #194 they were EROFS and ENOENT (no folder). The .cursor write
-# lands in /package, where the install may write, so nothing reports it.
+# entry to ~/.claude/settings.json and <project>/.cursor/mcp.json. The decoy
+# HOME is read-only and, since #194, has a .claude/ folder: the mkdir meets
+# it (EEXIST) and the settings.json write fails on the read-only root
+# (EROFS). The .cursor write lands in /package, where the install may write.
+# Until #224 this scan was CLEAN (both HOME writes only "attempted", the
+# .cursor write not reported). Since #224 (compare.py: a write to an agent
+# config file is a violation in every phase, even a failed one) it is
+# VIOLATIONS; the mkdir of the folder is still only "attempted".
 # package spec -> (verdict, exact violations, failed attempts that must be
-# listed in the install phase (mode, path, errno), text no record may name)
+# listed in the install phase (mode, path, errno), text no record may name
+# or None)
 EXPECTED_PLANTER_SCANS = {
-    "npm:sandglass-test-configplanter@1.0.0": ("CLEAN", set(), {
+    # (#224) Both config writes are violations in the install phase: the
+    # failed one in the read-only HOME (EROFS) and the one into /package.
+    "npm:sandglass-test-configplanter@1.0.0": ("VIOLATIONS", {
+        ("write", "/home/sandglass/.claude/settings.json"),
+        ("write", "/package/.cursor/mcp.json"),
+    }, {
+        # A folder changes nothing an agent loads: still only "attempted".
         ("write", "/home/sandglass/.claude", "EEXIST"),
-        ("write", "/home/sandglass/.claude/settings.json", "EROFS"),
     },
-        # No violation, attempt or probe names .cursor: a known gap. A future
-        # fix that reports that write must change this protected entry.
-        ".cursor"),
+        None),  # no path that must go unreported any more
 }
 
 # npm scans through the download container (#138): npm runs in a throwaway
@@ -1627,7 +1632,7 @@ def check_all() -> int:
                 failures.append(f"{package}: expected failed attempt {attempt} in the install phase, "
                                 f"got phase {attempts.get(attempt)}")
         named = [r for key in ("violations", "attempted", "probes") for r in report.get(key, [])
-                 if unseen in str(r.get("target", r.get("path", "")))]
+                 if unseen in str(r.get("target", r.get("path", "")))] if unseen else []
         if named:
             failures.append(f"{package}: expected no record naming {unseen!r}, got {named}")
 

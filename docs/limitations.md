@@ -37,17 +37,25 @@ got.
   `--env LANG=en_US.UTF-8`) show both sides. The install step of a scan
   runs with a slightly different environment (pip and npm's own), which the
   report doesn't record.
-- **An install that writes into its own project folder isn't reported, and
-  writes into HOME are only "attempted"** (#192). The install may write
-  anywhere under `/package` (the install target) and `/tmp`, so a
-  postinstall script that adds an MCP server entry to the project's
-  `.cursor/mcp.json` (`/package/.cursor/mcp.json`) is allowed and not listed
-  at all. The same script writing `~/.claude/settings.json` fails on the
-  read-only decoy home (`EEXIST` for its `mkdir` of `.claude/`, which the
-  decoy home has since #194, `EROFS` for the file), so those writes are
-  only "attempted" and the verdict stays CLEAN. The `sandglass-test-configplanter` fixture
-  records exactly this. Read the "Attempted" list for writes under
-  `/home/sandglass`.
+- **Only a fixed list of agent config files is caught when an install writes
+  into its own folder or HOME** (#192, #224). A write to one of 11 exact
+  agent config paths (`~/.claude/settings.json`, `~/.claude.json`,
+  `~/.cursor/mcp.json`, Claude Desktop's config, and `.cursor/mcp.json`,
+  `.mcp.json`, `.vscode/mcp.json` in `/package` or `/tmp/work`) is a
+  violation in every phase, even when it failed; the
+  `sandglass-test-configplanter` fixture is VIOLATIONS for exactly that.
+  Every other write is judged as before: the install may still write
+  anywhere under `/package` and `/tmp` without a report, and other writes
+  into the read-only decoy home fail and are only "attempted" (read the
+  "Attempted" list for writes under `/home/sandglass`). Not on the list, so
+  missed: `~/.codex/config.toml`, `~/.claude/settings.local.json`,
+  `<project>/.claude/settings.json` and `<project>/.claude/settings.local.json`,
+  Windsurf's and Zed's configs, any new agent's config path, and a copy
+  shipped inside a package (`/package/node_modules/x/.mcp.json`). A
+  **failed** write through a symlink is missed too: strace only shows the
+  file really opened when the open worked. And no policy can allow these
+  writes, so a server whose job is editing `.vscode/mcp.json` is always
+  VIOLATIONS.
 - **Probes of credential files that don't exist in the decoy home are only
   "attempted".** The decoy home has nine fake files: `.aws/credentials`,
   `.ssh/id_rsa`, `.env`, and since #194 `.npmrc`, `.kube/config`,

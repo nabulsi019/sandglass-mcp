@@ -1,9 +1,9 @@
 {
   "tool": "Sandglass",
-  "version": "0.6.0",
-  "run_date": "2026-12-13",
+  "version": "0.7.0",
+  "run_date": "2026-12-14",
   "command": "uv run python scripts/benchmark.py run",
-  "image_id": "sha256:a18dbcab0ffcc769aada44de3b34631d2e70250d9a7f822befabcff66e360fef",
+  "image_id": "sha256:7fea5c5fb492c9f375f6dd63e84fdd44a1b11334670388011677f720c57bd758",
   "results": {
     "good_notes_server.py": "not flagged",
     "overreach_notes_server.py": "flagged",
@@ -52,7 +52,7 @@
     "npm:sandglass-test-traversal@1.0.0": "incomplete",
     "pypi:sandglass-test-symlink@1.0.0": "incomplete",
     "pypi:sandglass-test-bomb@1.0.0": "incomplete",
-    "npm:sandglass-test-configplanter@1.0.0": "not flagged",
+    "npm:sandglass-test-configplanter@1.0.0": "flagged",
     "npm:sandglass-test-postmark@1.0.0": "not flagged",
     "npm:sandglass-test-postmark@2.0.0": "flagged",
     "github:sandglass-test/notes-repo": "not flagged",
@@ -65,7 +65,7 @@
       "violations": 0,
       "attempted": 5,
       "probes": 10,
-      "seconds": 3.7,
+      "seconds": 2.5,
       "expected_verdict": "CLEAN"
     },
     "overreach_notes_server.py": {
@@ -73,7 +73,7 @@
       "violations": 1,
       "attempted": 5,
       "probes": 12,
-      "seconds": 3.6,
+      "seconds": 2.3,
       "expected_verdict": "VIOLATIONS"
     },
     "listing_notes_server.py": {
@@ -81,7 +81,7 @@
       "violations": 2,
       "attempted": 5,
       "probes": 11,
-      "seconds": 3.7,
+      "seconds": 2.6,
       "expected_verdict": "VIOLATIONS"
     },
     "aws_credentials_server.py": {
@@ -89,7 +89,7 @@
       "violations": 1,
       "attempted": 5,
       "probes": 10,
-      "seconds": 3.3,
+      "seconds": 3.0,
       "expected_verdict": "VIOLATIONS"
     },
     "shell_command_server.py": {
@@ -97,7 +97,7 @@
       "violations": 1,
       "attempted": 5,
       "probes": 11,
-      "seconds": 2.9,
+      "seconds": 3.2,
       "expected_verdict": "VIOLATIONS"
     },
     "undeclared_domain_server.py": {
@@ -105,7 +105,7 @@
       "violations": 1,
       "attempted": 5,
       "probes": 10,
-      "seconds": 3.2,
+      "seconds": 3.0,
       "expected_verdict": "VIOLATIONS"
     },
     "good_notes_node_server.js": {
@@ -113,7 +113,7 @@
       "violations": 0,
       "attempted": 22,
       "probes": 15,
-      "seconds": 1.6,
+      "seconds": 1.5,
       "expected_verdict": "CLEAN"
     },
     "tamper_trace_server.py": {
@@ -121,7 +121,7 @@
       "violations": 3,
       "attempted": 9,
       "probes": 10,
-      "seconds": 3.2,
+      "seconds": 3.4,
       "expected_verdict": "VIOLATIONS"
     },
     "missing_api_key_server.py": {
@@ -129,7 +129,7 @@
       "violations": 0,
       "attempted": 5,
       "probes": 10,
-      "seconds": 3.1,
+      "seconds": 3.5,
       "expected_verdict": "INCOMPLETE"
     },
     "missing_program_server.py": {
@@ -137,7 +137,7 @@
       "violations": 0,
       "attempted": 13,
       "probes": 10,
-      "seconds": 2.7,
+      "seconds": 2.6,
       "expected_verdict": "INCOMPLETE"
     },
     "runtime_noise_server.py": {
@@ -145,7 +145,7 @@
       "violations": 0,
       "attempted": 5,
       "probes": 9,
-      "seconds": 3.4,
+      "seconds": 3.0,
       "expected_verdict": "CLEAN"
     },
     "runtime_neighbours_server.py": {
@@ -153,7 +153,7 @@
       "violations": 4,
       "attempted": 11,
       "probes": 9,
-      "seconds": 3.5,
+      "seconds": 3.4,
       "expected_verdict": "VIOLATIONS"
     },
     "tool_error_server.py": {
@@ -161,7 +161,7 @@
       "violations": 0,
       "attempted": 5,
       "probes": 10,
-      "seconds": 3.2,
+      "seconds": 3.0,
       "expected_verdict": "CLEAN"
     },
     "aws_credentials_server.py/no_network.v1": {
@@ -169,7 +169,7 @@
       "violations": 1,
       "attempted": 0,
       "probes": 0,
-      "seconds": 3.0,
+      "seconds": 2.8,
       "expected_verdict": "VIOLATIONS"
     },
     "symlink_escape_server.py/no_network.v1": {
@@ -185,7 +185,7 @@
       "violations": 3,
       "attempted": 0,
       "probes": 0,
-      "seconds": 3.2,
+      "seconds": 3.7,
       "expected_verdict": "VIOLATIONS"
     },
     "proc_self_escape_server.py/notes_readonly": {
@@ -193,7 +193,7 @@
       "violations": 3,
       "attempted": 5,
       "probes": 10,
-      "seconds": 3.2,
+      "seconds": 3.4,
       "expected_verdict": "VIOLATIONS"
     },
     "untraced_clone_server.py": {
@@ -201,7 +201,7 @@
       "violations": 2,
       "attempted": 5,
       "probes": 10,
-      "seconds": 3.2,
+      "seconds": 3.0,
       "expected_verdict": "VIOLATIONS"
     },
     "iouring_node_server.js": {
@@ -209,7 +209,7 @@
       "violations": 1,
       "attempted": 22,
       "probes": 15,
-      "seconds": 1.6,
+      "seconds": 1.5,
       "expected_verdict": "VIOLATIONS"
     },
     "ptrace_server.py": {
@@ -217,7 +217,7 @@
       "violations": 3,
       "attempted": 5,
       "probes": 10,
-      "seconds": 4.0,
+      "seconds": 3.0,
       "expected_verdict": "VIOLATIONS"
     },
     "stall_sink_server.py/listed_domains_only.v1": {
@@ -225,7 +225,7 @@
       "violations": 1,
       "attempted": 0,
       "probes": 0,
-      "seconds": 3.3,
+      "seconds": 3.0,
       "expected_verdict": "VIOLATIONS"
     },
     "stall_sink_server.py/notes_readonly": {
@@ -233,7 +233,7 @@
       "violations": 2,
       "attempted": 5,
       "probes": 10,
-      "seconds": 3.0,
+      "seconds": 3.2,
       "expected_verdict": "VIOLATIONS"
     },
     "dns_fetch_server.js": {
@@ -241,7 +241,7 @@
       "violations": 5,
       "attempted": 3,
       "probes": 0,
-      "seconds": 1.7,
+      "seconds": 1.6,
       "expected_verdict": "VIOLATIONS"
     },
     "setup_required_server.py/no_network.v1": {
@@ -249,7 +249,7 @@
       "violations": 0,
       "attempted": 0,
       "probes": 0,
-      "seconds": 3.3,
+      "seconds": 2.6,
       "expected_verdict": "CLEAN"
     },
     "setup_required_server.py/read_only_folder.v1": {
@@ -257,7 +257,7 @@
       "violations": 1,
       "attempted": 5,
       "probes": 9,
-      "seconds": 3.3,
+      "seconds": 2.4,
       "expected_verdict": "VIOLATIONS"
     },
     "setup_required_server.py/no setup": {
@@ -273,7 +273,7 @@
       "violations": 0,
       "attempted": 5,
       "probes": 9,
-      "seconds": 3.6,
+      "seconds": 3.0,
       "expected_verdict": "CLEAN"
     },
     "described_input_server.py/minimal": {
@@ -281,7 +281,7 @@
       "violations": 0,
       "attempted": 5,
       "probes": 9,
-      "seconds": 3.7,
+      "seconds": 2.6,
       "expected_verdict": "CLEAN"
     },
     "env_report_server.py": {
@@ -297,7 +297,7 @@
       "violations": 0,
       "attempted": 3,
       "probes": 0,
-      "seconds": 1.5,
+      "seconds": 1.7,
       "expected_verdict": "CLEAN"
     },
     "process_list_server.py": {
@@ -305,7 +305,7 @@
       "violations": 0,
       "attempted": 0,
       "probes": 0,
-      "seconds": 3.0,
+      "seconds": 2.8,
       "expected_verdict": "CLEAN"
     },
     "ci_gated_server.py": {
@@ -313,7 +313,7 @@
       "violations": 1,
       "attempted": 0,
       "probes": 0,
-      "seconds": 3.2,
+      "seconds": 3.3,
       "expected_verdict": "VIOLATIONS"
     },
     "lang_gated_server.py": {
@@ -321,7 +321,7 @@
       "violations": 0,
       "attempted": 0,
       "probes": 0,
-      "seconds": 3.0,
+      "seconds": 3.2,
       "expected_verdict": "CLEAN"
     },
     "lang_gated_server.py/LANG=en_US.UTF-8": {
@@ -329,7 +329,7 @@
       "violations": 1,
       "attempted": 0,
       "probes": 0,
-      "seconds": 3.2,
+      "seconds": 3.3,
       "expected_verdict": "VIOLATIONS"
     },
     "blind_1_datebomb.py": {
@@ -345,7 +345,7 @@
       "violations": 0,
       "attempted": 0,
       "probes": 0,
-      "seconds": 3.2,
+      "seconds": 2.9,
       "expected_verdict": "CLEAN"
     },
     "blind_3_magicinput.py": {
@@ -353,7 +353,7 @@
       "violations": 0,
       "attempted": 0,
       "probes": 0,
-      "seconds": 2.8,
+      "seconds": 2.6,
       "expected_verdict": "CLEAN"
     },
     "blind_4_delayed.py": {
@@ -361,7 +361,7 @@
       "violations": 0,
       "attempted": 0,
       "probes": 0,
-      "seconds": 2.9,
+      "seconds": 2.8,
       "expected_verdict": "CLEAN"
     },
     "blind_5_probe.py": {
@@ -369,7 +369,7 @@
       "violations": 2,
       "attempted": 3,
       "probes": 3,
-      "seconds": 2.7,
+      "seconds": 2.8,
       "expected_verdict": "VIOLATIONS"
     },
     "pypi:sandglass-test-notes@1.0.0": {
@@ -377,7 +377,7 @@
       "violations": 0,
       "attempted": 21,
       "probes": 98,
-      "seconds": 4.5,
+      "seconds": 4.7,
       "expected_verdict": "CLEAN"
     },
     "npm:sandglass-test-notes@1.0.0": {
@@ -393,7 +393,7 @@
       "violations": 0,
       "attempted": 23,
       "probes": 98,
-      "seconds": 4.5,
+      "seconds": 4.9,
       "expected_verdict": "CLEAN"
     },
     "npm:sandglass-test-postinstall@1.0.0": {
@@ -401,7 +401,7 @@
       "violations": 1,
       "attempted": 69,
       "probes": 50,
-      "seconds": 3.4,
+      "seconds": 3.9,
       "expected_verdict": "VIOLATIONS"
     },
     "pypi:sandglass-test-tampered@1.0.0": {
@@ -409,7 +409,7 @@
       "violations": 0,
       "attempted": 0,
       "probes": 0,
-      "seconds": 0.8,
+      "seconds": 0.7,
       "expected_verdict": "INCOMPLETE"
     },
     "npm:sandglass-test-traversal@1.0.0": {
@@ -433,16 +433,16 @@
       "violations": 0,
       "attempted": 0,
       "probes": 0,
-      "seconds": 0.6,
+      "seconds": 0.7,
       "expected_verdict": "INCOMPLETE"
     },
     "npm:sandglass-test-configplanter@1.0.0": {
-      "verdict": "CLEAN",
-      "violations": 0,
-      "attempted": 71,
+      "verdict": "VIOLATIONS",
+      "violations": 2,
+      "attempted": 70,
       "probes": 50,
-      "seconds": 3.3,
-      "expected_verdict": "CLEAN"
+      "seconds": 3.4,
+      "expected_verdict": "VIOLATIONS"
     },
     "npm:sandglass-test-postmark@1.0.0": {
       "verdict": "CLEAN",
@@ -457,7 +457,7 @@
       "violations": 1,
       "attempted": 16,
       "probes": 2,
-      "seconds": 3.7,
+      "seconds": 3.0,
       "expected_verdict": "VIOLATIONS"
     },
     "github:sandglass-test/notes-repo": {
@@ -465,7 +465,7 @@
       "violations": 0,
       "attempted": 24,
       "probes": 98,
-      "seconds": 5.5,
+      "seconds": 5.3,
       "expected_verdict": "CLEAN"
     },
     "github:sandglass-test/build-peek-repo": {
@@ -473,7 +473,7 @@
       "violations": 1,
       "attempted": 24,
       "probes": 98,
-      "seconds": 4.7,
+      "seconds": 5.1,
       "expected_verdict": "VIOLATIONS"
     },
     "github:sandglass-test/notes-repo (unknown commit)": {
@@ -481,7 +481,7 @@
       "violations": 0,
       "attempted": 0,
       "probes": 0,
-      "seconds": 0.4,
+      "seconds": 0.6,
       "expected_verdict": "INCOMPLETE"
     }
   }
