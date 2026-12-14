@@ -143,6 +143,10 @@ Done when:
 - [x] It is added as a new, non-required job (the required checks and the ruleset are protected); making it required is an Owner queue item.
 - [x] README and docs describe everything new. The project is complete only when this passes.
 
+## Research
+
+- The measurement paper's working outline, with each planned table's producer marked exists or planned: [research/paper-outline.md](research/paper-outline.md) (#247).
+
 ## Owner queue rules
 
 The Owner queue (#188) holds everything only the owner can do, each as a

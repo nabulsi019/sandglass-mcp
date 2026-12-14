@@ -196,6 +196,9 @@ environment isn't seen. All of them: [docs/limitations.md](https://github.com/na
 - [docs/research/selection.md](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/research/selection.md): how the
   study picks the servers it scans: the rule, the exclusions, the PyPI
   ranking query and the limits (`scripts/select_servers.py`).
+- [docs/research/paper-outline.md](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/research/paper-outline.md): a working
+  outline for the measurement paper: the question, the method, each planned
+  table with what produces it, the limits, and the owner's checklist (no results yet).
 
 ## Safety rules
 
