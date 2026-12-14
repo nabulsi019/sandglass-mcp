@@ -72,8 +72,28 @@ def test_the_script_never_turns_chromes_sandbox_off_and_never_skips():
     text = SCRIPT.read_text(encoding="utf-8")
     assert "--no-sandbox" not in text
     assert "set -euo pipefail" in text
-    for step in ("wheel", "image", "doctor", "package", "pdf", "repo", "diff", "mcp"):
+    for step in ("wheel", "image", "doctor", "package", "pdf", "repo", "diff", "mcp", "batch", "policy"):
         assert f"\nstep {step} " in text
+
+
+def test_the_header_lists_ten_steps_in_the_order_they_run():
+    """(#255) The header comment names every step, numbered in run order."""
+    text = SCRIPT.read_text(encoding="utf-8")
+    steps = ["wheel", "image", "doctor", "package", "pdf", "repo", "diff", "mcp", "batch", "policy"]
+    for number, name in enumerate(steps, start=1):
+        assert f"#{number:>4}. {name} " in text
+    run_order = [line.split()[1] for line in text.splitlines() if line.startswith("step ")]
+    assert run_order == steps
+
+
+def test_the_batch_step_names_its_policy_dataset_and_csv():
+    """(#255) The list holds specs only; the policy, the dataset and the CSV
+    are explicit paths inside the step's own folder."""
+    text = SCRIPT.read_text(encoding="utf-8")
+    assert '--policy "$TEMPLATES/read_only_folder.v1.yaml"' in text
+    assert 'DATASET="$BATCH_DIR/dataset.jsonl"' in text
+    assert '--dataset "$DATASET"' in text
+    assert '--output "$BATCH_DIR/dataset.csv"' in text
 
 
 def test_the_script_resolves_its_work_folder_and_compares_real_paths():
@@ -178,6 +198,54 @@ def test_the_report_and_pdf_checks(tmp_path):
             acceptance_check.pdf(tmp_path / name)
 
 
+# --- acceptance_check.py batch (#255) -----------------------------------------
+
+def right_rows():
+    """The two rows the batch step must write (only the fields the check reads)."""
+    return [{"schema": 2, "package": spec, "verdict": verdict}
+            for spec, verdict in acceptance_check.BATCH_VERDICTS.items()]
+
+
+def batch_files(tmp_path, rows=None, csv_lines=3):
+    """A dataset with `rows` (default: the two right ones) and a CSV of `csv_lines` lines."""
+    rows = right_rows() if rows is None else rows
+    dataset, csv_path = tmp_path / "dataset.jsonl", tmp_path / "dataset.csv"
+    dataset.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+    csv_path.write_text("".join(f"line{i},x\n" for i in range(csv_lines)), encoding="utf-8")
+    return dataset, csv_path
+
+
+def test_the_batch_check_passes_two_right_rows_and_a_three_line_csv(tmp_path):
+    result = run_check("batch", *batch_files(tmp_path))
+    assert result.returncode == 0, result.stdout
+
+
+def test_the_batch_check_counts_a_quoted_newline_as_one_line(tmp_path):
+    dataset, csv_path = batch_files(tmp_path)
+    csv_path.write_text('h1,h2\n"a\nb",x\nc,d\n', encoding="utf-8")  # a program path with a newline
+    assert run_check("batch", dataset, csv_path).returncode == 0
+
+
+@pytest.mark.parametrize("rows, csv_lines", [
+    (right_rows()[:1], 3),                                                        # one row missing
+    (right_rows() + right_rows()[:1], 3),                                        # a rerun wrote a row
+    ([right_rows()[0], {**right_rows()[1], "verdict": "CLEAN"}], 3),            # a wrong verdict
+    ([right_rows()[0], {**right_rows()[1], "verdict": "INCOMPLETE"}], 3),
+    ([{**right_rows()[0], "schema": 1}, right_rows()[1]], 3),                   # schema not 2
+    (right_rows(), 2),                                                            # a CSV line missing
+    (right_rows(), 4),                                                            # a CSV line too many
+])
+def test_the_batch_check_fails_on_anything_else(tmp_path, rows, csv_lines):
+    result = run_check("batch", *batch_files(tmp_path, rows, csv_lines))
+    assert result.returncode == 1
+    assert "FAIL" in result.stdout
+
+
+def test_the_batch_verdicts_match_check_fixtures():
+    assert acceptance_check.BATCH_VERDICTS == {
+        spec: verdict for spec, (verdict, _types, _phase) in check_fixtures.EXPECTED_BATCH.items()}
+
+
 # --- acceptance_mcp.py, with a fake client ------------------------------------
 
 GOOD_DOCTOR = {"docker_running": True, "image_present": True, "image": "sandglass-sandbox",
@@ -192,6 +260,25 @@ def test_doctor_from_the_wheel_passes():
     ("docker_running", False), ("image_present", False), ("version", "9.9.9"), ("checkout", True)])
 def test_doctor_fails_on_each_wrong_field(field, value):
     assert len(acceptance_mcp.doctor_failures({**GOOD_DOCTOR, field: value}, "1.2.3")) == 1
+
+
+GOOD_VALIDATE = {"valid": True, "errors": [], "summary": ["Reads: only inside /data"],
+                 "warnings": [], "sha256": "ab" * 32, "note": "..."}
+
+
+def test_validate_policy_for_the_template_passes():
+    assert acceptance_mcp.validate_failures(GOOD_VALIDATE) == []
+
+
+@pytest.mark.parametrize("field, value", [
+    ("valid", False), ("sha256", None), ("sha256", "abc"), ("warnings", ["reads anywhere"])])
+def test_validate_policy_fails_on_each_wrong_field(field, value):
+    assert len(acceptance_mcp.validate_failures({**GOOD_VALIDATE, field: value})) == 1
+
+
+def test_validate_policy_without_a_sha256_key_fails():
+    checked = {k: v for k, v in GOOD_VALIDATE.items() if k != "sha256"}
+    assert len(acceptance_mcp.validate_failures(checked)) == 1
 
 
 def fake_server(states, verdict="CLEAN", exit_code=0):

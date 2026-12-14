@@ -11,13 +11,16 @@ it tries to contact, before you approve it.
 Repository: <https://github.com/nabulsi019/sandglass-mcp>. Formerly **MCP Guard**
 (the `v0.2` tag predates the rename).
 
-> **Status: v0.7.0 on `main`** (last tag: v0.5.1; v0.6.0 and v0.7.0 wait for the owner). Works: scanning a PyPI
-> or npm package, a Python GitHub repository at an exact commit, or a local
+> **Status: v0.8.0 on `main`** (last tag: v0.5.1; v0.6.0, v0.7.0 and v0.8.0 wait for the owner). Works: scanning a PyPI
+> or npm package, a Python or npm GitHub repository at an exact commit, or a local
 > `.py`/`.js` server, in a Docker sandbox under `strace`, with a quick scan
 > or a `--deep` one, judged against a policy, with a JSON, Markdown and HTML
-> report (and a PDF with `--pdf`). Also: `sandglass diff` of two versions,
+> report (and a PDF with `--pdf`) and a finding score. Also: `sandglass diff` of two versions,
 > `sandglass serve` (Sandglass as an MCP server) with the
-> `/sandglass-scan` skill for Claude Code, and `sandglass --version`. Every
+> `/sandglass-scan` skill for Claude Code, custom policies checked and read
+> back in plain words (`sandglass validate-policy`), `sandglass batch` into
+> one dataset for research, inputs and claims proposed outside Sandglass
+> (never part of the verdict), and `sandglass --version`. Every
 > PR runs an [acceptance test](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/usage.md#acceptance-test)
 > of all of these, from the built wheel. Not yet: a release on PyPI (the
 > owner's step), real network answers for tools (every lookup gets
@@ -67,11 +70,13 @@ from. Details: [docs/usage.md](https://github.com/nabulsi019/sandglass-mcp/blob/
 |---|---|
 | `sandglass scan github:<owner>/<repo>@<40-hex commit>` | scans a Python or npm repository at one exact commit, cloned in a container, never on your machine ([usage](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/usage.md#scanning-a-git-repository)) |
 | `sandglass diff <spec-A> <spec-B> --policy <file>` | scans two versions and lists the behaviour B added and removed ([usage](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/usage.md#comparing-two-versions)) |
-| `sandglass batch <list.txt> --policy <file>` | scans a list of packages one after another into one dataset file (JSON Lines, CSV export), resuming where it stopped ([usage](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/usage.md#batch-scans-and-the-dataset)) |
+| `sandglass batch <list.txt> --policy <file>` | scans a list of packages one after another into one dataset file (JSON Lines), resuming where it stopped ([usage](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/usage.md#batch-scans-and-the-dataset)) |
+| `sandglass batch export <file.jsonl>` | writes the dataset as a CSV, without Docker ([usage](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/usage.md#batch-scans-and-the-dataset)) |
+| `sandglass validate-policy <file.yaml>` | checks a policy as a scan loads it and says in plain words what it allows, with a warning for each risky line; exit 0 valid, 2 invalid ([usage](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/usage.md#custom-policies-through-sandglass-serve)) |
 | `sandglass scan ... --inputs-file <file.json>` | also runs tool inputs proposed outside Sandglass (by an assistant or a person), checked by fixed rules, in a separate run reported under "Outside input"; never part of the verdict ([usage](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/usage.md#proposed-inputs---inputs-file)) |
 | `sandglass scan ... --claims-file <file.json>` | puts what the package says it does (domains, files, programs, copied from its own docs outside Sandglass) next to what it did, under "Outside input"; never part of the verdict ([usage](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/usage.md#claims---claims-file)) |
 | `sandglass scan ... --pdf` | also writes a PDF of the HTML report ([usage](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/usage.md#reports-json-markdown-html-and-pdf)) |
-| `sandglass serve` | Sandglass as an MCP server over stdio, for an agent such as Claude Code, with the `/sandglass-scan` skill ([usage](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/usage.md#sandglass-as-an-mcp-server)) |
+| `sandglass serve` | Sandglass as an MCP server over stdio, for an agent such as Claude Code, with the `/sandglass-scan` skill. Tools: `doctor`, `validate_policy`, `start_scan` (with optional `inputs` and `claims`), `scan_status`, `scan_result`, `diff` ([usage](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/usage.md#sandglass-as-an-mcp-server)) |
 | `sandglass --version` | the version ([release](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/release.md)) |
 
 Times are measured, with their sources, in [docs/results.md](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/results.md).
@@ -176,10 +181,12 @@ environment isn't seen. All of them: [docs/limitations.md](https://github.com/na
 - [docs/demo-script.md](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/demo-script.md): a 2-minute demo you can
   record, with our own test packages and output from a real run.
 - [docs/usage.md](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/usage.md): setup (from a checkout or with pip),
-  scanning a package or a git repository, reports (HTML and PDF),
-  `sandglass diff`, `sandglass serve` and the `/sandglass-scan` skill,
-  server setup (`--server-arg`, `--env` and the refused `--env` names), tool
-  inputs, `--deep`, exit codes, and the acceptance test.
+  scanning a package or a git repository (Python or npm), reports (HTML,
+  PDF and the finding score), `sandglass diff`, `sandglass serve`, custom
+  policies and the `/sandglass-scan` skill, server setup (`--server-arg`,
+  `--env` and the refused `--env` names), tool inputs (`--inputs`,
+  `--inputs-file`), claims (`--claims-file`), `--deep`, `sandglass batch`
+  and the dataset, exit codes, and the acceptance test.
 - [docs/how-it-works.md](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/how-it-works.md): the sandbox, the launcher,
   the syscall filter, the network sink, the DNS recorder, the observation
   window, the server's environment, the repository layout, related work.
@@ -193,6 +200,11 @@ environment isn't seen. All of them: [docs/limitations.md](https://github.com/na
 - [docs/release.md](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/release.md): the version number, the release
   workflow, and how Sandglass finds its sandbox image (local, pulled by
   digest, or built).
+- [docs/research/running-the-study.md](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/research/running-the-study.md):
+  how the owner runs the study on his Mac: set up, a dry run on our own
+  test packages, the quick and deep passes, resuming, export, analysis; an
+  example dataset and its analysis, made from our own test packages, is in
+  [docs/research/example/](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/research/example/summary.md).
 - [docs/research/selection.md](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/research/selection.md): how the
   study picks the servers it scans: the rule, the exclusions, the PyPI
   ranking query and the limits (`scripts/select_servers.py`).

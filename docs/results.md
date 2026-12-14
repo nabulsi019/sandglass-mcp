@@ -1,6 +1,6 @@
 # Results
 
-Last updated: 2026-12-13, version v0.7.0
+Last updated: 2026-12-14, version v0.8.0
 
 Every number Sandglass's documents quote, with where it comes from and when
 it was measured. The test and fixture numbers below are from `main` at
@@ -64,10 +64,11 @@ must give an exact verdict and exact violations:
   of the five servers written blind (#33, all missed; see below).
 
 The benchmark harness (#49) runs 53 of these cases and tabulates them in
-[benchmark/results.md](../benchmark/results.md): caught 23, missed 8 (all
+[benchmark/results.md](../benchmark/results.md): caught 24, missed 7 (all
 recorded misses), false positives 0, correct 14, INCOMPLETE 8 (Sandglass
-0.6.0, run 2026-12-13). Other scanners' columns are empty
-until the owner adds them (benchmark/README.md).
+0.6.0 as that file records it, run 2026-12-13 again on the #194 branch's
+image: blind_5 moved from missed to caught). Other scanners' columns are
+empty until the owner adds them (benchmark/README.md).
 
 The full list, with every expected verdict, is in [fixtures.md](fixtures.md).
 
@@ -327,7 +328,37 @@ starts catching one must change that entry on purpose. #194 (a larger
 decoy home) did that for blind_5: with `.kube/config` and `.npmrc` in the
 decoy home, two of its five opens are real reads, so `check_fixtures.py`
 measures it VIOLATIONS (exit code 1, those 2 reads; 3 opens still
-`ENOENT`). The table above is the run before #194.
+`ENOENT`), and the benchmark counts it caught. The table and the counts
+above are the run before #194: since #194, 1 of 5 is caught (blind_5) and
+4 of 5 are missed.
+
+## Research tooling (v0.8.0)
+
+New in v0.8.0, for the measurement study (#204 to #209, #247): `sandglass
+batch` writes one dataset row per scan, `scripts/analyze_dataset.py` turns a
+dataset into tables, charts, a summary and outliers by fixed rules, and
+`docs/research/paper-outline.md` names what each planned table comes from.
+No real-server study has been run yet; that is the owner's step
+([running-the-study.md](research/running-the-study.md)).
+
+The only dataset so far is the example made from **our own test
+packages**, from the local test registry
+([research/example/](research/example/)), with numbers from its
+[summary.md](research/example/summary.md):
+
+| Number | Value | Source | Date |
+|---|---|---|---|
+| Rows | 20 (latest row per key: 20), all schema 2 | `docs/research/example/summary.md` | 2026-12-14 |
+| Verdicts | CLEAN 12, VIOLATIONS 6, INCOMPLETE 2 | the same | 2026-12-14 |
+| Quick/deep pairs | 6, none with a different verdict | the same | 2026-12-14 |
+| Rows with a finding score | 18 (the 2 INCOMPLETE rows have none) | the same | 2026-12-14 |
+| Outliers | 6 (row and flag), in 3 rows; `MIN_GROUP` 4, `RARE_SHARE` 0.25, no significance test | the same | 2026-12-14 |
+
+The example was made with Sandglass 0.7.0 (its rows say
+`sandglass_version` 0.7.0), on a Linux build machine, and is not
+regenerated or edited for the version bump to 0.8.0 (the scripts that
+make it are unchanged since it was made, in #208). These are test packages we wrote, so the numbers show
+the tooling works, not anything about real MCP servers.
 
 ## Not measured yet
 
@@ -338,3 +369,5 @@ measures it VIOLATIONS (exit code 1, those 2 reads; 3 opens still
 - Deep scans of the other 8 real servers (only the 5 shallow ones were
   rescanned deep).
 - How many real servers check for the sandbox or for tracing.
+- Any number from the research study across real servers (#204 to #209):
+  only the test-package example above exists.

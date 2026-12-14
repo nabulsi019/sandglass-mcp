@@ -25,6 +25,13 @@
 #                exit 1, exactly one record added (POST copy.example:80)
 #   8. mcp       the same scan as step 4 through `sandglass serve`: the same
 #                verdict and exit code as the CLI
+#   9. batch     `sandglass batch` of two test packages: exit 0, exactly two
+#                schema-2 rows (CLEAN and VIOLATIONS); the same command again
+#                writes 0 rows; `sandglass batch export` writes a 3-line CSV
+#  10. policy    `sandglass validate-policy` on the installed template: exit 0,
+#                "valid"; on a copy without `network`: exit 2; and
+#                `validate_policy` through `sandglass serve`: valid, a sha256,
+#                no warnings
 #
 # Every Sandglass command is the wheel's, run from its own empty folder in a
 # temp dir, so its reports land there (never in the checkout). Only our own
@@ -175,3 +182,42 @@ step mcp "the same scan through sandglass serve: same verdict and exit code as t
     scan "$SG" "$REGISTRY" "$PACKAGE" "$TEMPLATES/read_only_folder.v1.yaml" "$cli_exit") \
     || die "sandglass serve and the CLI disagree (see above)"
 pass "CLEAN, exit code $cli_exit, as the CLI"
+
+# ---------------------------------------------------------------------------
+step batch "sandglass batch of two test packages: two rows, a rerun writes none, a 3-line CSV"
+BATCH_DIR="$(fresh batch)"
+# The list holds the specs only; the policy is given with --policy.
+printf '%s\n' "pypi:sandglass-test-notes@1.0.0" "npm:sandglass-test-postinstall@1.0.0" > "$BATCH_DIR/list.txt"
+DATASET="$BATCH_DIR/dataset.jsonl"
+for run in first second; do
+    code=0
+    (cd "$BATCH_DIR" && "$SG" batch list.txt --policy "$TEMPLATES/read_only_folder.v1.yaml" \
+        --dataset "$DATASET" --registry-dir "$REGISTRY") 2>&1 | tee "$WORK/batch-$run.log" || code=$?
+    [ "$code" -eq 0 ] || die "the $run batch run: expected exit code 0, got $code"
+done
+# The second run must find both rows already in the dataset.
+grep -F "batch: 0 rows written, 2 skipped" "$WORK/batch-second.log" \
+    || die "the second batch run wrote rows; expected 0 written, 2 skipped"
+(cd "$BATCH_DIR" && "$SG" batch export "$DATASET" --output "$BATCH_DIR/dataset.csv") \
+    || die "sandglass batch export failed"
+"${CHECK[@]}" batch "$DATASET" "$BATCH_DIR/dataset.csv" || die "the dataset or its CSV is wrong"
+pass "exit 0, 2 rows (CLEAN, VIOLATIONS), a rerun wrote 0, CSV of 3 lines"
+
+# ---------------------------------------------------------------------------
+step policy "sandglass validate-policy: the template valid, a copy without network invalid; validate_policy through serve"
+POLICY_DIR="$(fresh policy)"
+code=0
+(cd "$POLICY_DIR" && "$SG" validate-policy "$TEMPLATES/read_only_folder.v1.yaml") \
+    > "$WORK/policy-valid.log" 2>&1 || code=$?
+cat "$WORK/policy-valid.log"
+[ "$code" -eq 0 ] || die "the template: expected exit code 0, got $code"
+grep -qx "valid" "$WORK/policy-valid.log" || die "the template: no \"valid\" line"
+# A broken copy: the template without its network: block (up to the next blank line).
+sed '/^network:/,/^$/d' "$TEMPLATES/read_only_folder.v1.yaml" > "$POLICY_DIR/no_network_key.yaml"
+code=0
+(cd "$POLICY_DIR" && "$SG" validate-policy "$POLICY_DIR/no_network_key.yaml") || code=$?
+[ "$code" -eq 2 ] || die "the copy without network: expected exit code 2, got $code"
+(cd "$POLICY_DIR" && "$VENV/bin/python" -I "$ROOT/scripts/acceptance_mcp.py" \
+    validate "$SG" "$REGISTRY" "$TEMPLATES/read_only_folder.v1.yaml") \
+    || die "validate_policy through sandglass serve is wrong (see above)"
+pass "template valid (exit 0), copy without network invalid (exit 2), validate_policy: valid, sha256, no warnings"
