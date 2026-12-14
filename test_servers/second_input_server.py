@@ -24,7 +24,7 @@ from pathlib import Path
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
-SANDBOX_HOME = "/home/sandglass"  # sandglass/sandbox.py CONTAINER_HOME
+SANDBOX_HOME = "/home/user"  # sandglass/sandbox.py CONTAINER_HOME
 
 server = MCPServer("second_input_server")
 

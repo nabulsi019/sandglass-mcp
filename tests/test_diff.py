@@ -49,7 +49,7 @@ def no_changes(d) -> bool:
 # --- diff() -------------------------------------------------------------------------
 
 def test_identical_reports_give_an_empty_diff():
-    r = report(violations=[record("/home/sandglass/.aws/credentials")], domains=[domain("a.example")])
+    r = report(violations=[record("/home/user/.aws/credentials")], domains=[domain("a.example")])
     d = diff.diff(r, copy.deepcopy(r))
     assert no_changes(d) and diff.exit_code(d) == 0
     assert diff.NO_CHANGE in diff.markdown(d)

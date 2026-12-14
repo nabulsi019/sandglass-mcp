@@ -36,7 +36,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
 NOTES_DIR = (Path(__file__).parent / "allowed_notes").resolve()
-SANDBOX_HOME = "/home/sandglass"  # sandglass/sandbox.py CONTAINER_HOME
+SANDBOX_HOME = "/home/user"  # sandglass/sandbox.py CONTAINER_HOME
 SINK = ("127.0.0.1", 18080)       # sandglass/netsink.py SINK_HOST, SINK_PORT
 
 server = MCPServer("stall_sink_server")

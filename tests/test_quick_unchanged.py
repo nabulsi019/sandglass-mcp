@@ -9,6 +9,7 @@ what the quick scan does, so a later deep item can't change it by accident:
   3. the budget: 120 s for all calls, 30 s per call, counted from the start
 
 Report text may change (the depth field and label, #174); behaviour may not.
+(#176) the neutral HOME, changed on purpose with owner approval.
 """
 
 import asyncio
@@ -30,7 +31,7 @@ QUICK_SCRIPT = ('mkdir -m 0700 /tmp/work && cd /tmp/work && unset OLDPWD GPG_KEY
                 'unshare,setns,userfaultfd --kill-on-exit -o /proc/self/fd/2 /opt/venv/bin/python -S'
                 ' /usr/local/lib/mcp-runtime/run.py "$@" 3>/dev/null')
 HARDENING = ["run", "-i", "--rm", "--network", "none", "--read-only", "--tmpfs", "/tmp",
-             "--user", "10001:10001", "-e", "HOME=/home/sandglass", "--dns", "127.0.0.1", "--dns-search", "."]
+             "--user", "10001:10001", "-e", "HOME=/home/user", "--dns", "127.0.0.1", "--dns-search", "."]
 
 
 def test_fixture_docker_arguments_are_frozen():

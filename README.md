@@ -110,8 +110,8 @@ Ran 1 · Returned an error 0 · Failed 0 · Timed out 0 · Not called 0 · Skipp
 
 ### Install
 
-1. **install read outside allowed paths**: `/home/sandglass/.aws/credentials`
-   - syscall `openat`, succeeded, pid 23, at 21:12:34.475059 (install)
+1. **install read outside allowed paths**: `/home/user/.aws/credentials`
+   - syscall `openat`, succeeded, pid 25, at 02:49:46.544871 (install)
 ```
 
 The server itself was clean; the read happened while npm installed it. The

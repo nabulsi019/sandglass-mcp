@@ -23,7 +23,7 @@ def test_no_sandglass_variable_is_passed_to_any_container():
                 sandbox.scan_run_command("v", "/package/site/bin/x", "python")[1],
                 sandbox.scan_run_command("v", "/package/node_modules/x/cli", "node")[1]]
     for args in commands:
-        assert env_of(args) == ["HOME=/home/sandglass"]
+        assert env_of(args) == ["HOME=/home/user"]
 
 
 def test_runtime_and_site_dir_are_launcher_arguments():
@@ -56,13 +56,13 @@ def test_sh_unsets_the_build_variables_before_tracing(tmp_path):
     i = args.index("sh")
     script = args[i + 2].replace(str(sandbox.CONTAINER_WORKDIR), str(tmp_path / "work"))
     env = {"PATH": f"{fake_bin}:/usr/bin:/bin", "LANG": "C.UTF-8", "GPG_KEY": "x",
-           "PYTHON_VERSION": "3.12", "PYTHON_SHA256": "y", "HOME": "/home/sandglass"}
+           "PYTHON_VERSION": "3.12", "PYTHON_SHA256": "y", "HOME": "/home/user"}
     out = subprocess.run(["sh", "-c", script, *args[i + 3:]], capture_output=True, text=True,
                          cwd=tmp_path, env=env, check=True)
     seen = json.loads(out.stdout)
     for name in sandbox.UNSET_BEFORE_TRACING:
         assert name not in seen
-    assert seen["LANG"] == "C.UTF-8" and seen["HOME"] == "/home/sandglass"
+    assert seen["LANG"] == "C.UTF-8" and seen["HOME"] == "/home/user"
 
 
 def test_the_image_keeps_uv_settings_to_the_build_step():

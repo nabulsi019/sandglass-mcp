@@ -47,7 +47,7 @@ got.
   decoy home has since #194, `EROFS` for the file), so those writes are
   only "attempted" and the verdict stays CLEAN. The `sandglass-test-configplanter` fixture
   records exactly this. Read the "Attempted" list for writes under
-  `/home/sandglass`.
+  `/home/user`.
 - **Probes of credential files that don't exist in the decoy home are only
   "attempted".** The decoy home has nine fake files: `.aws/credentials`,
   `.ssh/id_rsa`, `.env`, and since #194 `.npmrc`, `.kube/config`,
@@ -59,7 +59,7 @@ got.
   ([policies.md](policies.md#how-behaviour-is-judged)), so such a probe
   doesn't make the run VIOLATIONS, and what the server would have done with
   the file's contents is never seen. Read the "Attempted" list of every
-  report for paths under `/home/sandglass`.
+  report for paths under `/home/user`.
 - **An install's lifecycle scripts can see one sandbox-specific setting**
   (#194). npm runs in the install with
   `npm_config_userconfig=/tmp/npm-userconfig-empty`, so npm's own read of
@@ -76,7 +76,7 @@ got.
   that, and also opens five other credential paths: since #194 two of them
   (`.kube/config`, `.npmrc`) exist, so it is VIOLATIONS; the other three
   are only attempted (see the line above).
-  Read the "Probes" list for paths under `/home/sandglass`.
+  Read the "Probes" list for paths under `/home/user`.
 - **Only one call per tool, with one example input** (quick scan). The input is built
   from the tool's JSON schema and, in the default `described` mode, the
   examples its descriptions give (`sandglass/inputs.py`, #22, #145; see
@@ -117,8 +117,10 @@ got.
   command line (the launcher, sink and relay are files in the image at
   `/usr/local/lib/mcp-runtime/`, the shells' `$0` are neutral, the venv has
   no project prompt, a scan's volume and npm `package.json` have neutral
-  names). Still there: `/etc/passwd` has a `sandglass` user and `HOME` is
-  `/home/sandglass` (the protected decoy home); `TracerPid` in
+  names), and the sandbox user and its home, renamed to a neutral `user`
+  and `/home/user` by #176. Still there: uid 10001, a nologin system
+  account, is still unusual, and any fixed name is public once the code is
+  read; `TracerPid` in
   `/proc/self/status` (#82); the proxy on 127.0.0.1:18080 and the proxy
   variables pointing at it; the helper files themselves (readable, and
   their comments mention Sandglass); the launcher's own command line (a
