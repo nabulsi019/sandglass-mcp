@@ -42,6 +42,13 @@ only-include = ["sandglass", "policies/templates", "README.md", "LICENSE", "NOTI
 dev = [
     "pytest>=9.1.1",
 ]
+# (#208) Only for the charts of scripts/analyze_dataset.py. A group, not an
+# extra: the script isn't in the wheel, and `uv sync` installs only "dev" by
+# default, so the required CI job never installs it. Install with
+# `uv sync --group research`.
+research = [
+    "matplotlib>=3.9",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

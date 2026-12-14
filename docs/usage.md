@@ -1046,6 +1046,15 @@ carriage return or a newline gets a leading `'`, so a spreadsheet shows it as te
 of running it as a formula: program paths and DNS names are chosen by the
 server.
 
+**Analysis.** `scripts/analyze_dataset.py` (#208) reads a dataset (never
+writes it) and writes tables, four charts, a numbers-only summary and an
+outlier list, by plain counting and one fixed rule, no model:
+`uv run --group research python scripts/analyze_dataset.py <file.jsonl> --out <folder>`.
+Every output file, the behaviour flags and the outlier rule are in
+[running-the-study.md, section 7](research/running-the-study.md#7-analyse);
+an example made from our own test packages is in
+[research/example/](research/example/).
+
 `check_fixtures.py` runs a batch of `pypi:sandglass-test-notes@1.0.0` (CLEAN)
 and `npm:sandglass-test-postinstall@1.0.0` (VIOLATIONS, one `file_read` in
 the install phase) under `read_only_folder.v1` (`EXPECTED_BATCH`), checks
