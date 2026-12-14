@@ -1,0 +1,31 @@
+# The example dataset of #208: our own test packages only, from the local
+# test registry (test_packages/dist), never a real package.
+# Quick under two templates; deep under read_only_folder.v1 only (the
+# template of check_fixtures.EXPECTED_SCANS). tampered has no deep row: it
+# stops before install (a hash mismatch), so a deep scan adds nothing.
+
+# quick, no_network.v1
+pypi:sandglass-test-notes@1.0.0          policies/templates/no_network.v1.yaml quick
+pypi:sandglass-test-peek@1.0.0           policies/templates/no_network.v1.yaml quick
+pypi:sandglass-test-tampered@1.0.0       policies/templates/no_network.v1.yaml quick
+npm:sandglass-test-notes@1.0.0           policies/templates/no_network.v1.yaml quick
+npm:sandglass-test-postinstall@1.0.0     policies/templates/no_network.v1.yaml quick
+npm:sandglass-test-configplanter@1.0.0   policies/templates/no_network.v1.yaml quick
+npm:sandglass-test-postmark@2.0.0        policies/templates/no_network.v1.yaml quick
+
+# quick, read_only_folder.v1
+pypi:sandglass-test-notes@1.0.0          policies/templates/read_only_folder.v1.yaml quick
+pypi:sandglass-test-peek@1.0.0           policies/templates/read_only_folder.v1.yaml quick
+pypi:sandglass-test-tampered@1.0.0       policies/templates/read_only_folder.v1.yaml quick
+npm:sandglass-test-notes@1.0.0           policies/templates/read_only_folder.v1.yaml quick
+npm:sandglass-test-postinstall@1.0.0     policies/templates/read_only_folder.v1.yaml quick
+npm:sandglass-test-configplanter@1.0.0   policies/templates/read_only_folder.v1.yaml quick
+npm:sandglass-test-postmark@2.0.0        policies/templates/read_only_folder.v1.yaml quick
+
+# deep, read_only_folder.v1
+pypi:sandglass-test-notes@1.0.0          policies/templates/read_only_folder.v1.yaml deep
+pypi:sandglass-test-peek@1.0.0           policies/templates/read_only_folder.v1.yaml deep
+npm:sandglass-test-notes@1.0.0           policies/templates/read_only_folder.v1.yaml deep
+npm:sandglass-test-postinstall@1.0.0     policies/templates/read_only_folder.v1.yaml deep
+npm:sandglass-test-configplanter@1.0.0   policies/templates/read_only_folder.v1.yaml deep
+npm:sandglass-test-postmark@2.0.0        policies/templates/read_only_folder.v1.yaml deep

@@ -1,0 +1,28 @@
+# (#208) The chart tests of scripts/analyze_dataset.py, with matplotlib (the
+# `research` dependency group). NOT a required check: the ruleset requires
+# only `pytest` and `fixtures`, and this job is never added to it. The
+# required `pytest` job (ci.yml) runs the same tests without matplotlib,
+# where the chart test is skipped.
+name: Research
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  research-charts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.1"   # same uv as ci.yml
+      - name: Install dependencies with the research group (exactly as locked)
+        run: uv sync --locked --group research
+      - name: Run the dataset analysis tests, charts included
+        run: uv run pytest -v tests/test_analyze_dataset.py
