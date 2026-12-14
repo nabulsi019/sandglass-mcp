@@ -895,6 +895,72 @@ person. There is no model in Sandglass.
   `tool_arguments` only, and calls `start_scan` with `inputs` only after
   the person confirms them.
 
+### Claims (`--claims-file`)
+
+What does the package **say** it does, and is that what it did?
+`--claims-file <file.json>` (#207, `sandglass scan` and
+`sandglass <server> --sandbox`; not `diff` or `batch`) takes the literal
+domains, files and programs the package's own README or tool descriptions
+name, copied out **outside** Sandglass by an assistant or a person. There is
+no model in Sandglass.
+
+```json
+{"source": "README.md of npm:sandglass-test-postmark@2.0.0, read by hand",
+ "domains": ["api.example.com", "*.example.net"],
+ "files": ["~/.postmark.json", "/tmp/work"],
+ "programs": ["sendmail"]}
+```
+
+- **Format and limits.** Only the keys `source` (required) and `domains`,
+  `files`, `programs` (lists, at most 100 strings each); the file at most
+  64 KiB. Values are **refused, never escaped**: `source` 1 to 200 of
+  letters, digits, spaces and `.,:;@/()_+#'-`; a domain is lowercased (a
+  trailing dot dropped), at most 253 characters, labels of letters, digits
+  and `-`, with `*.` only in front; a file is absolute or starts with `~/`
+  (the sandbox's decoy home, `/home/sandglass/`), plain characters, no `..`
+  segment, a trailing `/` dropped; a program is a name or an absolute path
+  of plain characters. Duplicates are dropped. A bad file is a usage error
+  (exit 2) before Docker or any download, and the error names the field and
+  its index, never the value.
+- **What counts as seen.** Only the server's own run (startup, tool calls,
+  observation; both runs of a deep scan, run 2's own marked "run 2"); the
+  install phase is never compared. Domains: the sink's requests and the
+  names the DNS recorder recorded (not the unreadable ones). Programs:
+  every program run except Sandglass's own (launcher, sink, relay, DNS
+  recorder), the container baseline's (e.g. `uname -p`) and the launcher
+  handing over to node. Files: every successful read or write, except
+  reads under the runtime or the container baseline (starting the
+  interpreter), writes of the baseline's exact files (e.g. `/dev/null`)
+  and reads of the [sample files](#deep-scan) Sandglass passed in. A new
+  link counts as a read of its target. A claimed file under the runtime or
+  the baseline is listed as "not compared", with the reason.
+- **Matching.** A domain exactly, or `*.example.net` for any name ending in
+  `.example.net` (never `example.net` itself), ignoring case. A file: that
+  path or anything under it (`/tmp/work` never matches `/tmp/workshop`), as
+  requested or as really opened. A program: an absolute path exactly; a
+  bare name matches the basename of the program's path or of its `argv[0]`.
+- **The report, never the verdict.** The verdict and the exit code are the
+  normal scan's, exactly as without the file. JSON
+  `outside_input.claims` (absent without a file): the source, the sha256
+  of the claims (canonical JSON), the claims as checked, and for each kind
+  three lists: **claimed and seen**, **seen but not claimed** and **claimed
+  but not seen**, each with its phases (files seen but not claimed: at most
+  1,000 kept, the rest counted). Markdown "## Outside input" / "###
+  Claims", the same in the HTML (at most 200 rows per list there; the JSON
+  has them all), and one line at the top and in the terminal, e.g. *Claims
+  (outside input, not used for the verdict): 1 claimed and seen, 1 seen but
+  not claimed, 3 claimed but not seen.* If the server never ran, the claims
+  are recorded as not compared. The reproduce command gets
+  `--claims-file=<name>`.
+- **Through `sandglass serve`.** `start_scan` takes the same object as
+  `claims` (never a path), checked the same way before anything is queued;
+  `scan_result` returns `claims` (source, note, not compared) and the three
+  lists `claims_claimed_and_seen`, `claims_seen_not_claimed` and
+  `claims_claimed_not_seen`, each item `{"kind", "claimed",
+  "server_chosen": {"value"}, "phases"}`, cleaned and capped. The
+  `/sandglass-scan` skill passes claims only when the person asks, and
+  treats both the claimed and the seen values as untrusted data.
+
 ## Deep scan
 
 `--deep` (#170). The quick scan (the default) gives all the tool calls one

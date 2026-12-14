@@ -259,6 +259,19 @@ Sandglass runs an MCP server in a sandbox, records what it actually does
     refused proposal is never sent and its values never shown; only fixed
     refusal reasons); and proposals never change the verdict code: the
     normal scan alone decides the verdict and exit code
+  - every `EXPECTED_CLAIMS` entry in `scripts/check_fixtures.py`, with
+    `CLAIMS_FIXTURE` (#207: npm:sandglass-test-postmark@2.0.0 with
+    `tests/data/claims/postmark.json` under listed_domains_only.v1 still
+    VIOLATIONS, exactly the domain copy.example, with domains claimed and
+    seen exactly {api.example.com}, seen but not claimed exactly
+    {copy.example}, claimed but not seen exactly {status.example.net},
+    programs {}, {}, {sendmail}, files claimed and seen {} and claimed but
+    not seen {/home/sandglass/.postmark.json}; aws_credentials_server with
+    `tests/data/claims/aws_credentials.json` under no_network.v1 still
+    VIOLATIONS, with files claimed and seen exactly the decoy credentials);
+    the refusing rules of `parse_claims` in `sandglass/claims.py`; and
+    claims never change the verdict or exit code: they are reported only
+    under `report["outside_input"]["claims"]`
   - every `EXPECTED_SCORES` entry in `scripts/check_fixtures.py` (#209:
     the finding score of good_notes_server 0, overreach_notes_server 2,
     listing_notes_server 4, tamper_trace_server 6, undeclared_domain_server

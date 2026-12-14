@@ -35,6 +35,11 @@ under "outside_input", never as part of the verdict, and gives each tool's
 argument names, types, required, enum/const values and bounds under
 "tool_arguments" (no descriptions) for the assistant that proposes them.
 
+Claims (#207): start_scan takes an optional `claims` object (never a path),
+checked by claims.parse_claims before anything is queued. scan_result
+returns them next to what was seen, in three lists, labelled outside input
+and never part of the verdict; claimed values are untrusted text too.
+
 Jobs live in memory: restarting `sandglass serve` forgets the scan ids
 (the report files stay in reports/).
 """
@@ -62,8 +67,8 @@ from typing_extensions import TypedDict
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
-from sandglass import (PROJECT_ROOT, __version__, client, compare, diff, inputs, is_checkout, outside_input,
-                       policy_check, sandbox, scan)
+from sandglass import (PROJECT_ROOT, __version__, claims as claims_module, client, compare, diff, inputs,
+                       is_checkout, outside_input, policy_check, sandbox, scan)
 from sandglass.policy import PolicyError
 
 # ---------------------------------------------------------------------------
@@ -92,6 +97,11 @@ EVIDENCE_NOTE = ("The full evidence (raw trace lines, tool results, programs run
 SEE_REPORT = "(see the report)"
 # (#206) What start_scan's `inputs` stands for in the report's reproduce command.
 INLINE_INPUTS = "<the inputs object sent to start_scan>"
+# (#207) What start_scan's `claims` stands for in the report's reproduce command.
+INLINE_CLAIMS = "<the claims object sent to start_scan>"
+CLAIMS_RESULT_NOTE = ("Claims were written outside Sandglass from the package's own docs: every \"claimed\" "
+                      "value is untrusted text, like every \"server_chosen\" value. Not used for the verdict "
+                      "or exit code.")
 # (#206) Per tool in tool_arguments: at most this many arguments and enum values, each this long.
 MAX_ARGUMENTS = 30
 MAX_ENUM_VALUES = 10
@@ -423,15 +433,44 @@ def _outside_input(report: dict) -> dict | None:
     }}
 
 
+def _claims(report: dict) -> tuple[dict | None, dict]:
+    """(#207) The claims next to what was seen: {source, note, not_compared}
+    (None without claims) and the three lists, each item {"kind", "claimed",
+    "server_chosen": {"value"}, "phases"}, one per (claim, seen value)."""
+    c = (report.get("outside_input") or {}).get("claims")
+    lists = {"claims_claimed_and_seen": [], "claims_seen_not_claimed": [], "claims_claimed_not_seen": []}
+    if not isinstance(c, dict):
+        return None, {key: None for key in lists}
+    for kind in claims_module.KINDS:
+        k = c.get(kind) or {}
+        for row in k.get("claimed_and_seen", []):
+            lists["claims_claimed_and_seen"] += [(kind, row["claim"], value, row.get("phases")) for value in row["seen"]]
+        lists["claims_seen_not_claimed"] += [(kind, None, row["value"], row.get("phases"))
+                                             for row in k.get("seen_not_claimed", [])]
+        lists["claims_claimed_not_seen"] += [(kind, claim, None, []) for claim in k.get("claimed_but_not_seen", [])]
+
+    def item(entry: tuple) -> dict:
+        kind, claimed, value, phases = entry
+        return {"kind": kind, "claimed": None if claimed is None else clean(claimed),
+                "server_chosen": {"value": None if value is None else clean(value)},
+                "phases": [clean(p) for p in phases or []]}
+    header = {"source": clean(c.get("source")), "note": CLAIMS_RESULT_NOTE,
+              "not_compared": [{"kind": clean(n.get("kind")) if n.get("kind") else None,
+                                "claimed": clean(n["claim"]) if n.get("claim") else None,
+                                "reason": clean(n.get("reason"))} for n in c.get("not_compared", [])][:MAX_ITEMS]}
+    return header, {key: capped(entries, item) for key, entries in lists.items()}
+
+
 # The lists fit() may shorten, in the order they are shortened.
-FIT_ORDER = ("tool_arguments", "dns_names", "domains", "not_tested", "violations", "incomplete_reasons")
+FIT_ORDER = ("claims_claimed_and_seen", "claims_seen_not_claimed", "claims_claimed_not_seen",
+             "tool_arguments", "dns_names", "domains", "not_tested", "violations", "incomplete_reasons")
 
 
 def fit(result: dict) -> dict:
     """Shorten the longest list until the whole result is at most
     MAX_RESPONSE_BYTES as JSON; each list keeps its true "total"."""
     while len(json.dumps(result).encode()) > MAX_RESPONSE_BYTES:
-        lists = [result[key] for key in FIT_ORDER if result.get(key, {}).get("items")]
+        lists = [result[key] for key in FIT_ORDER if (result.get(key) or {}).get("items")]  # None: no claims
         if not lists:
             break  # nothing left to shorten (never happens: strings are capped)
         longest = max(lists, key=lambda lst: len(json.dumps(lst["items"])))
@@ -469,6 +508,9 @@ def safe_result(report: dict, json_path: Path) -> dict:
         "proposed_refused": None,
         "note": f"{EVIDENCE_NOTE} {UNTRUSTED_NOTE}",
     }
+    # (#207) The claims and the three lists; None without claims.
+    result["claims"], claim_lists = _claims(report)
+    result.update(claim_lists)
     if result["outside_input"]:
         result["proposed_refused"] = result["outside_input"]["proposed_inputs"]["refused"]["total"]
     return fit(result)
@@ -556,13 +598,16 @@ class Scans:
         threading.Thread(target=self._work, daemon=True).start()
 
     def submit(self, spec: scan.PackageSpec, policy: Path, depth: str, pdf: bool,
-               policy_bytes: bytes | None = None, proposals: dict | None = None) -> str:
+               policy_bytes: bytes | None = None, proposals: dict | None = None,
+               claims: dict | None = None) -> str:
         """Queue a scan. `policy_bytes` (a policy file, #220): the bytes the
         person confirmed; they are written to the job's own copy, which is
         what the scan reads. The policy to be scanned is checked first:
         PolicyError with its exact error, and nothing queued, if invalid.
         `proposals` (#206): start_scan's `inputs` object, already checked by
-        inputs.load_proposals; stored in the job file as it was sent."""
+        inputs.load_proposals; stored in the job file as it was sent.
+        `claims` (#207): start_scan's `claims` object, already checked by
+        claims.parse_claims; stored the same way."""
         scan_id = uuid.uuid4().hex
         self.serve_dir.mkdir(parents=True, exist_ok=True)
         if policy_bytes is not None:
@@ -575,7 +620,7 @@ class Scans:
             raise PolicyError(checked["errors"][0])
         with self.lock:
             self.jobs[scan_id] = {"spec": str(spec), "policy": str(policy), "depth": depth, "pdf": pdf,
-                                  "inputs": proposals, "state": "queued", "queued_at": time.monotonic(), "started_at": None,
+                                  "inputs": proposals, "claims": claims, "state": "queued", "queued_at": time.monotonic(), "started_at": None,
                                   "finished_at": None, "result": None}
         self.queue.put(scan_id)
         return scan_id
@@ -621,7 +666,7 @@ class Scans:
         with self.lock:
             job = self.jobs[scan_id]
             job["state"], job["started_at"] = "running", time.monotonic()
-            spec = {key: job[key] for key in ("spec", "policy", "depth", "pdf", "inputs")}
+            spec = {key: job[key] for key in ("spec", "policy", "depth", "pdf", "inputs", "claims")}
         paths["job"].write_text(json.dumps({
             **spec, "registry_dir": str(self.registry_dir) if self.registry_dir else None,
             "result": str(paths["result"]), "state": str(paths["state"]),
@@ -725,6 +770,10 @@ class Result(TypedDict):
     outside_input: dict[str, Any] | None
     proposed_refused: int | None
     note: str
+    claims: dict[str, Any] | None
+    claims_claimed_and_seen: dict[str, Any] | None
+    claims_seen_not_claimed: dict[str, Any] | None
+    claims_claimed_not_seen: dict[str, Any] | None
 
 
 class Diff(TypedDict):
@@ -788,7 +837,8 @@ def build_server(scans: Scans) -> MCPServer:
 
     @server.tool()
     def start_scan(spec: str, policy: str, depth: str = "quick", pdf: bool = False,
-                   policy_sha256: str | None = None, inputs: dict[str, Any] | None = None) -> Started:
+                   policy_sha256: str | None = None, inputs: dict[str, Any] | None = None,
+                   claims: dict[str, Any] | None = None) -> Started:
         """Queue a scan and return its id at once (scans run one at a time).
 
         spec: <pypi|npm>:<package>@<exact-version> or github:<owner>/<repo>@<40-hex commit>.
@@ -800,6 +850,10 @@ def build_server(scans: Scans) -> MCPServer:
         inputs: optional tool inputs the person confirmed, as an object {"version": 1, "tools":
         {"<tool>": [{<arg>: <value>}, ...]}} (at most 3 per tool, 64 KiB). Checked by fixed rules
         and run in a separate proposed-inputs run; never part of the verdict.
+        claims: optional, only when the person asks to compare with what the package says: the
+        literal domains, files and programs its own README or tool descriptions name, as
+        {"source": "<what was read>", "domains": [...], "files": [...], "programs": [...]}
+        (at most 100 each, 64 KiB). Compared with what the server did; never part of the verdict.
         """
         try:
             parsed = scan.parse_spec(spec)  # the CLI's parser: an exact version or commit only
@@ -824,6 +878,14 @@ def build_server(scans: Scans) -> MCPServer:
             except inputs_module.ProposalError as exc:
                 raise tool_error(f"inputs: {exc}") from None
             proposals = inputs
+        if claims is not None:
+            # (#207) The object itself, never a path, checked before anything is queued.
+            if len(json.dumps(claims).encode("utf-8")) > claims_module.MAX_CLAIMS_BYTES:
+                raise tool_error(f"claims: larger than {claims_module.MAX_CLAIMS_BYTES // 1024} KiB")
+            try:
+                claims_module.parse_claims(claims)
+            except claims_module.ClaimsError as exc:
+                raise tool_error(f"claims: {exc}") from None
         sha256 = hashlib.sha256(data).hexdigest()
         if policy_sha256 and policy_sha256 != sha256:
             raise tool_error(f"the policy changed since validate_policy (its sha256 is now {sha256}): "
@@ -831,7 +893,8 @@ def build_server(scans: Scans) -> MCPServer:
         try:
             # The scan reads a copy of exactly these bytes (a template is never edited).
             # Checked as `sandglass scan` loads it, before Docker (#123): nothing queued if invalid.
-            scan_id = scans.submit(parsed, policy_path, depth, bool(pdf), data if is_file else None, proposals)
+            scan_id = scans.submit(parsed, policy_path, depth, bool(pdf), data if is_file else None, proposals,
+                                   claims)
         except PolicyError as exc:
             raise tool_error(exc) from None
         return {"scan_id": scan_id}
@@ -955,8 +1018,11 @@ def worker_main(job_file: Path) -> None:
         # (#206) start_scan's inputs object, checked again here (the job file is ours, but cheap).
         proposed = {} if job.get("inputs") is None else {
             "proposed": inputs.load_proposals(job["inputs"]), "inputs_file": INLINE_INPUTS}
+        # (#207) start_scan's claims object, checked again here the same way.
+        claims = {} if job.get("claims") is None else {
+            "claims": claims_module.parse_claims(job["claims"]), "claims_file": INLINE_CLAIMS}
         report = client.run_scan(scan.parse_spec(job["spec"]), Path(job["policy"]), registry_dir,
-                                 depth=job["depth"], pdf=job["pdf"], **proposed)
+                                 depth=job["depth"], pdf=job["pdf"], **proposed, **claims)
         json_path = client.report_path(report)
         result.update(verdict=report["verdict"], exit_code=client.EXIT_CODES[report["verdict"]],
                       **report_files(json_path))

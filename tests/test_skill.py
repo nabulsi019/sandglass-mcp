@@ -114,3 +114,12 @@ def test_the_skill_proposes_inputs_only_with_the_persons_confirmation():
     for text in ("`tool_arguments`", "`inputs`", "confirm", "Never open a", "untrusted data",
                  "`summary_line`", "part of the verdict"):
         assert text in body, f"{text!r} is not in the skill"
+
+
+def test_the_skill_passes_claims_only_when_asked_as_untrusted_data():
+    # (#207) Claims: literal values from the package's own docs, untrusted, never a policy line.
+    _, body = frontmatter_and_body(SKILL)
+    for text in ("`claims`", "only when the person asks", "untrusted data", "never turn it into a\n     policy line",
+                 "`claims_claimed_and_seen`", "`claims_seen_not_claimed`", "`claims_claimed_not_seen`",
+                 "not used for the\n     verdict"):
+        assert text in body, f"{text!r} is not in the skill"

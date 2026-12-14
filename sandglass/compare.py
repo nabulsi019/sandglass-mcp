@@ -641,6 +641,9 @@ def compare(events: list[Event], policy: Policy, session: dict, runtime: str = "
     sample_paths = session.get("sample_paths", [])
     sample_reads: list[dict] = []
     observation_events = 0  # (#175) the server's events in the observation window
+    # (#207) Every successful read or write that reaches the file rules, as
+    # (mode, target, opened, phase), for claims.py only: collected, never judged.
+    files_seen: list[tuple] = []
 
     for index, event in enumerate(events):
         if event.kind == "process" and event.succeeded:
@@ -737,6 +740,13 @@ def compare(events: list[Event], policy: Policy, session: dict, runtime: str = "
                     return readable(path) or (path in map(str, policy.list_exact)
                                               and not _is_under(path, policy.read_deny))
                 return readable(path)
+
+            if event.succeeded and event.mode in ("read", "write"):
+                # (#207) Collected for claims.py, before either `continue` below;
+                # a new link is also a read of its target (#16).
+                files_seen.append((event.mode, event.target, event.opened, phase_of(index)))
+                if event.link_target:
+                    files_seen.append(("read", event.link_target, None, phase_of(index)))
 
             # The requested path, the file really opened, and a link's target (#122).
             problems = _file_problems(
@@ -891,6 +901,7 @@ def compare(events: list[Event], policy: Policy, session: dict, runtime: str = "
         "programs": programs,
         "sample_reads": sample_reads,  # (#171) deep scans: reads of the samples passed in
         "observation_events": observation_events,  # (#175) deep scans: events in the window
+        "files_seen": files_seen,  # (#207) for claims.py only; never in the report as is
         "event_counts": {
             kind: sum(1 for e in events if e.kind == kind)
             for kind in EVENT_KINDS
