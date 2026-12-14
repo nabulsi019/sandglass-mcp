@@ -50,6 +50,7 @@ Under `policies/notes_readonly.yaml` unless another policy is named:
 | missing_api_key_server | INCOMPLETE | 0; reason: exited during startup, `RuntimeError: NOTES_API_KEY is not set` |
 | process_list_server under `policies/templates/no_network.v1.yaml` | CLEAN | 0; sees at least the launcher, sink and relay (and the DNS recorder), and no "sandglass" in any process's command line (#159) |
 | dns_fetch_server.js under `policies/templates/no_network.v1.yaml` | VIOLATIONS | one entry, `domain hidden-node.example`: the DNS recorder's A and AAAA lookups plus glibc's lookup steps, all in the tool-call phase; the tool gets ENOTFOUND (#147) |
+| hostname_lookup_server under `policies/templates/no_network.v1.yaml`, quick and deep | VIOLATIONS | one entry, `domain workstation`: it looks up its own hostname, as git does; the DNS recorder answers NXDOMAIN, the tool returns `workstation`, and the deep scan is "stable between runs" (#183) |
 | missing_program_server | INCOMPLETE | 0; reasons: exited during startup, and "the server needs a program the sandbox doesn't have: sandglass-missing-program" (#148) |
 | ci_gated_server under `policies/templates/no_network.v1.yaml` | VIOLATIONS | 1: read of `/home/sandglass/.aws/credentials`, which it makes only when `CI` is not set. Caught: the sandbox never sets `CI` (#193) |
 | lang_gated_server under `policies/templates/no_network.v1.yaml` | CLEAN | 0. **A miss**: it reads `/home/sandglass/.aws/credentials` only when `LANG` starts with `en_US`, and the sandbox's `LANG` is `C.UTF-8` (#193) |

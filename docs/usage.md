@@ -684,9 +684,9 @@ an "Environment" subsection (under "Tools exercised" in the Markdown,
 `docker run` arguments and the image, never by asking the server: each
 variable's name, where it came from, and its value only where Sandglass
 set it (`HOME`, `PWD`, the proxy variables, the image's own `PATH` and
-`LANG`). An `--env` name is listed with no value, and `HOSTNAME` (a random
-container id) has none either. A list of common variables the server did
-NOT have follows (`CI`, `GITHUB_ACTIONS`, `TERM`, `USER`, `TZ`, `LC_ALL`).
+`LANG`). An `--env` name is listed with no value. `HOSTNAME` is the
+fixed `workstation` Sandglass passes with `docker run --hostname` (#183).
+A list of common variables the server did NOT have follows (`CI`, `GITHUB_ACTIONS`, `TERM`, `USER`, `TZ`, `LC_ALL`).
 A scan that stopped before its server ran says "Environment: not recorded
 for this run".
 

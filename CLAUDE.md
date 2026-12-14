@@ -132,6 +132,13 @@ Sandglass runs an MCP server in a sandbox, records what it actually does
     the first process to stat `/sandglass-dns/ready`, and its fail-closed
     INCOMPLETE reasons (the recorder never started, stopped before the
     server, or recorded no name although lookups reached it)
+  - every `EXPECTED_HOSTNAME` entry in `scripts/check_fixtures.py` (#183:
+    hostname_lookup_server VIOLATIONS under no_network.v1 in both depths,
+    its names exactly {workstation}, one entry "domain workstation", the
+    tool returning "workstation", the report saying "not contacted
+    (answered NXDOMAIN)", and the deep scan "stable"), and
+    `CONTAINER_HOSTNAME` in `sandglass/sandbox.py` (`--hostname` on the
+    server's and the install's containers only)
   - every `EXPECTED_MISSING_PROGRAM` entry in `scripts/check_fixtures.py`
     (#148: missing_program_server INCOMPLETE under notes_readonly, no
     violations, with exactly the reason "the server needs a program the
