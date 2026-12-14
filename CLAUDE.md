@@ -179,6 +179,11 @@ Sandglass runs an MCP server in a sandbox, records what it actually does
     exit 1, exactly the added request `POST copy.example:80` (not allowed),
     nothing removed; the exact Markdown lines under "Added in B" and
     "Removed in B")
+  - every `EXPECTED_BATCH` entry in `scripts/check_fixtures.py` (#205:
+    `sandglass batch` of pypi:sandglass-test-notes CLEAN and
+    npm:sandglass-test-postinstall VIOLATIONS, exactly file_read, all in the
+    install phase, one dataset row each; a second run writes nothing and
+    skips both; the CSV export has a header and 2 rows)
   - every `EXPECTED_GIT_SCANS` entry in `scripts/check_fixtures.py`, with
     `GIT_CLONE_OUTPUT` (#190: github:sandglass-test/notes-repo CLEAN;
     github:sandglass-test/build-peek-repo VIOLATIONS, exactly its
