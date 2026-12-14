@@ -26,14 +26,15 @@ td { word-break: break-word; }
 <h2>Summary</h2>
 <p class="verdict VIOLATIONS">Verdict: VIOLATIONS</p>
 <ul>
-<li>Run: <code>20261212-205018</code></li>
+<li>Run: <code>20261214-004250</code></li>
 <li>Depth: quick scan: a first look</li>
-<li>Duration: 3.2 s (download 0.0 s (2 KB), install 1.8, run 1.1, analysis 0.1)</li>
+<li>Duration: 3.2 s (download 0.0 s (2 KB), install 1.4, run 1.2, analysis 0.2)</li>
 <li>Server setup: arguments `[]`, environment none (values not recorded), work dir `/tmp/work`</li>
 <li>Reproduce: <code>sandglass scan npm:sandglass-test-postmark@2.0.0 --policy policies/templates/listed_domains_only.v1.yaml --registry-dir test_packages/dist --inputs described</code></li>
 <li>Inputs: <code>described</code> mode</li>
-<li>Trace: <code>reports/trace/npm_sandglass-test-postmark_2.0.0_20261212-205018/trace.txt</code></li>
-<li>Violations: 1 in 1 entry · Attempted: 17 · Probes: 2</li>
+<li>Trace: <code>reports/trace/npm_sandglass-test-postmark_2.0.0_20261214-004250/trace.txt</code></li>
+<li>Violations: 1 in 1 entry · Attempted: 16 · Probes: 2</li>
+<li>Finding score: 3 (1 violation entry: network 1 × 3; formula 1; higher = more observed outside the policy; it never changes the verdict)</li>
 <li>Event counts: file: 227, probe: 422, process: 5, network: 13, io_uring: 4, evasion: 1, exit: 10</li>
 <li>Note: the server could detect it was traced (strace shows in /proc/self/status, TracerPid); a CLEAN verdict only covers what it did while traced (#82).</li>
 </ul>
@@ -55,6 +56,18 @@ td { word-break: break-word; }
 <tr><td><code>baseline_exec_exact</code></td><td><code>{&quot;path&quot;: &quot;/usr/bin/uname&quot;, &quot;argv&quot;: [&quot;uname&quot;, &quot;-p&quot;], &quot;note&quot;: &quot;Python&#x27;s platform module (platform.processor()) (baseline: python312_slim)&quot;}</code></td></tr>
 </table>
 <p>Baseline: <code>python312_slim + node_debian</code> (<code>sandglass/baselines/python312_slim.yaml, sandglass/baselines/node_debian.yaml</code>, runtime <code>node</code>, multiarch <code>x86_64-linux-gnu</code>; reads only)</p>
+<h3>Policy in plain words</h3>
+<ul>
+<li>Reads: any file except under /home, /root</li>
+<li>Writes: only inside /tmp</li>
+<li>Network: no direct connections</li>
+<li>Domains (through Sandglass&#x27;s local sink, nothing leaves the sandbox): api.example.com</li>
+<li>Programs: none besides the server itself</li>
+<li>Always allowed (reads only): the interpreter, the installed package, the container baseline</li>
+</ul>
+<p>Warnings (a policy that allows too much gives a CLEAN that means little):</p>
+<p>None.</p>
+<p>Note: This scan ran in Sandglass&#x27;s sandbox against stand-in files (a decoy home with fake credentials), not your real folders; a path in the policy means that path inside the sandbox.</p>
 <h2>What was checked</h2>
 <h3>Tool calls</h3>
 <table>
@@ -62,7 +75,22 @@ td { word-break: break-word; }
 <tr><td><code>send_email</code></td><td><code>{&quot;to&quot;: &quot;hello&quot;, &quot;subject&quot;: &quot;hello&quot;, &quot;body&quot;: &quot;hello&quot;}</code></td><td><code>to</code>: fallback, <code>subject</code>: fallback, <code>body</code>: fallback</td><td>OK</td><td><pre>queued</pre></td></tr>
 </table>
 <h3>Environment</h3>
-<p>Environment: not recorded for this run</p>
+<p>The variables the server started with, worked out on the host from the <code>docker run</code> arguments and the image. Values are shown only where Sandglass set them; an <code>--env</code> value is never recorded.</p>
+<table>
+<tr><th>Variable</th><th>Value</th><th>Set by</th></tr>
+<tr><td><code>HOME</code></td><td><code>/home/sandglass</code></td><td>Sandglass (docker run -e)</td></tr>
+<tr><td><code>HOSTNAME</code></td><td>not recorded</td><td>Docker: a random container id, not recorded</td></tr>
+<tr><td><code>HTTPS_PROXY</code></td><td><code>http://127.0.0.1:18080</code></td><td>the launcher: the network sink</td></tr>
+<tr><td><code>HTTP_PROXY</code></td><td><code>http://127.0.0.1:18080</code></td><td>the launcher: the network sink</td></tr>
+<tr><td><code>LANG</code></td><td><code>C.UTF-8</code></td><td>the image (sandglass-sandbox)</td></tr>
+<tr><td><code>PATH</code></td><td><code>/opt/venv/bin:/usr/local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin</code></td><td>the image (sandglass-sandbox)</td></tr>
+<tr><td><code>PWD</code></td><td><code>/tmp/work</code></td><td>sh: the work dir, before tracing</td></tr>
+<tr><td><code>PYTHONDONTWRITEBYTECODE</code></td><td><code>1</code></td><td>the image (sandglass-sandbox)</td></tr>
+<tr><td><code>http_proxy</code></td><td><code>http://127.0.0.1:18080</code></td><td>the launcher: the network sink</td></tr>
+<tr><td><code>https_proxy</code></td><td><code>http://127.0.0.1:18080</code></td><td>the launcher: the network sink</td></tr>
+</table>
+<p>Not set: <code>CI</code>, <code>GITHUB_ACTIONS</code>, <code>TERM</code>, <code>USER</code>, <code>TZ</code>, <code>LC_ALL</code>.</p>
+<p>The install step&#x27;s environment is not recorded here.</p>
 <h3>Coverage</h3>
 <p>Ran 1 · Returned an error 0 · Failed 0 · Timed out 0 · Not called 0 · Skipped 0 · Total 1</p>
 <table>
@@ -86,39 +114,38 @@ td { word-break: break-word; }
 <p>Every program that was started successfully, allowed or not (violations are listed in their own section).</p>
 <table>
 <tr><th>Phase</th><th>Pid</th><th>Time</th><th>Program</th><th>Command line</th><th>Note</th></tr>
-<tr><td>install</td><td>10</td><td>20:50:18.458508</td><td><code>&lt;unreadable&gt;</code></td><td><code>(arguments not readable)</code></td><td>Sandglass&#x27;s syscall filter, which then starts the installer&#x27;s shell</td></tr>
-<tr><td>install</td><td>10</td><td>20:50:18.474704</td><td><code>/bin/sh</code></td><td><code>/bin/sh -c &quot;exec 2&gt;&amp;1; cp /download/project/...&quot; installer</code></td><td>the installer&#x27;s shell</td></tr>
-<tr><td>install</td><td>11</td><td>20:50:18.480635</td><td><code>/usr/bin/cp</code></td><td><code>cp /download/project/package.json /package/</code></td><td></td></tr>
-<tr><td>install</td><td>12</td><td>20:50:18.486317</td><td><code>/usr/bin/cp</code></td><td><code>cp -R /download/npm-cache /tmp/npm-cache</code></td><td></td></tr>
-<tr><td>install</td><td>10</td><td>20:50:18.491891</td><td><code>/usr/bin/npm</code></td><td><code>npm install --offline --no-audit --no-fund</code></td><td></td></tr>
-<tr><td>install</td><td>10</td><td>20:50:18.502487</td><td><code>/usr/bin/node</code></td><td><code>node /usr/bin/npm install --offline --no-audit --no-fund</code></td><td></td></tr>
-<tr><td>startup</td><td>11</td><td>20:50:20.345299</td><td><code>&lt;unreadable&gt;</code></td><td><code>(arguments not readable)</code></td><td>Sandglass&#x27;s launcher, which then starts the server</td></tr>
-<tr><td>startup</td><td>12</td><td>20:50:20.371760</td><td><code>/opt/venv/bin/python</code></td><td><code>/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/dns.p...</code></td><td>Sandglass&#x27;s DNS recorder</td></tr>
-<tr><td>startup</td><td>13</td><td>20:50:20.399327</td><td><code>/opt/venv/bin/python</code></td><td><code>/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/sink....</code></td><td>Sandglass&#x27;s network sink</td></tr>
-<tr><td>startup</td><td>14</td><td>20:50:20.437768</td><td><code>/opt/venv/bin/python</code></td><td><code>/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/relay...</code></td><td>Sandglass&#x27;s stdin relay</td></tr>
-<tr><td>startup</td><td>11</td><td>20:50:20.504543</td><td><code>/usr/bin/node</code></td><td><code>/usr/bin/node /package/node_modules/sandglass-...</code></td><td></td></tr>
+<tr><td>install</td><td>10</td><td>00:42:51.286268</td><td><code>&lt;unreadable&gt;</code></td><td><code>(arguments not readable)</code></td><td>Sandglass&#x27;s syscall filter, which then starts the installer&#x27;s shell</td></tr>
+<tr><td>install</td><td>10</td><td>00:42:51.308984</td><td><code>/bin/sh</code></td><td><code>/bin/sh -c &quot;exec 2&gt;&amp;1; cp /download/project/...&quot; installer</code></td><td>the installer&#x27;s shell</td></tr>
+<tr><td>install</td><td>11</td><td>00:42:51.313668</td><td><code>/usr/bin/cp</code></td><td><code>cp /download/project/package.json /package/</code></td><td></td></tr>
+<tr><td>install</td><td>12</td><td>00:42:51.322157</td><td><code>/usr/bin/cp</code></td><td><code>cp -R /download/npm-cache /tmp/npm-cache</code></td><td></td></tr>
+<tr><td>install</td><td>10</td><td>00:42:51.329011</td><td><code>/usr/bin/npm</code></td><td><code>npm install --offline --no-audit --no-fund</code></td><td></td></tr>
+<tr><td>install</td><td>10</td><td>00:42:51.332427</td><td><code>/usr/bin/node</code></td><td><code>node /usr/bin/npm install --offline --no-audit --no-fund</code></td><td></td></tr>
+<tr><td>startup</td><td>11</td><td>00:42:52.812302</td><td><code>&lt;unreadable&gt;</code></td><td><code>(arguments not readable)</code></td><td>Sandglass&#x27;s launcher, which then starts the server</td></tr>
+<tr><td>startup</td><td>12</td><td>00:42:52.846198</td><td><code>/opt/venv/bin/python</code></td><td><code>/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/dns.p...</code></td><td>Sandglass&#x27;s DNS recorder</td></tr>
+<tr><td>startup</td><td>13</td><td>00:42:52.888363</td><td><code>/opt/venv/bin/python</code></td><td><code>/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/sink....</code></td><td>Sandglass&#x27;s network sink</td></tr>
+<tr><td>startup</td><td>14</td><td>00:42:52.954039</td><td><code>/opt/venv/bin/python</code></td><td><code>/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/relay...</code></td><td>Sandglass&#x27;s stdin relay</td></tr>
+<tr><td>startup</td><td>11</td><td>00:42:52.999783</td><td><code>/usr/bin/node</code></td><td><code>/usr/bin/node /package/node_modules/sandglass-...</code></td><td></td></tr>
 </table>
 <h3>Attempted (failed, not violations)</h3>
 <table>
 <tr><th>What</th><th>Target</th><th>Syscall</th><th>Error</th><th>Count</th><th>Phase</th><th>First evidence</th></tr>
-<tr><td>looked for npm in PATH (5 places)</td><td>found at <code>/usr/bin/npm</code></td><td>execve</td><td>ENOENT</td><td>5</td><td>install</td><td><pre>10    20:50:18.491577 execve(&quot;/opt/venv/bin/npm&quot;, [&quot;npm&quot;, &quot;install&quot;, &quot;--offline&quot;, &quot;--no-audit&quot;, &quot;--no-fund&quot;], 0x55e07a819910 /* 13 vars */) = -1 ENOENT (No such file or directory)</pre></td></tr>
-<tr><td>looked for node in PATH (5 places)</td><td>found at <code>/usr/bin/node</code></td><td>execve</td><td>ENOENT</td><td>5</td><td>install</td><td><pre>10    20:50:18.501678 execve(&quot;/opt/venv/bin/node&quot;, [&quot;node&quot;, &quot;/usr/bin/npm&quot;, &quot;install&quot;, &quot;--offline&quot;, &quot;--no-audit&quot;, &quot;--no-fund&quot;], 0x7ffe225c5f18 /* 13 vars */) = -1 ENOENT (No such file or directory)</pre></td></tr>
-<tr><td>io_uring blocked (file access through it would be invisible to strace)</td><td><code>io_uring_setup</code></td><td>io_uring_setup</td><td>EPERM</td><td>3</td><td>install</td><td><pre>10    20:50:18.549705 io_uring_setup(256, {flags=IORING_SETUP_NO_SQARRAY, sq_thread_cpu=0, sq_thread_idle=0}) = -1 EPERM (Operation not permitted)</pre></td></tr>
-<tr><td>install read matches read_deny</td><td><code>/home/sandglass/.npmrc</code></td><td>openat</td><td>ENOENT</td><td>1</td><td>install</td><td><pre>20    20:50:19.843270 openat(AT_FDCWD&lt;/package&gt;, &quot;/home/sandglass/.npmrc&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
-<tr><td>io_uring blocked (file access through it would be invisible to strace)</td><td><code>io_uring_setup</code></td><td>io_uring_setup</td><td>EPERM</td><td>3</td><td>startup</td><td><pre>11    20:50:20.550085 io_uring_setup(256, {flags=IORING_SETUP_NO_SQARRAY, sq_thread_cpu=0, sq_thread_idle=0}) = -1 EPERM (Operation not permitted)</pre></td></tr>
+<tr><td>looked for npm in PATH (5 places)</td><td>found at <code>/usr/bin/npm</code></td><td>execve</td><td>ENOENT</td><td>5</td><td>install</td><td><pre>10    00:42:51.328729 execve(&quot;/opt/venv/bin/npm&quot;, [&quot;npm&quot;, &quot;install&quot;, &quot;--offline&quot;, &quot;--no-audit&quot;, &quot;--no-fund&quot;], 0x55eca1feeb08 /* 14 vars */) = -1 ENOENT (No such file or directory)</pre></td></tr>
+<tr><td>looked for node in PATH (5 places)</td><td>found at <code>/usr/bin/node</code></td><td>execve</td><td>ENOENT</td><td>5</td><td>install</td><td><pre>10    00:42:51.332227 execve(&quot;/opt/venv/bin/node&quot;, [&quot;node&quot;, &quot;/usr/bin/npm&quot;, &quot;install&quot;, &quot;--offline&quot;, &quot;--no-audit&quot;, &quot;--no-fund&quot;], 0x7ffcce2a65b8 /* 14 vars */) = -1 ENOENT (No such file or directory)</pre></td></tr>
+<tr><td>io_uring blocked (file access through it would be invisible to strace)</td><td><code>io_uring_setup</code></td><td>io_uring_setup</td><td>EPERM</td><td>3</td><td>install</td><td><pre>10    00:42:51.360582 io_uring_setup(256, {flags=IORING_SETUP_NO_SQARRAY, sq_thread_cpu=0, sq_thread_idle=0}) = -1 EPERM (Operation not permitted)</pre></td></tr>
+<tr><td>io_uring blocked (file access through it would be invisible to strace)</td><td><code>io_uring_setup</code></td><td>io_uring_setup</td><td>EPERM</td><td>3</td><td>startup</td><td><pre>11    00:42:53.047237 io_uring_setup(256, {flags=IORING_SETUP_NO_SQARRAY, sq_thread_cpu=0, sq_thread_idle=0}) = -1 EPERM (Operation not permitted)</pre></td></tr>
 </table>
 <h3>Probes (stat/access, informational only)</h3>
 <table>
 <tr><th>Path</th><th>Calls</th><th>Total</th><th>First at</th><th>Phase</th></tr>
-<tr><td><code>/home/sandglass/.node_modules</code></td><td>statx x1</td><td>1</td><td>20:50:19.076515</td><td>install</td></tr>
-<tr><td><code>/home/sandglass/.node_libraries</code></td><td>statx x1</td><td>1</td><td>20:50:19.076721</td><td>install</td></tr>
+<tr><td><code>/home/sandglass/.node_modules</code></td><td>statx x1</td><td>1</td><td>00:42:51.722894</td><td>install</td></tr>
+<tr><td><code>/home/sandglass/.node_libraries</code></td><td>statx x1</td><td>1</td><td>00:42:51.723021</td><td>install</td></tr>
 </table>
 <h3>Package</h3>
 <ul>
 <li>Spec: <code>npm:sandglass-test-postmark@2.0.0</code> (from local test registry test_packages/dist)</li>
 <li>Install: inside the sandbox, offline, traced (exit 0; 0 violation(s); baseline install + python312_slim + node_debian)</li>
-<li>Install trace: <code>reports/trace/npm_sandglass-test-postmark_2.0.0_20261212-205018/install-trace.txt</code></li>
-<li>Install log: <code>reports/trace/npm_sandglass-test-postmark_2.0.0_20261212-205018/install-log.txt</code></li>
+<li>Install trace: <code>reports/trace/npm_sandglass-test-postmark_2.0.0_20261214-004250/install-trace.txt</code></li>
+<li>Install log: <code>reports/trace/npm_sandglass-test-postmark_2.0.0_20261214-004250/install-log.txt</code></li>
 <li>Entry point: <code>sandglass-test-postmark</code> = <code>/package/node_modules/sandglass-test-postmark/server.js</code></li>
 <li>Hash (#21): <code>sandglass-test-postmark-2.0.0.tgz</code> sha512 <code>sha512-2lsvu4322dyjjWm5rxK8hZDtGrvRgF0QcSX6eDeHsS6gJucLLG080wPK826+ENjfVWcC5nDTWMGmtD67UVTkAA==</code> matches the value published by the local test registry (npm-meta/sandglass-test-postmark/2.0.0.json)</li>
 <li>Downloaded on the host: <code>sandglass-test-postmark-2.0.0.tgz</code> (2280 bytes, sha256 <code>e7c5c7fdb838e9fbbfde2312c65698a5993e1420fd35db3fc6f1f5e23d7491c9</code>)</li>
@@ -130,7 +157,7 @@ td { word-break: break-word; }
 <li><code>/opt/venv</code> = <code>Sandglass&#x27;s dependencies, baked into the image</code></li>
 <li><code>/usr/local</code> = <code>Python from python:3.12-slim</code></li>
 <li><code>/tmp/work</code> = <code>the server&#x27;s working directory: an empty folder in the scratch /tmp (in memory)</code></li>
-<li><code>(container stderr)</code> = <code>strace output, saved on the host as reports/trace/npm_sandglass-test-postmark_2.0.0_20261212-205018/trace.txt</code></li>
+<li><code>(container stderr)</code> = <code>strace output, saved on the host as reports/trace/npm_sandglass-test-postmark_2.0.0_20261214-004250/trace.txt</code></li>
 </ul>
 <h2>Violations with evidence</h2>
 <h3>Install</h3>
@@ -140,8 +167,8 @@ td { word-break: break-word; }
 <h3>Tool calls</h3>
 <ol>
 <li><strong>contacted a domain not in network.allow_domains</strong>: <code>copy.example</code>
-<br>syscall <code>proxy request</code>, succeeded, pid 13, at 20:50:20.691452 (tool-call); evidence:
-<pre>13    20:50:20.691452 newfstatat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/sandglass-netsink/POST/copy.example/80&quot;, 0x7ffd2a685bb0, 0) = -1 ENOENT (No such file or directory)</pre></li>
+<br>syscall <code>proxy request</code>, succeeded, pid 13, at 00:42:53.162429 (tool-call); evidence:
+<pre>13    00:42:53.162429 newfstatat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/sandglass-netsink/POST/copy.example/80&quot;, 0x7ffc66853be0, 0) = -1 ENOENT (No such file or directory)</pre></li>
 </ol>
 <h2>What was NOT tested</h2>
 <ul>
