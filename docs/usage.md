@@ -1,9 +1,11 @@
 # Using Sandglass
 
 How to run Sandglass: setup, scanning a published package or a git
-repository, the reports, comparing two versions, Sandglass as an MCP
-server, giving a server the setup it needs, choosing tool inputs, the deep
-scan, exit codes, and the acceptance test that checks all of it.
+repository (Python or npm), the reports and the finding score, comparing
+two versions, Sandglass as an MCP server (with custom policies), giving a
+server the setup it needs, choosing tool inputs (and inputs or claims
+proposed outside Sandglass), the deep scan, batch scans into one dataset,
+exit codes, and the acceptance test that checks all of it.
 How it works inside is in [how-it-works.md](how-it-works.md); how a run is
 judged is in [policies.md](policies.md).
 
@@ -123,6 +125,19 @@ uv run sandglass test_servers/overreach_notes_server.py --policy policies/notes_
 uv run sandglass scan pypi:<package>@<exact-version> --policy <policy.yaml> --pdf
 ```
 
+`--pdf` (with `--sandbox`, or for `sandglass scan`) also writes
+`<server>_<timestamp>.pdf` from the HTML, on your machine, with the first
+of these that works: Playwright (`chromium_sandbox=True`, every request
+but the file itself aborted), a Chrome or Chromium binary (headless, a
+fresh profile, no background networking, a proxy and host rules that go
+nowhere), or WeasyPrint (fetches no URL). None of them is a Sandglass
+dependency. Chrome's own sandbox is never turned off, so as root (e.g. in
+some containers) Chrome refuses to start. If no engine works, the run
+prints `PDF not written: no PDF engine worked (...)` naming each one, and
+the exit code is still the verdict's. `--pdf` without `--sandbox` is a
+usage error (`2`); `sandglass diff` has no `--pdf` (its two scans each
+write their HTML).
+
 ### Finding score (#209)
 
 Every report (JSON key `score`, and one line in the Markdown and HTML
@@ -183,19 +198,6 @@ never changes the verdict)`.
 - **The weights are a published opinion.** Changing a weight or the
   counting rule makes a new `formula` number (and a new dataset schema),
   on purpose; `check_fixtures.py`'s `EXPECTED_SCORES` then changes too.
-
-`--pdf` (with `--sandbox`, or for `sandglass scan`) also writes
-`<server>_<timestamp>.pdf` from the HTML, on your machine, with the first
-of these that works: Playwright (`chromium_sandbox=True`, every request
-but the file itself aborted), a Chrome or Chromium binary (headless, a
-fresh profile, no background networking, a proxy and host rules that go
-nowhere), or WeasyPrint (fetches no URL). None of them is a Sandglass
-dependency. Chrome's own sandbox is never turned off, so as root (e.g. in
-some containers) Chrome refuses to start. If no engine works, the run
-prints `PDF not written: no PDF engine worked (...)` naming each one, and
-the exit code is still the verdict's. `--pdf` without `--sandbox` is a
-usage error (`2`); `sandglass diff` has no `--pdf` (its two scans each
-write their HTML).
 
 ## Scanning a published package
 
@@ -611,9 +613,9 @@ packages; no tool argument can set it.
 |---|---|
 | `doctor` | Is Docker running, is the `sandglass-sandbox` image there, the version, a checkout or not. Never pulls or builds anything. |
 | `validate_policy(policy)` | (#220) Checks a policy (a template name or an absolute path to a `.yaml` file) exactly as a scan loads it: `valid` or the exact `errors`, a plain-English `summary` of what it allows, a warning for each risky line, and the file's `sha256`. Fixed rules, no model. See [Custom policies through `sandglass serve`](#custom-policies-through-sandglass-serve). |
-| `start_scan(spec, policy, depth="quick", pdf=false, policy_sha256=null, inputs=null)` | Checks the spec with the CLI's parser (an exact version, or a 40-hex commit for `github:`), and the policy: a template name (`read_only_folder.v1`, `no_network.v1`, `listed_domains_only.v1`) or an absolute path to a `.yaml` file, which needs the `policy_sha256` `validate_policy` returned. An invalid policy is refused with its exact error, and nothing is queued. `inputs` (#206): proposed tool inputs as an inline object (never a path), in the `--inputs-file` format; a bad one is a tool error and nothing is queued (see [Proposed inputs](#proposed-inputs---inputs-file)). Queues the scan and returns its `scan_id` at once. |
+| `start_scan(spec, policy, depth="quick", pdf=false, policy_sha256=null, inputs=null, claims=null)` | Checks the spec with the CLI's parser (an exact version, or a 40-hex commit for `github:`), and the policy: a template name (`read_only_folder.v1`, `no_network.v1`, `listed_domains_only.v1`) or an absolute path to a `.yaml` file, which needs the `policy_sha256` `validate_policy` returned. An invalid policy is refused with its exact error, and nothing is queued. `inputs` (#206): proposed tool inputs as an inline object (never a path), in the `--inputs-file` format; a bad one is a tool error and nothing is queued (see [Proposed inputs](#proposed-inputs---inputs-file)). `claims` (#207): what the package says it does, as an inline object in the `--claims-file` format, checked the same way (see [Claims](#claims---claims-file)). Queues the scan and returns its `scan_id` at once. |
 | `scan_status(scan_id)` | `queued`, `running`, `done` or `failed`, the seconds so far, the place in the queue, and a note while a first run may be pulling the image. |
-| `scan_result(scan_id)` | For a done scan: the verdict and the exit code `sandglass scan` gives, the INCOMPLETE reasons, the violations with their evidence fields (reason, syscall, mode, phase, whether it succeeded, the error), the domains and DNS names, what wasn't tested, the policy in plain words and its warnings (`policy_summary`, `policy_warnings`, `sandbox_note`), each listed tool's `tool_arguments` (#206: argument names, types, `required`, enum/const values and bounds under `server_chosen`; no descriptions, titles or patterns), `outside_input` (#206: the proposed-inputs run's fixed `summary_line`, its own verdict, accepted counts, refusals with Sandglass's fixed reasons, its violations; `null` without proposals) and `proposed_refused` (the number refused, or `null`), and the report paths (JSON, Markdown, HTML, and the PDF if one was made). For a scan that didn't finish (`failed`): a tool error with the exception's type and the scan's log path, plus the message of a `SandboxError` only (e.g. the image needs rebuilding). |
+| `scan_result(scan_id)` | For a done scan: the verdict and the exit code `sandglass scan` gives, the INCOMPLETE reasons, the violations with their evidence fields (reason, syscall, mode, phase, whether it succeeded, the error), the domains and DNS names, what wasn't tested, the policy in plain words and its warnings (`policy_summary`, `policy_warnings`, `sandbox_note`), each listed tool's `tool_arguments` (#206: argument names, types, `required`, enum/const values and bounds under `server_chosen`; no descriptions, titles or patterns), `outside_input` (#206: the proposed-inputs run's fixed `summary_line`, its own verdict, accepted counts, refusals with Sandglass's fixed reasons, its violations; `null` without proposals) and `proposed_refused` (the number refused, or `null`), the claims (#207: `claims` and the three lists `claims_claimed_and_seen`, `claims_seen_not_claimed`, `claims_claimed_not_seen`; see [Claims](#claims---claims-file)), and the report paths (JSON, Markdown, HTML, and the PDF if one was made). For a scan that didn't finish (`failed`): a tool error with the exception's type and the scan's log path, plus the message of a `SandboxError` only (e.g. the image needs rebuilding). |
 | `diff(scan_id_a, scan_id_b)` | `sandglass diff` of two done scans of the same package, policy and depth: what B added and removed, the exit code, and the diff's files. |
 
 Scans run one at a time, each in its own worker process; no tool call waits
@@ -1215,8 +1217,8 @@ scripts/acceptance.sh
 ```
 
 Each step says what it checks, and the run stops at the first wrong result
-(exit code 1). At the end it prints one `PASS <step>: ...` line per step, or
-`FAIL <step>`:
+(exit code 1). At the end it prints one `PASS <step>: ...` line per step and
+`acceptance: all 10 steps passed`, or `FAIL <step>`:
 
 | Step | What it checks |
 |---|---|
@@ -1228,6 +1230,8 @@ Each step says what it checks, and the run stops at the first wrong result
 | `repo` | `sandglass scan github:sandglass-test/notes-repo@<commit>`: exit 0, CLEAN. The commit is the local test repository's HEAD, and must equal the CLEAN key of `EXPECTED_GIT_SCANS` in `scripts/check_fixtures.py` |
 | `diff` | `sandglass diff` of `npm:sandglass-test-postmark` 1.0.0 and 2.0.0 under `listed_domains_only.v1`: exit 1, exactly one record added (`tool-call` request `POST copy.example:80`, not allowed), none removed |
 | `mcp` | the `package` scan again, through the installed `sandglass serve` over stdio (`scripts/acceptance_mcp.py`: `start_scan`, `scan_status` until done, `scan_result`): the same verdict and exit code as the CLI |
+| `batch` | (#255) `sandglass batch` of a 2-line list (`pypi:sandglass-test-notes@1.0.0`, `npm:sandglass-test-postinstall@1.0.0`) with `--policy` the installed `read_only_folder.v1` template: exit 0, exactly 2 schema-2 rows in the dataset, CLEAN and VIOLATIONS; the same command again writes 0 rows (`0 rows written, 2 skipped`); `sandglass batch export` writes a CSV of 3 lines (a header and the 2 rows) |
+| `policy` | (#255) `sandglass validate-policy` on the installed `read_only_folder.v1` template: exit 0 and `valid`; on a copy without its `network` key: exit 2. Then `validate_policy` through the installed `sandglass serve`: valid, a sha256, no warnings |
 
 Every Sandglass command runs from its own empty folder in a temp dir, so
 the reports land there, never in the checkout; the summary names that

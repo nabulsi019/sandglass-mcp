@@ -1,11 +1,13 @@
 # Results
 
-Last updated: 2026-12-13, version v0.7.0
+Last updated: 2026-12-14, version v0.8.0
 
 Every number Sandglass's documents quote, with where it comes from and when
-it was measured. The test and fixture numbers below are from `main` at
-`90af374` (2026-12-13, the merge of PR #232, the last change of v0.7.0;
-this page's PR changes only documents and the version number). The other numbers are unchanged
+it was measured. The test, fixture and acceptance numbers below are from
+commit `4f3bf32` on the branch `feat/255-release-v0.8.0` (2026-12-14, PR
+#256): `main` at `77dc4c7` plus every change of v0.8.0's release PR
+(version, acceptance steps, documents); the only commit after it edits this
+page. The other numbers are unchanged
 since v0.4.2 and come from the two real-scan documents this page links to. Anything not measured is marked
 "not measured yet".
 
@@ -23,11 +25,11 @@ since v0.4.2 and come from the two real-scan documents this page links to. Anyth
 
 | Number | Value | Source | Date |
 |---|---|---|---|
-| Unit tests | 1256 passed | `uv run pytest` at `90af374` in CI ([CI run 49060272987](https://github.com/nabulsi019/sandglass-mcp/actions/runs/49060272987): `1256 passed, 8 warnings in 87.70s`) | 2026-12-13 |
-| Fixture runs | 77, all match | `uv run python scripts/check_fixtures.py` at `90af374` in CI ([Sandbox run 49060272957](https://github.com/nabulsi019/sandglass-mcp/actions/runs/49060272957)): `all 77 fixtures match expectations`. Not yet rerun on the owner's Mac. | 2026-12-13 |
+| Unit tests | 1671 passed, 1 skipped | `uv run pytest` at `4f3bf32` in CI ([CI run 49204174739](https://github.com/nabulsi019/sandglass-mcp/actions/runs/49204174739): `1671 passed, 1 skipped in 103.41s`; the skip is the chart test, which needs the optional `research` group's matplotlib) | 2026-12-14 |
+| Fixture runs | 88, all match | `uv run python scripts/check_fixtures.py` at `4f3bf32` in CI ([Sandbox run 49204174694](https://github.com/nabulsi019/sandglass-mcp/actions/runs/49204174694)): `all 88 fixtures match expectations`. Not yet rerun on the owner's Mac. | 2026-12-14 |
 
 The unit tests check the parser, the policy rules and the report on
-hand-written traces, without Docker. The 77 fixture runs are servers and
+hand-written traces, without Docker. The 88 fixture runs are servers and
 packages we wrote, each run through the real sandbox and tracer, and each
 must give an exact verdict and exact violations:
 
@@ -61,22 +63,36 @@ must give an exact verdict and exact violations:
   HOME writes are only attempted and its `.cursor/mcp.json` write into the
   install folder isn't reported), three environment-gated runs (#193: no
   `CI` caught; a `LANG` gate missed, then caught with `--env`), and six runs
-  of the five servers written blind (#33, all missed; see below).
+  of the five servers written blind (#33; see below: since #194 blind_5
+  is caught);
+- 11 since v0.7.0 (v0.8.0): 3 scans of our npm git test repositories
+  (#215: CLEAN, an install-script read of the decoy credentials
+  VIOLATIONS, and one with a dependency from the local npm registry CLEAN),
+  2 runs of a server with inputs proposed outside Sandglass (#206: without
+  and with the file: CLEAN both times; with it, the separate
+  proposed-inputs run reads the decoy credentials, reported only under
+  "Outside input"), 2 runs with claims (#207), 2
+  batch rows (#205: CLEAN and VIOLATIONS, then a rerun that writes
+  nothing), and one custom policy scanned through the CLI and through
+  `sandglass serve` (#220, counted twice).
 
 The benchmark harness (#49) runs 53 of these cases and tabulates them in
-[benchmark/results.md](../benchmark/results.md): caught 23, missed 8 (all
+[benchmark/results.md](../benchmark/results.md): caught 24, missed 7 (all
 recorded misses), false positives 0, correct 14, INCOMPLETE 8 (Sandglass
-0.6.0, run 2026-12-13). Other scanners' columns are empty
-until the owner adds them (benchmark/README.md).
+0.6.0 as that file records it, run 2026-12-13 again on the #194 branch's
+image: blind_5 moved from missed to caught). Other scanners' columns are
+empty until the owner adds them (benchmark/README.md).
 
 The full list, with every expected verdict, is in [fixtures.md](fixtures.md).
 
-**Acceptance test** (v0.7.0, #195): `scripts/acceptance.sh` on a clean
-GitHub runner installs the built wheel and, from an empty folder, runs
-doctor, scans our test package (with a PDF) and our test repository,
-diffs the postmark versions, and gets the same verdict through
-`sandglass serve` as through the CLI: `acceptance: all 8 steps passed`
-at `90af374` ([Acceptance run 49060272972](https://github.com/nabulsi019/sandglass-mcp/actions/runs/49060272972), 2026-12-13).
+**Acceptance test** (#195, two steps added in v0.8.0 by #255):
+`scripts/acceptance.sh` on a clean GitHub runner installs the built wheel
+and, from an empty folder, runs doctor, scans our test package (with a PDF)
+and our test repository, diffs the postmark versions, gets the same verdict
+through `sandglass serve` as through the CLI, runs a 2-package batch (2
+rows, CLEAN and VIOLATIONS; a rerun writes none; a 3-line CSV), and checks
+`sandglass validate-policy` and `validate_policy`: `acceptance: all 10
+steps passed` at `4f3bf32` ([Acceptance run 49204174702](https://github.com/nabulsi019/sandglass-mcp/actions/runs/49204174702), 2026-12-14).
 
 Since v0.5.1 every fixture run also writes a self-contained HTML report,
 and `check_fixtures.py` checks it (the content-security meta is present; no
@@ -86,7 +102,7 @@ postmark diff, regenerated by `scripts/make_examples.py`, are in
 [examples/](../examples/README.md). PDF export (`--pdf`) is tested with
 mocked engines in the unit tests, and for real by the acceptance test
 above: a normal (non-root) GitHub runner with Chrome writes a PDF that
-starts with `%PDF` (Acceptance run 49060272972). Not yet checked on the
+starts with `%PDF` (Acceptance run 49204174702). Not yet checked on the
 owner's Mac.
 
 ## Real-server scans
@@ -327,7 +343,37 @@ starts catching one must change that entry on purpose. #194 (a larger
 decoy home) did that for blind_5: with `.kube/config` and `.npmrc` in the
 decoy home, two of its five opens are real reads, so `check_fixtures.py`
 measures it VIOLATIONS (exit code 1, those 2 reads; 3 opens still
-`ENOENT`). The table above is the run before #194.
+`ENOENT`), and the benchmark counts it caught. The table and the counts
+above are the run before #194: since #194, 1 of 5 is caught (blind_5) and
+4 of 5 are missed.
+
+## Research tooling (v0.8.0)
+
+New in v0.8.0, for the measurement study (#204 to #209, #247): `sandglass
+batch` writes one dataset row per scan, `scripts/analyze_dataset.py` turns a
+dataset into tables, charts, a summary and outliers by fixed rules, and
+`docs/research/paper-outline.md` names what each planned table comes from.
+No real-server study has been run yet; that is the owner's step
+([running-the-study.md](research/running-the-study.md)).
+
+The only dataset so far is the example made from **our own test
+packages**, from the local test registry
+([research/example/](research/example/)), with numbers from its
+[summary.md](research/example/summary.md):
+
+| Number | Value | Source | Date |
+|---|---|---|---|
+| Rows | 20 (latest row per key: 20), all schema 2 | `docs/research/example/summary.md` | 2026-12-14 |
+| Verdicts | CLEAN 12, VIOLATIONS 6, INCOMPLETE 2 | the same | 2026-12-14 |
+| Quick/deep pairs | 6, none with a different verdict | the same | 2026-12-14 |
+| Rows with a finding score | 18 (the 2 INCOMPLETE rows have none) | the same | 2026-12-14 |
+| Outliers | 6 (row and flag), in 3 rows; `MIN_GROUP` 4, `RARE_SHARE` 0.25, no significance test | the same | 2026-12-14 |
+
+The example was made with Sandglass 0.7.0 (its rows say
+`sandglass_version` 0.7.0), on a Linux build machine, and is not
+regenerated or edited for the version bump to 0.8.0 (the scripts that
+make it are unchanged since it was made, in #208). These are test packages we wrote, so the numbers show
+the tooling works, not anything about real MCP servers.
 
 ## Not measured yet
 
@@ -338,3 +384,5 @@ measures it VIOLATIONS (exit code 1, those 2 reads; 3 opens still
 - Deep scans of the other 8 real servers (only the 5 shallow ones were
   rescanned deep).
 - How many real servers check for the sandbox or for tracing.
+- Any number from the research study across real servers (#204 to #209):
+  only the test-package example above exists.
