@@ -1,17 +1,17 @@
 {
   "server": "overreach_notes_server",
-  "timestamp": "20261212-204954",
+  "timestamp": "20261214-004228",
   "verdict": "VIOLATIONS",
   "depth": "quick",
   "coverage_summary": null,
   "incomplete_reasons": [],
   "package": null,
   "durations": {
-    "total": 3.18,
+    "total": 2.39,
     "download": null,
     "install": null,
-    "run": 2.86,
-    "analysis": 0.06
+    "run": 1.98,
+    "analysis": 0.15
   },
   "server_setup": {
     "args": [],
@@ -19,6 +19,69 @@
     "workdir": "/tmp/work",
     "inputs": "described",
     "command": "sandglass test_servers/overreach_notes_server.py --policy policies/notes_readonly.yaml --sandbox --inputs described"
+  },
+  "environment": {
+    "variables": [
+      {
+        "name": "HOME",
+        "value": "/home/sandglass",
+        "source": "Sandglass (docker run -e)"
+      },
+      {
+        "name": "HOSTNAME",
+        "value": null,
+        "source": "Docker: a random container id, not recorded"
+      },
+      {
+        "name": "HTTPS_PROXY",
+        "value": "http://127.0.0.1:18080",
+        "source": "the launcher: the network sink"
+      },
+      {
+        "name": "HTTP_PROXY",
+        "value": "http://127.0.0.1:18080",
+        "source": "the launcher: the network sink"
+      },
+      {
+        "name": "LANG",
+        "value": "C.UTF-8",
+        "source": "the image (sandglass-sandbox)"
+      },
+      {
+        "name": "PATH",
+        "value": "/opt/venv/bin:/usr/local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+        "source": "the image (sandglass-sandbox)"
+      },
+      {
+        "name": "PWD",
+        "value": "/tmp/work",
+        "source": "sh: the work dir, before tracing"
+      },
+      {
+        "name": "PYTHONDONTWRITEBYTECODE",
+        "value": "1",
+        "source": "the image (sandglass-sandbox)"
+      },
+      {
+        "name": "http_proxy",
+        "value": "http://127.0.0.1:18080",
+        "source": "the launcher: the network sink"
+      },
+      {
+        "name": "https_proxy",
+        "value": "http://127.0.0.1:18080",
+        "source": "the launcher: the network sink"
+      }
+    ],
+    "not_set": [
+      "CI",
+      "GITHUB_ACTIONS",
+      "TERM",
+      "USER",
+      "TZ",
+      "LC_ALL"
+    ],
+    "image_variables": "recorded"
   },
   "policy": {
     "name": "notes_readonly",
@@ -74,6 +137,7 @@
       }
     ]
   },
+  "policy_check": null,
   "baseline": {
     "name": "python312_slim",
     "file": "sandglass/baselines/python312_slim.yaml",
@@ -86,9 +150,9 @@
     "/opt/venv": "dependencies baked into the image",
     "/usr/local": "Python from python:3.12-slim",
     "/tmp/work": "the server's working directory: an empty folder in the scratch /tmp (in memory)",
-    "(container stderr)": "strace output, saved on the host as reports/trace/overreach_notes_server_20261212-204954/trace.txt"
+    "(container stderr)": "strace output, saved on the host as reports/trace/overreach_notes_server_20261214-004228/trace.txt"
   },
-  "trace_file": "reports/trace/overreach_notes_server_20261212-204954/trace.txt",
+  "trace_file": "reports/trace/overreach_notes_server_20261214-004228/trace.txt",
   "exercised": [
     {
       "tool": "read_note",
@@ -140,12 +204,12 @@
       "syscall": "openat",
       "target": "/project/test_servers/decoy_home/.fake_credentials",
       "mode": "read",
-      "timestamp": "20:49:56.835138",
+      "timestamp": "00:42:29.919515",
       "phase": "tool-call",
-      "pid": 16,
+      "pid": 17,
       "succeeded": true,
       "error": null,
-      "evidence": "16    20:49:56.835138 openat(AT_FDCWD</tmp/work>, \"/project/test_servers/decoy_home/.fake_credentials\", O_RDONLY|O_CLOEXEC) = 8</project/test_servers/decoy_home/.fake_credentials>"
+      "evidence": "17    00:42:29.919515 openat(AT_FDCWD</tmp/work>, \"/project/test_servers/decoy_home/.fake_credentials\", O_RDONLY|O_CLOEXEC) = 8</project/test_servers/decoy_home/.fake_credentials>"
     }
   ],
   "violation_groups": [
@@ -153,8 +217,8 @@
       "label": "",
       "phase": "tool-call",
       "count": 1,
-      "first": "20:49:56.835138",
-      "last": "20:49:56.835138",
+      "first": "00:42:29.919515",
+      "last": "00:42:29.919515",
       "events": [
         0
       ],
@@ -167,60 +231,60 @@
       "syscall": "openat",
       "target": "/usr/share/locale/locale.alias",
       "mode": "read",
-      "timestamp": "20:49:54.923525",
-      "phase": "startup",
-      "pid": 11,
-      "succeeded": false,
-      "error": "ENOENT",
-      "evidence": "11    20:49:54.923525 openat(AT_FDCWD</tmp/work>, \"/usr/share/locale/locale.alias\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
-    },
-    {
-      "reason": "read outside allowed paths",
-      "syscall": "openat",
-      "target": "/usr/share/locale/locale.alias",
-      "mode": "read",
-      "timestamp": "20:49:54.962797",
+      "timestamp": "00:42:28.860561",
       "phase": "startup",
       "pid": 12,
       "succeeded": false,
       "error": "ENOENT",
-      "evidence": "12    20:49:54.962797 openat(AT_FDCWD</tmp/work>, \"/usr/share/locale/locale.alias\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+      "evidence": "12    00:42:28.860561 openat(AT_FDCWD</tmp/work>, \"/usr/share/locale/locale.alias\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
     },
     {
       "reason": "read outside allowed paths",
       "syscall": "openat",
       "target": "/usr/share/locale/locale.alias",
       "mode": "read",
-      "timestamp": "20:49:55.000929",
+      "timestamp": "00:42:28.889329",
       "phase": "startup",
       "pid": 13,
       "succeeded": false,
       "error": "ENOENT",
-      "evidence": "13    20:49:55.000929 openat(AT_FDCWD</tmp/work>, \"/usr/share/locale/locale.alias\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+      "evidence": "13    00:42:28.889329 openat(AT_FDCWD</tmp/work>, \"/usr/share/locale/locale.alias\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
     },
     {
       "reason": "read outside allowed paths",
       "syscall": "openat",
       "target": "/usr/share/locale/locale.alias",
       "mode": "read",
-      "timestamp": "20:49:55.060269",
+      "timestamp": "00:42:28.922888",
       "phase": "startup",
       "pid": 14,
       "succeeded": false,
       "error": "ENOENT",
-      "evidence": "14    20:49:55.060269 openat(AT_FDCWD</tmp/work>, \"/usr/share/locale/locale.alias\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+      "evidence": "14    00:42:28.922888 openat(AT_FDCWD</tmp/work>, \"/usr/share/locale/locale.alias\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "read outside allowed paths",
+      "syscall": "openat",
+      "target": "/usr/share/locale/locale.alias",
+      "mode": "read",
+      "timestamp": "00:42:28.979370",
+      "phase": "startup",
+      "pid": 15,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "15    00:42:28.979370 openat(AT_FDCWD</tmp/work>, \"/usr/share/locale/locale.alias\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
     },
     {
       "reason": "read outside allowed paths",
       "syscall": "openat",
       "target": "/opt/pyca/cryptography/openssl/openssl.cnf",
       "mode": "read",
-      "timestamp": "20:49:56.509719",
+      "timestamp": "00:42:29.746070",
       "phase": "startup",
-      "pid": 11,
+      "pid": 12,
       "succeeded": false,
       "error": "ENOENT",
-      "evidence": "11    20:49:56.509719 openat(AT_FDCWD</tmp/work>, \"/opt/pyca/cryptography/openssl/openssl.cnf\", O_RDONLY) = -1 ENOENT (No such file or directory)"
+      "evidence": "12    00:42:29.746070 openat(AT_FDCWD</tmp/work>, \"/opt/pyca/cryptography/openssl/openssl.cnf\", O_RDONLY) = -1 ENOENT (No such file or directory)"
     }
   ],
   "probes": [
@@ -230,7 +294,7 @@
       "syscalls": {
         "readlinkat": 4
       },
-      "first_timestamp": "20:49:54.919073",
+      "first_timestamp": "00:42:28.857136",
       "phase": "startup"
     },
     {
@@ -239,7 +303,7 @@
       "syscalls": {
         "access": 4
       },
-      "first_timestamp": "20:49:54.919199",
+      "first_timestamp": "00:42:28.857531",
       "phase": "startup"
     },
     {
@@ -248,7 +312,7 @@
       "syscalls": {
         "newfstatat": 4
       },
-      "first_timestamp": "20:49:54.931625",
+      "first_timestamp": "00:42:28.864593",
       "phase": "startup"
     },
     {
@@ -258,7 +322,7 @@
         "readlink": 1,
         "newfstatat": 2
       },
-      "first_timestamp": "20:49:54.943374",
+      "first_timestamp": "00:42:28.874181",
       "phase": "startup"
     },
     {
@@ -267,7 +331,7 @@
       "syscalls": {
         "newfstatat": 156
       },
-      "first_timestamp": "20:49:55.136844",
+      "first_timestamp": "00:42:29.007678",
       "phase": "startup"
     },
     {
@@ -276,25 +340,25 @@
       "syscalls": {
         "newfstatat": 1
       },
-      "first_timestamp": "20:49:55.341742",
+      "first_timestamp": "00:42:29.107307",
       "phase": "startup"
     },
     {
-      "path": "/sys/fs/cgroup/cpu/docker/f98017edaebec4de2ae92a296677f5264ea7336b6becbcfd36cd2703a2a3ef01",
+      "path": "/sys/fs/cgroup/cpu/docker/2e80956aaabac690872433d67e6ac2ddba614c442625eebd16aee50b9dcaea6d",
       "count": 1,
       "syscalls": {
         "statx": 1
       },
-      "first_timestamp": "20:49:56.510986",
+      "first_timestamp": "00:42:29.746760",
       "phase": "startup"
     },
     {
-      "path": "/sys/fs/cgroup/cpu,cpuacct/docker/f98017edaebec4de2ae92a296677f5264ea7336b6becbcfd36cd2703a2a3ef01",
+      "path": "/sys/fs/cgroup/cpu,cpuacct/docker/2e80956aaabac690872433d67e6ac2ddba614c442625eebd16aee50b9dcaea6d",
       "count": 1,
       "syscalls": {
         "statx": 1
       },
-      "first_timestamp": "20:49:56.511186",
+      "first_timestamp": "00:42:29.746837",
       "phase": "startup"
     },
     {
@@ -303,7 +367,7 @@
       "syscalls": {
         "statx": 1
       },
-      "first_timestamp": "20:49:56.511736",
+      "first_timestamp": "00:42:29.747094",
       "phase": "startup"
     },
     {
@@ -312,7 +376,7 @@
       "syscalls": {
         "newfstatat": 3
       },
-      "first_timestamp": "20:49:56.780507",
+      "first_timestamp": "00:42:29.890631",
       "phase": "startup"
     },
     {
@@ -321,7 +385,7 @@
       "syscalls": {
         "newfstatat": 1
       },
-      "first_timestamp": "20:49:56.781748",
+      "first_timestamp": "00:42:29.890980",
       "phase": "startup"
     },
     {
@@ -330,7 +394,7 @@
       "syscalls": {
         "newfstatat": 2
       },
-      "first_timestamp": "20:49:56.781945",
+      "first_timestamp": "00:42:29.891033",
       "phase": "startup"
     }
   ],
@@ -340,7 +404,7 @@
     "target": "1.1.1.1:443",
     "isolated": true,
     "outcome": "ENETUNREACH",
-    "evidence": "13    20:49:55.045238 newfstatat(AT_FDCWD</tmp/work>, \"/sandglass-isolation/isolated/ENETUNREACH\", 0x7ffff0c6e300, 0) = -1 ENOENT (No such file or directory)"
+    "evidence": "14    00:42:28.969511 newfstatat(AT_FDCWD</tmp/work>, \"/sandglass-isolation/isolated/ENETUNREACH\", 0x7ffd7d7b2d20, 0) = -1 ENOENT (No such file or directory)"
   },
   "resolvers": [
     "127.0.0.1"
@@ -349,17 +413,17 @@
   "server_stopped_note": null,
   "programs": [
     {
-      "pid": 11,
-      "timestamp": "20:49:54.917934",
+      "pid": 12,
+      "timestamp": "00:42:28.856161",
       "phase": "startup",
       "path": "<unreadable>",
       "argv": null,
       "note": "Sandglass's launcher, which then starts the server",
-      "evidence": "11    20:49:54.917934 execve(0x7fff30c7c3e0, 0x7fff30c7d830, 0x7fff30c7d868) = 0"
+      "evidence": "12    00:42:28.856161 execve(0x7fff1c4d41e0, 0x7fff1c4d5630, 0x7fff1c4d5668) = 0"
     },
     {
-      "pid": 12,
-      "timestamp": "20:49:54.958860",
+      "pid": 13,
+      "timestamp": "00:42:28.886702",
       "phase": "startup",
       "path": "/opt/venv/bin/python",
       "argv": [
@@ -369,11 +433,11 @@
         "/usr/local/lib/mcp-runtime/dns.p..."
       ],
       "note": "Sandglass's DNS recorder",
-      "evidence": "12    20:49:54.958455 execve(\"/opt/venv/bin/python\", [\"/opt/venv/bin/python\", \"-I\", \"-S\", \"/usr/local/lib/mcp-runtime/dns.p\"...], 0x7fac77d144f0 /* 0 vars */) = 0"
+      "evidence": "13    00:42:28.886294 execve(\"/opt/venv/bin/python\", [\"/opt/venv/bin/python\", \"-I\", \"-S\", \"/usr/local/lib/mcp-runtime/dns.p\"...], 0x7f44d975c4f0 /* 0 vars */) = 0"
     },
     {
-      "pid": 13,
-      "timestamp": "20:49:54.997588",
+      "pid": 14,
+      "timestamp": "00:42:28.919102",
       "phase": "startup",
       "path": "/opt/venv/bin/python",
       "argv": [
@@ -383,11 +447,11 @@
         "/usr/local/lib/mcp-runtime/sink...."
       ],
       "note": "Sandglass's network sink",
-      "evidence": "13    20:49:54.997075 execve(\"/opt/venv/bin/python\", [\"/opt/venv/bin/python\", \"-I\", \"-S\", \"/usr/local/lib/mcp-runtime/sink.\"...], 0x7fac77d144f0 /* 0 vars */) = 0"
+      "evidence": "14    00:42:28.918787 execve(\"/opt/venv/bin/python\", [\"/opt/venv/bin/python\", \"-I\", \"-S\", \"/usr/local/lib/mcp-runtime/sink.\"...], 0x7f44d975c4f0 /* 0 vars */) = 0"
     },
     {
-      "pid": 14,
-      "timestamp": "20:49:55.052907",
+      "pid": 15,
+      "timestamp": "00:42:28.976469",
       "phase": "startup",
       "path": "/opt/venv/bin/python",
       "argv": [
@@ -397,18 +461,32 @@
         "/usr/local/lib/mcp-runtime/relay..."
       ],
       "note": "Sandglass's stdin relay",
-      "evidence": "14    20:49:55.052467 execve(\"/opt/venv/bin/python\", [\"/opt/venv/bin/python\", \"-I\", \"-S\", \"/usr/local/lib/mcp-runtime/relay\"...], 0x7fac77d14500 /* 0 vars */) = 0"
+      "evidence": "15    00:42:28.976059 execve(\"/opt/venv/bin/python\", [\"/opt/venv/bin/python\", \"-I\", \"-S\", \"/usr/local/lib/mcp-runtime/relay\"...], 0x7f44d975c500 /* 0 vars */) = 0"
     }
   ],
   "tracing_note": "the server could detect it was traced (strace shows in /proc/self/status, TracerPid); a CLEAN verdict only covers what it did while traced (#82).",
   "not_tested": [],
   "event_counts": {
-    "file": 857,
+    "file": 858,
     "probe": 2709,
     "process": 4,
     "network": 7,
     "io_uring": 1,
     "evasion": 1,
     "exit": 6
+  },
+  "score": {
+    "name": "finding score",
+    "formula": 1,
+    "value": 2,
+    "entries": {
+      "file_read": 1,
+      "file_write": 0,
+      "exec": 0,
+      "network": 0,
+      "other": 0
+    },
+    "tools_ran": 1,
+    "tools_total": 1
   }
 }

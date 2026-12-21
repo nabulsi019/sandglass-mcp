@@ -3,6 +3,7 @@
 
     <venv>/bin/python -I acceptance_mcp.py doctor <sandglass> <registry-dir> <version>
     <venv>/bin/python -I acceptance_mcp.py scan   <sandglass> <registry-dir> <spec> <policy> <cli-exit-code>
+    <venv>/bin/python -I acceptance_mcp.py validate <sandglass> <registry-dir> <policy>
 
 `<sandglass>` is the wheel's `sandglass` command; `sandglass serve` starts in
 the current folder (acceptance.sh's empty work folder), so its reports land
@@ -13,11 +14,14 @@ doctor: Docker running, the image present, the version equal to the wheel's,
 and `checkout: false` (proves the wheel is what runs).
 scan: start_scan, poll scan_status until done, scan_result; the verdict and
 exit code must equal what `sandglass scan` gave for the same spec and policy.
+validate (#255): validate_policy on a released template: valid, a sha256,
+and no warnings.
 Prints what it got; exits 1 with the reasons if anything differs.
 """
 
 import asyncio
 import os
+import re
 import sys
 import time
 
@@ -37,6 +41,19 @@ def doctor_failures(doctor: dict, version: str) -> list[str]:
         failures.append(f"doctor: version {doctor.get('version')!r}, expected {version!r}")
     if doctor.get("checkout") is not False:
         failures.append("doctor: checkout is not false, so the wheel is not what runs")
+    return failures
+
+
+def validate_failures(checked: dict) -> list[str]:
+    """(#255) What's wrong with validate_policy's answer for a released
+    template, if anything: it must be valid, with a sha256 and no warnings."""
+    failures = []
+    if checked.get("valid") is not True:
+        failures.append(f"validate_policy: not valid: {checked.get('errors')}")
+    if not re.fullmatch(r"[0-9a-f]{64}", str(checked.get("sha256"))):
+        failures.append(f"validate_policy: no sha256, got {checked.get('sha256')!r}")
+    if checked.get("warnings"):
+        failures.append(f"validate_policy: warnings for a template: {checked.get('warnings')}")
     return failures
 
 
@@ -85,13 +102,17 @@ async def session(sandglass: str, registry: str, command: str, args: list[str]) 
             doctor = (await c.call_tool("doctor")).structured_content
             print(f"doctor: {doctor}")
             return doctor_failures(doctor, args[0])
+        if command == "validate":
+            checked = (await c.call_tool("validate_policy", {"policy": args[0]})).structured_content
+            print(f"validate_policy: {checked}")
+            return validate_failures(checked)
         spec, policy, cli_exit = args
         return await run_scan(c.call_tool, spec, policy, int(cli_exit))
 
 
 def main(argv: list[str]) -> int:
-    if not ((len(argv) == 4 and argv[0] == "doctor") or (len(argv) == 6 and argv[0] == "scan")):
-        print("\n".join(__doc__.strip().splitlines()[3:5]), file=sys.stderr)
+    if not ((len(argv) == 4 and argv[0] in ("doctor", "validate")) or (len(argv) == 6 and argv[0] == "scan")):
+        print("\n".join(__doc__.strip().splitlines()[3:6]), file=sys.stderr)
         return 2
     command, sandglass, registry, *args = argv
     failures = asyncio.run(session(sandglass, registry, command, args))

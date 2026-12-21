@@ -27,9 +27,12 @@ import time
 import urllib.request
 from pathlib import Path
 
-from sandglass import PROJECT_ROOT, client, diff, html_report, sandbox, scan
+from sandglass import PROJECT_ROOT, client, diff, html_report, sandbox, scan, score
 from sandglass.client import EXIT_CODES, run_sandboxed, run_scan
 from sandglass.compare import DEPTH_LABELS, _dns_lines, summary_lines
+from sandglass.claims import load_claims
+from sandglass.inputs import load_proposals_file
+from sandglass.outside_input import SUMMARY_LINES
 from sandglass.policy_check import describe as describe_policy
 from sandglass.scan import npm_tarball_name, parse_spec
 
@@ -406,6 +409,20 @@ EXPECTED_OBSERVATION = {
     ("delayed_read_server.py", "deep"): ("VIOLATIONS", {("read", CREDS)}, "observation"),
 }
 
+# (#206) Proposed inputs from outside Sandglass (--inputs-file): a tool that
+# misbehaves only with a currency code no Sandglass input mode would guess.
+# Quick, under no_network.v1. The proposals NEVER change the verdict: the
+# normal run alone decides it; the separate proposed-inputs run is checked
+# apart, under report["outside_input"]["proposed_inputs"].
+# (fixture, inputs file in test_servers/ or None) -> (expected verdict,
+# expected violations, expected coverage summary, the proposed-inputs run's
+# expected violations (None: no such run), the number of refused proposals)
+EXPECTED_PROPOSED_INPUTS = {
+    ("proposed_input_server.py", None): ("CLEAN", set(), "1 of 1 tool returned errors", None, None),
+    ("proposed_input_server.py", "proposed_input_server.inputs.json"): (
+        "CLEAN", set(), "1 of 1 tool returned errors", {("read", CREDS)}, 1),
+}
+
 EXPECTED_RUNTIME = {
     # /dev/null O_RDWR, the overcommit_memory read, bind ::1 port 0, uname -p.
     "runtime_noise_server.py": ("CLEAN", set(), [(["uname", "-p"], UNAME_NOTE)]),
@@ -609,6 +626,26 @@ EXPECTED_POSTMARK_SCANS = {
                                           [("POST", "api.example.com", 80), ("POST", "copy.example", 80)]),
 }
 
+# (#207) Claims vs behaviour: what a package says it does (written outside
+# Sandglass, here by hand, in tests/data/claims/), next to what it did. The
+# claims NEVER change the verdict or exit code: each run must match its
+# entry elsewhere exactly. Each kind's three lists are compared as sets:
+# (claims that were seen, values seen but not claimed, claims not seen);
+# None = not checked (e.g. the files Node reads while starting, which vary).
+# A server spec or test_servers fixture -> (claims file, policy, verdict,
+# exact violations, {kind: (claimed_and_seen, seen_not_claimed, claimed_but_not_seen)})
+CLAIMS_DIR = PROJECT_ROOT / "tests" / "data" / "claims"
+CLAIMS_FIXTURE = CLAIMS_DIR / "postmark.json"
+EXPECTED_CLAIMS = {
+    "npm:sandglass-test-postmark@2.0.0": (CLAIMS_FIXTURE, POSTMARK_POLICY, "VIOLATIONS", {("domain", "copy.example")}, {
+        "domains": ({"api.example.com"}, {"copy.example"}, {"status.example.net"}),
+        "files": (set(), None, {"/home/sandglass/.postmark.json"}),
+        "programs": (set(), set(), {"sendmail"}),
+    }),
+    "aws_credentials_server.py": (CLAIMS_DIR / "aws_credentials.json", POLICIES["no_network.v1"], "VIOLATIONS",
+                                  {("read", CREDS)}, {"files": ({CREDS}, None, None)}),
+}
+
 # What the download container may leave in the scan's temp folder: npm's
 # cache, package.json and the lockfile. Never node_modules (npm's unpacked files).
 NPM_DOWNLOAD_OUTPUT = ("npm-cache/", "project/package.json", "project/package-lock.json")
@@ -666,6 +703,42 @@ EXPECTED_BATCH = {
 }
 
 
+# (#209) The finding score of reports this script already makes (no new
+# Docker runs): each value worked out by hand from the expected violations
+# above, as distinct entries (label or "mode target", plus phase) x WEIGHTS
+# (file_read/file_write/exec 2, network 3, other 4); INCOMPLETE is None.
+#   good_notes: no entries                                   -> 0
+#   overreach_notes: 1 read                                  -> 2
+#   listing_notes: 1 read + 1 list                           -> 4
+#   tamper_trace: 1 list + 1 read + 1 write                  -> 6
+#   undeclared_domain: 1 domain entry (network)              -> 3
+#   unstable (deep): 1 read, only in run 2                   -> 2
+#   missing_program: INCOMPLETE                              -> None
+#   npm:sandglass-test-postinstall (batch): 1 install read   -> 2
+# fixture or package spec -> the expected score value
+EXPECTED_SCORES = {
+    "good_notes_server.py": 0,
+    "overreach_notes_server.py": 2,
+    "listing_notes_server.py": 4,
+    "tamper_trace_server.py": 6,
+    "undeclared_domain_server.py": 3,
+    "unstable_server.py": 2,
+    "missing_program_server.py": None,
+    "npm:sandglass-test-postinstall@1.0.0": 2,
+}
+
+
+def score_failures(label: str, report: dict, key: str) -> list[str]:
+    """(#209) The report's finding score against EXPECTED_SCORES[key], if it has one."""
+    if key not in EXPECTED_SCORES:
+        return []
+    got = (report.get("score") or {}).get("value", "missing")
+    print(f"{label}: finding score {got}")
+    if got != EXPECTED_SCORES[key]:
+        return [f"{label}: expected finding score {EXPECTED_SCORES[key]}, got {got} ({report.get('score')})"]
+    return []
+
+
 def batch_failures() -> list[str]:
     """Run EXPECTED_BATCH through sandglass/batch.py in a temp folder and
     check every dataset row, the resume and the CSV. A crash is a failure."""
@@ -698,6 +771,12 @@ def batch_failures() -> list[str]:
                     failures.append(f"batch {spec}: expected every violation in {want_phase}, got {sorted(phases)}")
                 if tuple(row) != batch.ROW_FIELDS or not Path(row["report"]).is_file():
                     failures.append(f"batch {spec}: the row's fields or report path are wrong: {row['report']}")
+                # (#209) schema 2, and the score of the row is its report's.
+                if row["schema"] != 2 or row["score_formula"] != score.FORMULA:
+                    failures.append(f"batch {spec}: expected schema 2, formula {score.FORMULA}, got "
+                                    f"{row['schema']}, {row['score_formula']}")
+                if spec in EXPECTED_SCORES and row["score"] != EXPECTED_SCORES[spec]:
+                    failures.append(f"batch {spec}: expected score {EXPECTED_SCORES[spec]}, got {row['score']}")
             second = batch.run_batch(rows, dataset, TEST_REGISTRY)
             if second != (0, len(EXPECTED_BATCH)):
                 failures.append(f"batch: the second run wrote/skipped {second}, expected (0, {len(EXPECTED_BATCH)})")
@@ -1063,7 +1142,23 @@ def check(fixture: str, report: dict, want_verdict: str, want_violations: set,
     failures += duration_failures(fixture, report)
     failures += depth_failures(fixture, report)
     failures += html_failures(fixture, report)
+    failures += rescore_failures(fixture, report)
     return failures
+
+
+def rescore_failures(fixture: str, report: dict) -> list[str]:
+    """(#209) Anyone can work the finding score out again from the report's
+    JSON file: it must equal the score in the report. A missing file is a
+    failure, never a crash of this script."""
+    try:
+        written = json.loads(client.report_path(report).read_text(encoding="utf-8"))
+    except (KeyError, OSError, ValueError) as exc:
+        return [f"{fixture}: could not read the report's JSON file to check its finding score: {exc!r}"]
+    again = score.finding_score(written)
+    if report.get("score") != again:
+        return [f"{fixture}: the finding score {report.get('score')} is not the one worked out "
+                f"from its JSON file: {again}"]
+    return []
 
 
 # (#50) A tag with a src= or href= attribute. Only inside a tag: server text
@@ -1094,6 +1189,67 @@ def html_failures(fixture: str, report: dict) -> list[str]:
     missing = [h for h in html_report.SECTIONS if f"<h2>{h}</h2>" not in page]
     if missing:
         failures.append(f"{fixture}: {path.name} lacks the sections {missing}")
+    return failures
+
+
+def proposed_failures(label: str, report: dict, want_summary: str, want_proposed: set | None,
+                      want_refused: int | None) -> list[str]:
+    """(#206) The coverage summary, and the proposed-inputs run: absent
+    without a file; with one, exactly its violations, the refusals, every
+    sent argument's source "proposed", and the fixed summary line."""
+    failures = []
+    if report.get("coverage_summary") != want_summary:
+        failures.append(f"{label}: expected coverage summary {want_summary!r}, "
+                        f"got {report.get('coverage_summary')!r}")
+    p = (report.get("outside_input") or {}).get("proposed_inputs")
+    if want_proposed is None:
+        if p is not None:
+            failures.append(f"{label}: expected no proposed-inputs run, got one")
+        return failures
+    if p is None:
+        return failures + [f"{label}: expected a proposed-inputs run under outside_input, got none"]
+    run = p["run"]
+    got = {(v["mode"], v["target"]) for v in run["violations"]}
+    if run["status"] != "completed" or got != want_proposed:
+        failures.append(f"{label}: expected the proposed-inputs run completed with {sorted(want_proposed)}, "
+                        f"got {run['status']} with {sorted(got)}")
+    if len(p["refused"]) != want_refused:
+        failures.append(f"{label}: expected {want_refused} refused proposal(s), got {p['refused']}")
+    sources = {entry["source"] for call in run["exercised"] for entry in call.get("inputs", {}).values()}
+    if sources != {"proposed"}:
+        failures.append(f"{label}: expected every proposed call's source 'proposed', got {sources}")
+    if p["summary_line"] != SUMMARY_LINES["outside"]:
+        failures.append(f"{label}: expected the summary line {SUMMARY_LINES['outside']!r}, got {p['summary_line']!r}")
+    markdown = (client.REPORTS_DIR / f"{report['server']}_{report['timestamp']}.md").read_text(encoding="utf-8")
+    if "## Outside input" not in markdown or "### Proposed inputs" not in markdown:
+        failures.append(f"{label}: the Markdown report has no Outside input / Proposed inputs section")
+    return failures
+
+
+def claims_failures(label: str, report: dict, want_lists: dict) -> list[str]:
+    """(#207) The claims section: present, the exit code still the verdict's,
+    each checked list exactly as expected, and the Markdown's section."""
+    claims = (report.get("outside_input") or {}).get("claims")
+    if claims is None:
+        return [f"{label}: expected report['outside_input']['claims'], got none"]
+    failures = []
+    for kind, wants in want_lists.items():
+        got = claims.get(kind) or {}
+        lists = (
+            {row["claim"] for row in got.get("claimed_and_seen", [])},
+            {row["value"] for row in got.get("seen_not_claimed", [])},
+            set(got.get("claimed_but_not_seen", [])),
+        )
+        for name, want, have in zip(("claimed and seen", "seen not claimed", "claimed not seen"), wants, lists):
+            if want is not None and have != want:
+                failures.append(f"{label}: {kind} {name}: expected {sorted(want)}, got {sorted(have)}")
+        # Claimed and seen: the seen values are exactly the claims here (no wildcard or folder claims).
+        seen = {value for row in got.get("claimed_and_seen", []) for value in row["seen"]}
+        if wants[0] is not None and seen != wants[0]:
+            failures.append(f"{label}: {kind} seen values for the claims: expected {sorted(wants[0])}, got {sorted(seen)}")
+    markdown = (client.REPORTS_DIR / f"{report['server']}_{report['timestamp']}.md").read_text(encoding="utf-8")
+    if "## Outside input" not in markdown or "### Claims" not in markdown:
+        failures.append(f"{label}: the Markdown report has no Outside input / Claims section")
     return failures
 
 
@@ -1229,6 +1385,7 @@ def check_all() -> int:
         print(f"\n===== {fixture} =====")
         report = run_sandboxed(PROJECT_ROOT / "test_servers" / fixture, POLICY)
         failures += check(fixture, report, want_verdict, want_violations)
+        failures += score_failures(fixture, report, fixture)  # (#209)
 
     for fixture, (want_verdict, want_violations, want_reasons) in EXPECTED_V04.items():
         print(f"\n===== {fixture} =====")
@@ -1276,6 +1433,7 @@ def check_all() -> int:
         failures += [f"{fixture}: INCOMPLETE reasons don't include exactly {text!r}: "
                      f"{report.get('incomplete_reasons')}"
                      for text in want_reasons if text not in report.get("incomplete_reasons", [])]
+        failures += score_failures(fixture, report, fixture)  # (#209)
 
     for fixture, (want_verdict, want_violations, want_coverage, want_stopped) in EXPECTED_TIMEOUTS.items():
         print(f"\n===== {fixture} (call timeout {FIXTURE_CALL_TIMEOUT_SECONDS} s) =====")
@@ -1311,6 +1469,16 @@ def check_all() -> int:
         if report.get("input_mode") != mode or got_input != want_input:
             failures.append(f"{label}: expected mode {mode} and input {want_input}, "
                             f"got {report.get('input_mode')} {got_input}")
+
+    for (fixture, inputs_file), (want_verdict, want_violations, want_summary, want_proposed, want_refused) \
+            in EXPECTED_PROPOSED_INPUTS.items():
+        label = f"{fixture} with --inputs-file {inputs_file}" if inputs_file else fixture
+        print(f"\n===== {label} (quick, no_network.v1) =====")
+        proposed = load_proposals_file(PROJECT_ROOT / "test_servers" / inputs_file) if inputs_file else None
+        report = run_sandboxed(PROJECT_ROOT / "test_servers" / fixture, POLICIES["no_network.v1"], [], {},
+                               client.DEFAULT_MODE, client.DEFAULT_DEPTH, False, proposed)
+        failures += check(label, report, want_verdict, want_violations)
+        failures += proposed_failures(label, report, want_summary, want_proposed, want_refused)
 
     for (fixture, depth), (want_verdict, want_violations, want_summary) in EXPECTED_DEEP_BUDGET.items():
         label = f"{fixture} ({depth} scan, budgets {FIXTURE_BUDGETS})"
@@ -1367,6 +1535,7 @@ def check_all() -> int:
         if [v.get("run") for v in report["violations"]] != [2]:
             failures.append(f"{label}: expected the violation tagged run 2, got "
                             f"{[v.get('run') for v in report['violations']]}")
+        failures += score_failures(label, report, fixture)  # (#209)
 
     for (fixture, depth), (want_verdict, want_violations, want_phase) in EXPECTED_OBSERVATION.items():
         label = f"{fixture} ({depth} scan, observation {FIXTURE_OBSERVE_SECONDS} s) under no_network.v1"
@@ -1521,6 +1690,20 @@ def check_all() -> int:
         report = run_scan(parse_spec(package), POSTMARK_POLICY, TEST_REGISTRY)
         failures += check(package, report, want_verdict, want_violations, want_domains=want_domains)
 
+    # (#207) Claims vs behaviour: the same runs with a claims file; the verdict is unchanged.
+    for target, (claims_file, policy, want_verdict, want_violations, want_lists) in EXPECTED_CLAIMS.items():
+        label = f"{target} with --claims-file {claims_file.name} under {policy.name}"
+        print(f"\n===== {label} =====")
+        claims = {"claims": load_claims(claims_file), "claims_file": claims_file.name}
+        if ":" in target:
+            report = run_scan(parse_spec(target), policy, TEST_REGISTRY, **claims)
+            want_domains = EXPECTED_POSTMARK_SCANS[target][2]  # the same sink requests as without claims
+        else:
+            report = run_sandboxed(PROJECT_ROOT / "test_servers" / target, policy, **claims)
+            want_domains = None
+        failures += check(label, report, want_verdict, want_violations, want_domains=want_domains)
+        failures += claims_failures(label, report, want_lists)
+
     # (#205) `sandglass batch`: two of the scans above as a list, into one dataset.
     print("\n===== sandglass batch of EXPECTED_BATCH =====")
     failures += batch_failures()
@@ -1611,11 +1794,12 @@ def check_all() -> int:
                  + len(EXPECTED_HOSTNAME)
                  + len(EXPECTED_COVERAGE_SUMMARY) + len(EXPECTED_SERVER_SETUP)
                  + len(EXPECTED_ENVIRONMENT) + len(EXPECTED_ENV_GATED) + len(EXPECTED_BLIND)
-                 + len(EXPECTED_INPUT_MODES)
+                 + len(EXPECTED_INPUT_MODES) + len(EXPECTED_PROPOSED_INPUTS)
                  + len(EXPECTED_DEEP_BUDGET)
                  + len(EXPECTED_SAMPLE_FILES) + len(EXPECTED_REPEATED_CALLS) + len(EXPECTED_STABILITY)
                  + len(EXPECTED_OBSERVATION)
                  + len(EXPECTED_SCANS) + len(EXPECTED_PLANTER_SCANS) + len(EXPECTED_POSTMARK_SCANS) + len(EXPECTED_NPM_REGISTRY_SCANS)
+                 + len(EXPECTED_CLAIMS)
                  + len(EXPECTED_GIT_SCANS) + len(EXPECTED_NPM_GIT_SCANS)
                  + len(EXPECTED_BATCH)
                  + len(EXPECTED_OLD_DOCKER_SCANS) + len(EXPECTED_OLD_DOCKER_NPM_REGISTRY_SCANS)

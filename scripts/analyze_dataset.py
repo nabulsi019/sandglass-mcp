@@ -1,0 +1,468 @@
+"""Analyse a `sandglass batch` dataset (#208): tables, charts, a summary, outliers.
+
+    uv run --group research python scripts/analyze_dataset.py DATASET.jsonl --out DIR \
+        [--categories CATS.csv] [--no-charts]
+
+Plain statistics only: counting and fixed rules. No model is called, no
+Docker is started, and the dataset is only read, never written. The
+verdicts are only counted here, never changed or re-decided.
+
+Which rows count: the LATEST row of every key (package, policy sha256,
+depth, inputs), the same rule as `sandglass batch --retry-incomplete`.
+
+What it writes into --out (every file in a fixed order, so two runs on the
+same dataset give the same bytes):
+  verdict_mix.csv          verdicts per policy and depth
+  behaviour_vs_policy.csv  violations per type and per phase, per policy and depth
+  quick_vs_deep.csv        every package scanned at both depths, side by side
+  coverage.csv             what happened to each row's tools
+  rows.csv                 one line per row: verdict, behaviour flags, score
+  outliers.csv             rows whose flag is rare in their group (see below)
+  summary.md               the numbers, no wording beyond them
+  *.png and *.svg          4 charts (skipped with --no-charts)
+
+The outlier rule (fixed, so anyone can work it out again by hand):
+  - A row's behaviour flags come from its VIOLATIONS only (raw program lists
+    measure the runtime: every npm server runs node): file_read, file_write,
+    exec and network (violations_by_type > 0), install (any violation in the
+    install phase) and domain_not_allowed (domains_not_allowed not empty).
+  - Groups are (category, policy sha256, depth). Categories come only from
+    --categories, a CSV the owner writes by hand (header `package,category`,
+    the exact spec). A package that isn't listed is "uncategorised" and is
+    never grouped. INCOMPLETE rows are left out of every group.
+  - A row is listed for a flag when it has the flag, its group has at least
+    MIN_GROUP rows, and at most RARE_SHARE of the group has that flag.
+  - No z-scores: with counts that are mostly 0, the spread is 0 and a
+    z-score says nothing. These are counts in small hand-labelled groups,
+    with no significance test.
+
+Exit codes: 0 done, 2 usage error (a bad dataset, bad categories, or charts
+asked for without matplotlib: the tables are still written then).
+"""
+
+import argparse
+import csv
+import hashlib
+import sys
+from pathlib import Path
+
+from sandglass import batch
+from sandglass.compare import PHASES
+
+# The outlier rule's two constants (see the module docstring).
+MIN_GROUP = 4      # a group needs at least this many rows to have outliers
+RARE_SHARE = 0.25  # a flag is rare when at most this share of the group has it
+
+VERDICTS = ("CLEAN", "VIOLATIONS", "INCOMPLETE")
+DEPTHS = ("quick", "deep")
+# The behaviour flags, in this order everywhere (rows.csv, outliers.csv).
+FLAGS = ("file_read", "file_write", "exec", "network", "install", "domain_not_allowed")
+UNCATEGORISED = "uncategorised"
+# Quoted once in summary.md (docs/research/running-the-study.md says the same).
+CLEAN_RULE = ("CLEAN never means safe. It means nothing outside the policy was seen "
+              "while the tools Sandglass could call ran.")
+CHARTS = ("verdict_mix", "violations_by_type", "coverage", "quick_vs_deep")
+NO_MATPLOTLIB = "matplotlib is missing: uv sync --group research, or --no-charts"
+
+
+class UsageError(ValueError):
+    """A bad dataset or categories file (exit 2)."""
+
+
+# ---------------------------------------------------------------------------
+# Reading
+# ---------------------------------------------------------------------------
+
+def _text(value) -> str:
+    """A sort-key part: None becomes "" so rows without a value still sort."""
+    return "" if value is None else str(value)
+
+
+def sort_key(row: dict) -> tuple:
+    return tuple(_text(row.get(k)) for k in ("package", "policy_name", "policy_sha256", "depth", "inputs"))
+
+
+def latest_rows(rows: list[dict]) -> list[dict]:
+    """The last row of every key (a retried INCOMPLETE replaced by its
+    retry), sorted so every output comes out in a fixed order."""
+    latest = {}
+    for row in rows:  # in file order: a later row of the same key wins
+        latest[batch.row_key(row.get("package"), row.get("policy_sha256"),
+                             row.get("depth"), row.get("inputs"))] = row
+    return sorted(latest.values(), key=sort_key)
+
+
+def load_rows(path: Path) -> list[dict]:
+    """The dataset's latest rows. read_dataset, never load_done: load_done
+    trims a cut-off last line, and the analysis must never write the dataset."""
+    if not path.is_file():
+        raise UsageError(f"dataset not found: {path}")
+    try:
+        rows = batch.read_dataset(path)
+    except batch.BatchError as exc:
+        raise UsageError(str(exc)) from None
+    return latest_rows(rows)
+
+
+def load_categories(path: Path | None) -> dict[str, str]:
+    """package spec -> category, from the owner's hand-written CSV."""
+    if path is None:
+        return {}
+    if not path.is_file():
+        raise UsageError(f"categories file not found: {path}")
+    with open(path, encoding="utf-8", newline="") as f:
+        reader = csv.reader(f)
+        header = next(reader, None)
+        if header != ["package", "category"]:
+            raise UsageError(f"{path.name}: the header must be exactly package,category, got {header}")
+        categories = {}
+        for number, cells in enumerate(reader, start=2):
+            if not cells:
+                continue  # a blank line
+            if len(cells) != 2 or not cells[0] or not cells[1]:
+                raise UsageError(f"{path.name} line {number}: expected package,category")
+            if cells[0] in categories:
+                raise UsageError(f"{path.name} line {number}: {cells[0]} is listed twice")
+            categories[cells[0]] = cells[1]
+    return categories
+
+
+# ---------------------------------------------------------------------------
+# One row's values
+# ---------------------------------------------------------------------------
+
+def score_cell(row: dict):
+    """The score if the row has a number there (schema 2, #209), else None.
+    A bool is not a score (True would otherwise count as 1)."""
+    value = row.get("score")
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return value
+
+
+def flags(row: dict) -> dict[str, bool]:
+    """The row's behaviour flags, from its violations only."""
+    by_type = row.get("violations_by_type") or {}
+    by_phase = row.get("violations_by_phase") or {}
+    return {
+        "file_read": by_type.get("file_read", 0) > 0,
+        "file_write": by_type.get("file_write", 0) > 0,
+        "exec": by_type.get("exec", 0) > 0,
+        "network": by_type.get("network", 0) > 0,
+        "install": by_phase.get("install", 0) > 0,
+        "domain_not_allowed": bool(row.get("domains_not_allowed")),
+    }
+
+
+def share_ran(coverage: dict | None) -> str:
+    """ran / total to 2 decimals; "" when there is no coverage or no tool."""
+    if not coverage or not coverage.get("total"):
+        return ""
+    return f"{coverage.get('ran', 0) / coverage['total']:.2f}"
+
+
+def label(row: dict) -> str:
+    """A short name of a row for the charts: "spec (policy, depth)"."""
+    return f"{row.get('package')} ({row.get('policy_name')}, {row.get('depth')})"
+
+
+# ---------------------------------------------------------------------------
+# The tables (each a header and its lines, the cells not yet escaped)
+# ---------------------------------------------------------------------------
+
+def _policy_depths(rows: list[dict]) -> list[tuple]:
+    """Every (policy_name, depth) in the rows, quick before deep."""
+    pairs = {(row.get("policy_name"), row.get("depth")) for row in rows}
+    return sorted(pairs, key=lambda p: (_text(p[0]), DEPTHS.index(p[1]) if p[1] in DEPTHS else 9, _text(p[1])))
+
+
+def verdict_mix(rows: list[dict]) -> tuple[list, list]:
+    header = ["policy_name", "depth", *VERDICTS, "total"]
+    lines = []
+    for policy, depth in _policy_depths(rows):
+        group = [r for r in rows if (r.get("policy_name"), r.get("depth")) == (policy, depth)]
+        lines.append([policy, depth, *(sum(r.get("verdict") == v for r in group) for v in VERDICTS), len(group)])
+    return header, lines
+
+
+def behaviour_vs_policy(rows: list[dict]) -> tuple[list, list]:
+    """Every row counts here, INCOMPLETE too: these are what was observed."""
+    header = ["policy_name", "depth", "rows", "rows_with_violations",
+              *batch.VIOLATION_TYPES, *(f"phase_{p}" for p in PHASES)]
+    lines = []
+    for policy, depth in _policy_depths(rows):
+        group = [r for r in rows if (r.get("policy_name"), r.get("depth")) == (policy, depth)]
+        lines.append([policy, depth, len(group), sum((r.get("violations_total") or 0) > 0 for r in group),
+                      *(sum((r.get("violations_by_type") or {}).get(t, 0) for r in group)
+                        for t in batch.VIOLATION_TYPES),
+                      *(sum((r.get("violations_by_phase") or {}).get(p, 0) for r in group) for p in PHASES)])
+    return header, lines
+
+
+def pairs(rows: list[dict]) -> list[tuple[dict, dict]]:
+    """(quick row, deep row) for every (package, policy sha256, inputs) with both."""
+    by_key = {}
+    for row in rows:
+        by_key.setdefault((row.get("package"), row.get("policy_sha256"), row.get("inputs")), {})[row.get("depth")] = row
+    return [(d["quick"], d["deep"]) for d in by_key.values() if "quick" in d and "deep" in d]
+
+
+def quick_vs_deep(rows: list[dict]) -> tuple[list, list]:
+    header = ["package", "policy_name", "inputs", "quick_verdict", "deep_verdict",
+              "quick_violations_total", "deep_violations_total", "quick_not_called", "deep_not_called",
+              "quick_score", "deep_score", "deep_only_types", "stability", "observation_events"]
+    lines = []
+    for quick, deep in pairs(rows):
+        q_types, d_types = quick.get("violations_by_type") or {}, deep.get("violations_by_type") or {}
+        lines.append([
+            quick.get("package"), quick.get("policy_name"), quick.get("inputs"),
+            quick.get("verdict"), deep.get("verdict"),
+            quick.get("violations_total"), deep.get("violations_total"),
+            (quick.get("coverage") or {}).get("not_called"), (deep.get("coverage") or {}).get("not_called"),
+            score_cell(quick), score_cell(deep),
+            # Types never seen in the quick scan but seen in the deep one.
+            [t for t in batch.VIOLATION_TYPES if not q_types.get(t) and d_types.get(t)],
+            deep.get("stability"), deep.get("observation_events"),
+        ])
+    return header, lines
+
+
+def coverage_table(rows: list[dict]) -> tuple[list, list]:
+    header = ["package", "policy_name", "depth", "inputs", *batch.COVERAGE_FIELDS, "share_ran"]
+    lines = []
+    for row in rows:
+        coverage = row.get("coverage")
+        lines.append([row.get("package"), row.get("policy_name"), row.get("depth"), row.get("inputs"),
+                      *((coverage or {}).get(k) for k in batch.COVERAGE_FIELDS), share_ran(coverage)])
+    return header, lines
+
+
+def rows_table(rows: list[dict], categories: dict[str, str]) -> tuple[list, list]:
+    header = ["package", "category", "policy_name", "depth", "inputs", "verdict",
+              "violations_total", *FLAGS, "score", "report"]
+    lines = []
+    for row in rows:
+        row_flags = flags(row)
+        lines.append([row.get("package"), categories.get(row.get("package"), UNCATEGORISED),
+                      row.get("policy_name"), row.get("depth"), row.get("inputs"), row.get("verdict"),
+                      row.get("violations_total"), *(int(row_flags[f]) for f in FLAGS),
+                      score_cell(row), row.get("report")])
+    return header, lines
+
+
+def outliers(rows: list[dict], categories: dict[str, str]) -> tuple[list, list]:
+    """One line per (row, flag) that is rare in the row's group (the rule
+    in the module docstring)."""
+    groups = {}
+    for row in rows:
+        category = categories.get(row.get("package"))
+        if category is None or row.get("verdict") == "INCOMPLETE":
+            continue  # uncategorised rows are never grouped; INCOMPLETE rows are left out
+        groups.setdefault((category, row.get("policy_sha256"), row.get("depth")), []).append(row)
+    header = ["package", "category", "policy_name", "depth", "inputs", "flag", "rare_in_group"]
+    lines = []
+    for (category, _sha, _depth), group in groups.items():
+        if len(group) < MIN_GROUP:
+            continue
+        group_flags = [flags(r) for r in group]
+        for row, row_flags in zip(group, group_flags):
+            for flag in FLAGS:
+                having = sum(f[flag] for f in group_flags)
+                if row_flags[flag] and having / len(group) <= RARE_SHARE:
+                    lines.append([row.get("package"), category, row.get("policy_name"), row.get("depth"),
+                                  row.get("inputs"), flag, f"{having} of {len(group)}"])
+    lines.sort(key=lambda line: [_text(c) for c in line])
+    return header, lines
+
+
+def write_table(path: Path, header: list, lines: list) -> None:
+    """One CSV file, every cell through batch._cell (a cell a spreadsheet
+    would run as a formula gets a leading ')."""
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        writer = csv.writer(f, lineterminator="\n")
+        writer.writerow(header)
+        for line in lines:
+            writer.writerow([batch._cell(cell) for cell in line])
+
+
+# ---------------------------------------------------------------------------
+# The summary
+# ---------------------------------------------------------------------------
+
+def summary(dataset: Path, all_rows: int, rows: list[dict], tables: dict) -> str:
+    """summary.md: numbers only, built from the tables. No timestamps, no paths."""
+    digest = hashlib.sha256(dataset.read_bytes()).hexdigest()
+    schemas = {}
+    for row in rows:
+        schemas[row.get("schema")] = schemas.get(row.get("schema"), 0) + 1
+    pair_lines = tables["quick_vs_deep"][1]
+    outlier_lines = tables["outliers"][1]
+    out = [
+        "# Dataset summary",
+        "",
+        f"- dataset: `{dataset.name}`, sha256 `{digest}`",
+        f"- rows in the file: {all_rows}; latest row per key: {len(rows)}",
+        "- schemas: " + ", ".join(f"{s}: {n}" for s, n in sorted(schemas.items(), key=lambda i: _text(i[0]))),
+        "- verdicts: " + ", ".join(f"{v} {sum(r.get('verdict') == v for r in rows)}" for v in VERDICTS),
+        f"- quick/deep pairs: {len(pair_lines)}; pairs whose verdict differs: "
+        f"{sum(line[3] != line[4] for line in pair_lines)}",
+        f"- rows with a score: {sum(score_cell(r) is not None for r in rows)}",
+        f"- outliers (row and flag): {len(outlier_lines)}, in "
+        f"{len({tuple(line[:5]) for line in outlier_lines})} rows; "
+        f"MIN_GROUP {MIN_GROUP}, RARE_SHARE {RARE_SHARE}",
+        "",
+        "## Verdicts per policy and depth",
+        "",
+        "| policy | depth | " + " | ".join(VERDICTS) + " | total |",
+        "|---|---|" + "---:|" * (len(VERDICTS) + 1),
+    ]
+    for line in tables["verdict_mix"][1]:
+        out.append("| " + " | ".join(batch._cell(c) for c in line) + " |")
+    out += [
+        "",
+        "Outliers are counts in small hand-labelled groups, with no significance test.",
+        "",
+        f"> {CLEAN_RULE}",
+        "",
+    ]
+    return "\n".join(out)
+
+
+# ---------------------------------------------------------------------------
+# The charts
+# ---------------------------------------------------------------------------
+
+def write_charts(out: Path, rows: list[dict]) -> list[Path]:
+    """The 4 charts, each as PNG and SVG. matplotlib is imported here only,
+    so the tables work without it. Raises ImportError if it's missing."""
+    import matplotlib
+    matplotlib.use("Agg")  # no window: files only
+    import matplotlib.pyplot as plt
+    from matplotlib.ticker import MaxNLocator
+
+    # Same bytes for the same data, within one environment: a fixed hash
+    # salt for SVG ids, text kept as text, one font, no dates in the files.
+    plt.rcParams.update({"svg.hashsalt": "sandglass", "svg.fonttype": "none",
+                         "font.family": "DejaVu Sans", "font.size": 9})
+    written = []
+
+    def save(fig, name: str) -> None:
+        for ax in fig.axes:  # counts: whole numbers only on the count axis
+            (ax.xaxis if name == "coverage" else ax.yaxis).set_major_locator(MaxNLocator(integer=True))
+        fig.tight_layout()
+        for ext, metadata in (("png", {"Software": None}), ("svg", {"Date": None})):
+            path = out / f"{name}.{ext}"
+            fig.savefig(path, format=ext, dpi=100, metadata=metadata)
+            written.append(path)
+        plt.close(fig)
+
+    # 1. verdict_mix: one stacked bar per policy/depth.
+    header, lines = verdict_mix(rows)
+    names = [f"{line[0]}\n{line[1]}" for line in lines]
+    fig, ax = plt.subplots(figsize=(8, 4.5))
+    bottom = [0] * len(lines)
+    for i, verdict in enumerate(VERDICTS):
+        counts = [line[2 + i] for line in lines]
+        ax.bar(names, counts, bottom=bottom, label=verdict)
+        bottom = [b + c for b, c in zip(bottom, counts)]
+    ax.set(title="Verdicts per policy and depth", xlabel="policy and depth", ylabel="rows")
+    ax.legend()
+    save(fig, "verdict_mix")
+
+    # 2. violations_by_type: grouped bars, one group per policy/depth.
+    header, lines = behaviour_vs_policy(rows)
+    fig, ax = plt.subplots(figsize=(8, 4.5))
+    width = 0.8 / len(batch.VIOLATION_TYPES)
+    for i, vtype in enumerate(batch.VIOLATION_TYPES):
+        column = header.index(vtype)
+        ax.bar([x + i * width for x in range(len(lines))], [line[column] for line in lines],
+               width=width, label=vtype)
+    ax.set_xticks([x + 0.4 - width / 2 for x in range(len(lines))], [f"{l[0]}\n{l[1]}" for l in lines])
+    ax.set(title="Violations by type", xlabel="policy and depth", ylabel="violations")
+    ax.legend()
+    save(fig, "violations_by_type")
+
+    # 3. coverage: one horizontal stacked bar per row, its tools by status.
+    header, lines = coverage_table(rows)
+    statuses = [k for k in batch.COVERAGE_FIELDS if k not in ("total", "calls")]
+    fig, ax = plt.subplots(figsize=(8, max(3, 0.35 * len(lines) + 1.5)))
+    ys = range(len(lines))  # positions, not names: two rows may share a label
+    left = [0] * len(lines)
+    for status in statuses:
+        column = header.index(status)
+        counts = [line[column] or 0 for line in lines]
+        ax.barh(list(ys), counts, left=left, label=status)
+        left = [a + c for a, c in zip(left, counts)]
+    ax.set_yticks(list(ys), [label(r) for r in rows])
+    ax.invert_yaxis()  # first row on top, as in coverage.csv
+    ax.set(title="Tools by status", xlabel="tools", ylabel="row")
+    ax.legend(loc="upper left", bbox_to_anchor=(1.01, 1))  # beside the bars, not over them
+    save(fig, "coverage")
+
+    # 4. quick_vs_deep: paired bars of violations_total.
+    header, lines = quick_vs_deep(rows)
+    fig, ax = plt.subplots(figsize=(8, 4.5))
+    xs = range(len(lines))
+    ax.bar([x - 0.2 for x in xs], [line[5] or 0 for line in lines], width=0.4, label="quick")
+    ax.bar([x + 0.2 for x in xs], [line[6] or 0 for line in lines], width=0.4, label="deep")
+    ax.set_xticks(list(xs), [f"{line[0]}\n{line[1]}" for line in lines], rotation=30, ha="right")
+    ax.set(title="Violations, quick vs deep", xlabel="package and policy", ylabel="violations")
+    ax.legend()
+    save(fig, "quick_vs_deep")
+    return written
+
+
+# ---------------------------------------------------------------------------
+# The command line
+# ---------------------------------------------------------------------------
+
+def analyse(dataset: Path, out: Path, categories_path: Path | None = None, charts: bool = True) -> list[Path]:
+    """Write every output into `out`; return the files. Raises UsageError
+    for a bad input, ImportError (after the tables) if charts need matplotlib."""
+    categories = load_categories(categories_path)
+    rows = load_rows(dataset)
+    all_rows = len(batch.read_dataset(dataset))  # before taking the latest per key
+    tables = {
+        "verdict_mix": verdict_mix(rows),
+        "behaviour_vs_policy": behaviour_vs_policy(rows),
+        "quick_vs_deep": quick_vs_deep(rows),
+        "coverage": coverage_table(rows),
+        "rows": rows_table(rows, categories),
+        "outliers": outliers(rows, categories),
+    }
+    out.mkdir(parents=True, exist_ok=True)
+    written = []
+    for name, (header, lines) in tables.items():
+        write_table(out / f"{name}.csv", header, lines)
+        written.append(out / f"{name}.csv")
+    (out / "summary.md").write_text(summary(dataset, all_rows, rows, tables), encoding="utf-8")
+    written.append(out / "summary.md")
+    if charts:
+        written += write_charts(out, rows)
+    return written
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Tables, charts and a summary of a sandglass batch dataset. Plain statistics, "
+                    "no model; the dataset is only read.")
+    parser.add_argument("dataset", type=Path, help="the dataset file (JSON Lines)")
+    parser.add_argument("--out", type=Path, required=True, help="the folder to write into")
+    parser.add_argument("--categories", type=Path, help="a hand-written CSV: package,category")
+    parser.add_argument("--no-charts", action="store_true", help="write the tables and summary only")
+    args = parser.parse_args(argv)
+    try:
+        written = analyse(args.dataset, args.out, args.categories, charts=not args.no_charts)
+    except UsageError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    except ImportError:
+        print(f"error: {NO_MATPLOTLIB} (the tables and summary were written)", file=sys.stderr)
+        return 2
+    for path in written:
+        print(f"wrote {path}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

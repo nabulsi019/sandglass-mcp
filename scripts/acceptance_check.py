@@ -6,6 +6,7 @@
     python3 -I scripts/acceptance_check.py diff     <diff.json>
     python3 -I scripts/acceptance_check.py pdf      <file.pdf>
     python3 -I scripts/acceptance_check.py inside   <path> <folder>
+    python3 -I scripts/acceptance_check.py batch    <dataset.jsonl> <dataset.csv>
 
 Standard library only, and it never imports sandglass or check_fixtures.py:
 the acceptance test must judge the installed wheel's output, not the
@@ -14,6 +15,7 @@ reason if the result is wrong.
 """
 
 import ast
+import csv
 import json
 import sys
 import tomllib
@@ -24,6 +26,14 @@ from pathlib import Path
 # (category, phase, kind, target, outcome).
 POSTMARK_ADDED = {("network", "tool-call", "request", "POST copy.example:80", "not allowed")}
 DIFF_FIELDS = ("phase", "kind", "target", "outcome")  # one diff record (sandglass/diff.py FIELDS)
+
+# (#255) The batch step: one dataset row per package, with this verdict.
+# The same verdicts as EXPECTED_BATCH in check_fixtures.py.
+BATCH_VERDICTS = {
+    "pypi:sandglass-test-notes@1.0.0": "CLEAN",
+    "npm:sandglass-test-postinstall@1.0.0": "VIOLATIONS",
+}
+BATCH_SCHEMA = 2  # the dataset row format since #209 (docs/usage.md, "The row")
 
 
 def fail(message: str) -> None:
@@ -100,6 +110,26 @@ def inside(path: Path, folder: Path) -> None:
         fail(f"{real_path} isn't inside {real_folder}")
 
 
+def batch(dataset: Path, csv_path: Path) -> None:
+    """(#255) The batch step's dataset: exactly one schema-2 row per package
+    of BATCH_VERDICTS, with its verdict; and its CSV export: a header and
+    one line per row."""
+    rows = [json.loads(line) for line in dataset.read_text(encoding="utf-8").splitlines() if line.strip()]
+    got = {row.get("package"): (row.get("schema"), row.get("verdict")) for row in rows}
+    print(f"{dataset.name}: {len(rows)} rows: {got}")
+    if len(rows) != len(BATCH_VERDICTS):
+        fail(f"{dataset.name}: expected {len(BATCH_VERDICTS)} rows, found {len(rows)}")
+    want = {spec: (BATCH_SCHEMA, verdict) for spec, verdict in BATCH_VERDICTS.items()}
+    if got != want:
+        fail(f"{dataset.name}: expected {want}")
+    with open(csv_path, newline="", encoding="utf-8") as f:
+        lines = list(csv.reader(f))  # csv.reader: a quoted newline in a cell stays one line
+    print(f"{csv_path.name}: {len(lines)} lines")
+    if len(lines) != len(BATCH_VERDICTS) + 1:
+        fail(f"{csv_path.name}: expected {len(BATCH_VERDICTS) + 1} lines (a header and one per row), "
+             f"found {len(lines)}")
+
+
 def main(argv: list[str]) -> int:
     command, args = (argv[0], argv[1:]) if argv else ("", [])
     if command == "version" and len(args) == 1:
@@ -114,8 +144,10 @@ def main(argv: list[str]) -> int:
         pdf(Path(args[0]))
     elif command == "inside" and len(args) == 2:
         inside(Path(args[0]), Path(args[1]))
+    elif command == "batch" and len(args) == 2:
+        batch(Path(args[0]), Path(args[1]))
     else:
-        print("\n".join(__doc__.strip().splitlines()[2:8]), file=sys.stderr)
+        print("\n".join(__doc__.strip().splitlines()[2:9]), file=sys.stderr)
         return 2
     return 0
 

@@ -99,7 +99,8 @@ def test_a_broken_policy_is_refused_before_any_scan(tmp_path, monkeypatch, capsy
 def test_row_from_the_postmark_example():
     row = row_from_report(POSTMARK, "npm:sandglass-test-postmark@2.0.0", POLICY, "abc", HOST)
     assert tuple(row) == batch.ROW_FIELDS
-    assert row["schema"] == 1 and row["score"] is None
+    # (#209) schema 2: the finding score, worked out from this older report (1 domain entry x 3).
+    assert row["schema"] == 2 and row["score"] == 3 and row["score_formula"] == 1
     assert (row["package"], row["ecosystem"], row["name"], row["version"]) == (
         "npm:sandglass-test-postmark@2.0.0", "npm", "sandglass-test-postmark", "2.0.0")
     assert row["verdict"] == "VIOLATIONS" and row["violations_total"] == 1 and row["violation_entries"] == 1
@@ -110,11 +111,15 @@ def test_row_from_the_postmark_example():
     # Programs the report explains (the launcher, the helpers, the installer's shell) are left out.
     assert row["programs"] == ["/usr/bin/node"]
     assert row["install_programs"] == ["/usr/bin/cp", "/usr/bin/node", "/usr/bin/npm"]
-    assert row["coverage"]["ran"] == 1 and row["durations"]["total"] == 3.25
+    assert row["coverage"]["ran"] == 1 and row["durations"] == POSTMARK["durations"]  # the run's own
     assert row["environment"] == {"host_os": "Darwin", "host_arch": "arm64", "multiarch": "x86_64-linux-gnu",
-                                  "runtime": "node", "variables": None}  # an older report: no environment
+                                  "runtime": "node",
+                                  "variables": [v["name"] for v in POSTMARK["environment"]["variables"]]}
     assert row["stability"] is None and row["observation_events"] is None  # quick
-    assert row["report"].endswith("npm_sandglass-test-postmark_2.0.0_20261212-205018.json")
+    assert row["report"].endswith(f"npm_sandglass-test-postmark_2.0.0_{POSTMARK['timestamp']}.json")
+    # An older report, from before #193, has no environment record.
+    older = {k: v for k, v in POSTMARK.items() if k != "environment"}
+    assert row_from_report(older, "npm:x@1.0", POLICY, "abc", HOST)["environment"]["variables"] is None
 
 
 def test_row_from_a_deep_report():
@@ -315,11 +320,26 @@ def test_a_bad_line_in_the_middle_is_refused(tmp_path, bad_line, message):
         batch.load_done(dataset)
 
 
-def test_schema_2_rows_are_read(tmp_path):
-    # (#209) adds a score and makes the schema 2: no migration needed.
+def test_schema_1_rows_are_still_read(tmp_path):
+    # (#209) made the schema 2: a dataset started before it is resumed with
+    # its old rows as they are (score null, no score_formula), no migration.
     row = row_from_report(fake_report("pypi:a@1.0"), "pypi:a@1.0", POLICY, "abc", HOST)
-    dataset = write(tmp_path / "dataset.jsonl", json.dumps({**row, "schema": 2, "score": 0.5}) + "\n")
-    assert len(batch.load_done(dataset)) == 1
+    old = {k: v for k, v in row.items() if k != "score_formula"}
+    dataset = write(tmp_path / "dataset.jsonl", json.dumps({**old, "schema": 1, "score": None}) + "\n")
+    assert [r["schema"] for r in batch.load_done(dataset).values()] == [1]
+    out = tmp_path / "out.csv"
+    batch.write_csv(batch.read_dataset(dataset), out)  # the missing field is an empty cell
+    with open(out, encoding="utf-8", newline="") as f:
+        header, values = list(csv.reader(f))
+    assert dict(zip(header, values))["score_formula"] == ""
+
+
+def test_an_incomplete_row_has_a_null_score():
+    # (#209) INCOMPLETE scans are not scored, even with violations.
+    report = fake_report("pypi:a@1.0", "INCOMPLETE", [violation("openat", "/etc/passwd", "read")])
+    report["violation_groups"] = [{"label": "", "phase": "tool-call", "events": [0]}]
+    row = row_from_report(report, "pypi:a@1.0", POLICY, "abc", HOST)
+    assert row["schema"] == 2 and row["score"] is None and row["score_formula"] == 1
 
 
 # --- CSV export ----------------------------------------------------------------------
@@ -335,7 +355,8 @@ def test_csv_header_flattening_and_joins(tmp_path):
     assert cells["domains"] == "api.example.com;copy.example"
     assert cells["install_programs"] == "/usr/bin/cp;/usr/bin/node;/usr/bin/npm"
     assert cells["violations_by_type.network"] == "1" and cells["coverage.ran"] == "1"
-    assert cells["stability"] == "" and cells["score"] == ""  # null -> empty
+    assert cells["stability"] == ""  # null -> empty
+    assert cells["score"] == "3" and cells["score_formula"] == "1"  # (#209)
     assert cells["coverage.calls"] == ""  # deep only
 
 

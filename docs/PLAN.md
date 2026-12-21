@@ -25,15 +25,26 @@ it"). The product website (#52) is out of scope (milestone Later).
 |---|---|---|
 | 1. Version diff | #28, #27, #29 (#30 to the Owner queue) | v0.5.0 |
 | 2. Report | #50, #32 | v0.5.1 |
-| 3. Install | #184 (protected: PR left open), #189, #51, #190 | none |
+| 3. Install | #184 (protected; closed in run 2 by option 1, #239), #189, #51, #190 | none |
 | 4. Connect | #53, #191 | v0.6.0 |
 | 5. Evidence | #192, #193, #33, #49 (harness only) | none |
 | 6. Release | #35, #34, #195 | v0.7.0 |
+| 7. Autonomous run 2 | #237, #184 (option 1), #194, #215, #220, #205, #204, #209, #206, #208, #207, #247, #255 | v0.8.0 |
 
 Protected, prepared but never merged by the autonomous run (PR left open,
-listed in the Owner queue): #194 (decoy-home expansion), #176 (user rename),
-#184 (it changes the message that triggers the observation marker), and
-anything else that would change an item on CLAUDE.md's protected list.
+listed in the Owner queue): anything that would change an item on
+CLAUDE.md's protected list. In run 2 these are #246 (#183, a fixed
+container hostname), #248 (#224, agent config writes as violations) and
+#254 (#176, the neutral user and home). Two run-2 items listed above as
+protected were merged as the owner decided: #229 (#194, the larger decoy
+home, approved by the owner for merging) and #239 (#184, the owner's
+option 1: the observation marker kept, only its deprecation warning
+silenced).
+
+**Release status:** v0.8.0 is on `main` once #255 is merged. The last tag
+is v0.5.1; v0.6.0, v0.7.0 and v0.8.0 wait for the owner (this environment
+can't push tags), and nothing is published until he starts the release
+workflows (docs/release.md).
 
 **Publishing is the owner's step.** Release workflows (#189, #51) build and
 verify on every `v*` tag, but the jobs that push to GHCR or PyPI run only
@@ -82,6 +93,13 @@ Done when:
 - [ ] A PR replaces `notifications/roots/list_changed` with a non-deprecated message, and every existing `EXPECTED_OBSERVATION` entry passes unchanged (full `check_fixtures.py` output in the PR).
 - [ ] The PR is left open and listed in the Owner queue; only the owner merges it.
 
+Closed in run 2 by the owner's **option 1** instead (#239, merged): the
+marker stays `notifications/roots/list_changed` (`ping` and
+`notifications/cancelled` are already sent after timeouts and would start
+the observation phase early), and only the SDK's deprecation warning is
+silenced for that one call. The two boxes above stay unticked on purpose:
+the message was not replaced. See "Autonomous run 2" below.
+
 **#189 One version number, image on GHCR, digest checked.** Done when:
 - [x] `sandglass --version` prints the version from the package metadata, which equals `pyproject.toml`; a test (and the release workflow) fails if the tag and the version differ.
 - [x] A release workflow builds the sandbox image on a `v*` tag; its push job (`ghcr.io/nabulsi019/sandglass-sandbox:<version>`, digest recorded in the release) runs only when the owner starts or approves it (see "Publishing is the owner's step").
@@ -117,7 +135,7 @@ Done when:
 
 **#192 Config-planter fixture.** Done when:
 - [x] A test package whose postinstall tries to add an MCP server entry to `~/.claude/settings.json` and `.cursor/mcp.json` (fake values, sandbox only) is scanned, and its expected verdict is recorded honestly. The decoy HOME is read-only and has no `.claude/` folder today, so the writes may fail with ENOENT or EROFS and show only as "attempted" (compare.py counts only EACCES/EPERM failures as violations). If so, the fixture records that, and the stronger expectation (VIOLATIONS, exactly those writes, install phase) is noted as depending on #194 (protected).
-  Recorded (`EXPECTED_PLANTER_SCANS`): CLEAN, the two HOME writes attempted (`EROFS`, `ENOENT`) in the install phase, and the `.cursor/mcp.json` write not reported at all (it lands in `/package`, where the install may write). #194 (PR left open for the owner) gives the decoy home a `.claude/` folder: measured, the attempts become `EEXIST` and `EROFS`, still CLEAN. VIOLATIONS needs #194 **plus** either a writable decoy HOME or a compare.py rule that writes to agent configs are violations in any phase (follow-up issue).
+  Recorded (`EXPECTED_PLANTER_SCANS`): CLEAN, the two HOME writes attempted in the install phase, and the `.cursor/mcp.json` write not reported at all (it lands in `/package`, where the install may write). Before #194 the attempts failed with `EROFS` and `ENOENT`; since #194 (merged in run 2, #229) the decoy home has a `.claude/` folder and they fail with `EEXIST` and `EROFS`, still CLEAN (attempts, not violations). VIOLATIONS needs a compare.py rule that writes to agent configs are violations in every phase: #224, prepared as PR #248 (protected, open for the owner).
 
 **#193 Environment-gated fixtures.** Done when:
 - [x] One fixture misbehaves only when `CI` is unset and one only under one `LANG`; their expected verdicts in the sandbox are recorded honestly (caught or missed).
@@ -142,6 +160,64 @@ Done when:
 - [x] `scripts/acceptance.sh` runs in CI on a clean runner: install from the built wheel, doctor, scan our test package, scan our test repo, diff the postmark v1/v2 fixture, produce a PDF, and get the same verdict through the MCP server as through the CLI.
 - [x] It is added as a new, non-required job (the required checks and the ruleset are protected); making it required is an Owner queue item.
 - [x] README and docs describe everything new. The project is complete only when this passes.
+
+## Autonomous run 2 (v0.8.0)
+
+Each item was planned on its issue, reviewed, built on its own branch and
+merged through a PR with both required checks green. A line is ticked only
+for a merged PR, or in the PR that completes it (#255's first line).
+
+**#237 Acceptance test on macOS.** Done when:
+- [x] `scripts/acceptance.sh` compares real paths (`pwd -P`, `acceptance_check.py inside`), so `/var` vs `/private/var` no longer stops step 1 (#238).
+
+**#184 The deprecated roots message.** Done when:
+- [x] Option 1 (the owner's choice): the observation marker is kept and only its SDK deprecation warning is silenced, for that one call; every `EXPECTED_OBSERVATION` entry unchanged (#239).
+
+**#194 A larger decoy home.** Protected; merged with the owner's approval. Done when:
+- [x] Fake `.npmrc`, `.kube/config`, `.claude/.credentials.json`, `.codex/auth.json`, `.cursor/mcp.json` and `.git-credentials` in `sandbox/decoy_home/` (every value `FAKE`), with the three expectation changes measured and named in the PR (blind_5 now VIOLATIONS, the planter's attempts `EEXIST`/`EROFS`) (#229).
+
+**#215 npm git repositories.** Done when:
+- [x] `sandglass scan github:<owner>/<repo>@<commit>` also scans a repository with a root `package.json`, dependencies through the npm download container with `--ignore-scripts`, install scripts only in the install sandbox; the clone container unchanged (#244).
+
+**#220 Custom policies through `sandglass serve`.** Done when:
+- [x] `validate_policy` (and `sandglass validate-policy`) checks a policy as a scan loads it and reads it back in plain words with warnings, by fixed rules; `start_scan` needs the returned `policy_sha256` for a policy file and scans the confirmed copy (#243).
+
+**#205 Batch runner and one dataset.** Done when:
+- [x] `sandglass batch <list>` writes one row per scan to a JSON Lines dataset, resumes where it stopped, and `sandglass batch export` writes a CSV with formula-safe cells; checked by `EXPECTED_BATCH` (#242).
+
+**#204 Server selection.** Done when:
+- [x] The selection rule is written in `docs/research/selection.md` and run by `scripts/select_servers.py`, whose output is a batch list (#241).
+
+**#209 Finding score.** Done when:
+- [x] Every report has a recomputable finding score (violation entries weighted by type, null for INCOMPLETE), never changing the verdict; dataset rows are schema 2 (#249). The optional AI summary in the issue's title was not built: no model in Sandglass.
+
+**#206 Proposed inputs.** Done when:
+- [x] `--inputs-file` and `start_scan(inputs=...)` run inputs proposed outside Sandglass, checked by fixed rules, in a separate run under "Outside input"; never part of the verdict (#250).
+
+**#208 Dataset analysis.** Done when:
+- [x] `scripts/analyze_dataset.py` writes tables, charts, a numbers-only summary and outliers by one fixed rule; an example from our test packages is in `docs/research/example/` (#251).
+
+**#207 Claims vs behaviour.** Done when:
+- [x] `--claims-file` and `start_scan(claims=...)` put what a package says it does next to what it did, under "Outside input"; never part of the verdict, exit code or score (#252).
+
+**#247 Paper outline.** Done when:
+- [x] `docs/research/paper-outline.md` lists each planned table with what produces it (#253).
+
+**#255 Release v0.8.0.** Done when:
+- [x] Version 0.8.0, `scripts/acceptance.sh` with 10 steps (adding `batch` and `policy`), docs/results.md, this file, README and docs/usage.md, with pytest, the fixtures and the acceptance test green in CI on the PR.
+- [ ] The `v0.8.0` tag: the owner's step.
+
+**Owner decisions** (protected, prepared as PRs and left open; never merged by the run):
+- [ ] #246 (#183): a fixed, neutral container hostname, so deep scans don't call a server unstable for reading the hostname.
+- [ ] #248 (#224): writes to agent config files are violations in every phase (the config planter would become VIOLATIONS).
+- [ ] #254 (#176): the neutral sandbox user and home (`user`, `/home/user`).
+
+Follow-up issues filed in run 2: #240 (check npm bin names in plain npm
+package scans), #245 (`parse_spec` accepts a trailing newline).
+
+## Research
+
+- The measurement paper's working outline, with each planned table's producer marked exists or planned: [research/paper-outline.md](research/paper-outline.md) (#247).
 
 ## Owner queue rules
 
