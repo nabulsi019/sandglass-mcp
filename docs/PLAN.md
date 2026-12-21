@@ -208,7 +208,7 @@ for a merged PR, or in the PR that completes it (#255's first line).
 - [ ] The `v0.8.0` tag: the owner's step.
 
 **Owner decisions** (protected, prepared as PRs and left open; never merged by the run):
-- [ ] #246 (#183): a fixed, neutral container hostname, so deep scans don't call a server unstable for reading the hostname.
+- [x] #246 (#183): a fixed, neutral container hostname, so deep scans don't call a server unstable for reading the hostname. The owner approved merging it in run 3.
 - [ ] #248 (#224): writes to agent config files are violations in every phase (the config planter would become VIOLATIONS).
 - [ ] #254 (#176): the neutral sandbox user and home (`user`, `/home/user`).
 

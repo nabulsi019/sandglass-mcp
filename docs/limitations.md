@@ -120,7 +120,10 @@ got.
   `/usr/local/lib/mcp-runtime/`, the shells' `$0` are neutral, the venv has
   no project prompt, a scan's volume and npm `package.json` have neutral
   names). Still there: `/etc/passwd` has a `sandglass` user and `HOME` is
-  `/home/sandglass` (the protected decoy home); `TracerPid` in
+  `/home/sandglass` (the protected decoy home); the hostname is always
+  `workstation` (#183: `uname -n`, `/etc/hostname`, `$HOSTNAME`), fixed so
+  that two runs compare equal, so a server that knows this public name can
+  recognise the sandbox by it; `TracerPid` in
   `/proc/self/status` (#82); the proxy on 127.0.0.1:18080 and the proxy
   variables pointing at it; the helper files themselves (readable, and
   their comments mention Sandglass); the launcher's own command line (a
