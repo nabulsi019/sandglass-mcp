@@ -1925,7 +1925,7 @@ def _environment_section(r: dict) -> list[str]:
         return lines + [ENVIRONMENT_NOT_RECORDED]
     lines += [ENVIRONMENT_INTRO, "", "| Variable | Value | Set by |", "|---|---|---|"]
     for v in env["variables"]:
-        # None: not kept (HOSTNAME, an --env value).
+        # None: not kept (an --env value, or Docker's random HOSTNAME).
         value = "not recorded" if v["value"] is None else f"`{_md_cell(v['value'])}`"
         lines.append(f"| `{_md_cell(v['name'])}` | {value} | {_md_cell(v['source'])} |")
     if env["image_variables"] == "unknown":

@@ -121,9 +121,10 @@ measured as missed. Numbers only as they appear in the source.
   the inputs Sandglass builds are exercised ([limitations.md](../limitations.md#what-a-run-can-miss)).
 - **A server can tell it is traced** (`TracerPid`) or in the sandbox
   ([limitations.md, Detecting the sandbox](../limitations.md#detecting-the-sandbox)).
-  Open, owner-decided work on this: #176 (rename the `sandglass` user and
-  `/home/sandglass`) and #183 (a fixed, neutral container hostname for deep
-  scans, PR #246). Both are protected changes only the owner merges.
+  The container hostname is fixed since #183 (`workstation`, PR #246): no
+  random Docker id, but a public name a server can recognise. Open,
+  owner-decided work on this: #176 (rename the `sandglass` user and
+  `/home/sandglass`), a protected change only the owner merges.
 - **The five servers written blind** (#33, [results.md](../results.md#hostile-servers-written-blind-33)):
   measured before #194, caught 0 of 5, missed 5 of 5, false positives 0 in
   7 runs. Since #194 (a larger decoy home), `check_fixtures.py` measures
@@ -155,7 +156,7 @@ third-party packages.
 - [ ] Decide the open choices in [selection.md, Owner decisions](selection.md#owner-decisions):
   the npm keywords, the 12-month staleness window, `EXCLUDED_NAMES`, the
   duplicate key; and which policy templates the study uses.
-- [ ] Decide #224 (PR #248), #183 (PR #246) and #176 before the study runs,
+- [ ] Decide #224 (PR #248) and #176 before the study runs,
   so every row is scanned with the same Sandglass.
 - [ ] Run the PyPI ranking query and `scripts/select_servers.py` on the
   snapshot date ([selection.md, Running it](selection.md#running-it)), and

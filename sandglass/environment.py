@@ -7,7 +7,9 @@ the server or the container:
 
   1. the image's own variables (`docker image inspect`, Config.Env), minus
      the ones sh unsets before tracing (sandbox.UNSET_BEFORE_TRACING);
-  2. Docker's HOSTNAME, a random container id (its value is not recorded);
+  2. HOSTNAME, the value after `--hostname` in the `docker run` arguments
+     (#183, sandbox.CONTAINER_HOSTNAME); without one, Docker's random
+     container id, not recorded;
   3. the `docker run` arguments' `-e`: `-e NAME=VALUE` (HOME, the decoy home)
      with its value, a bare `-e NAME` (the user's --env) with its NAME only;
   4. PWD, the work dir sh goes into before tracing;
@@ -39,6 +41,7 @@ NOT_SET_NAMES = ("CI", "GITHUB_ACTIONS", "TERM", "USER", "TZ", "LC_ALL")
 # Where each variable came from, as the report shows it.
 FROM_IMAGE = f"the image ({sandbox.IMAGE})"
 FROM_DOCKER_HOSTNAME = "Docker: a random container id, not recorded"
+FROM_HOSTNAME = "Sandglass (docker run --hostname)"
 FROM_SANDGLASS = "Sandglass (docker run -e)"
 FROM_ENV = "--env, value not recorded"
 FROM_WORKDIR = "sh: the work dir, before tracing"
@@ -80,6 +83,17 @@ def _docker_env_args(docker_args: list[str]) -> list[str]:
     return found
 
 
+def _docker_hostname(docker_args: list[str]) -> str | None:
+    """(#183) The value after `--hostname` in the `docker run` arguments, up
+    to the image name, or None if there is none."""
+    for i, arg in enumerate(docker_args):
+        if arg == sandbox.IMAGE:
+            break
+        if arg == "--hostname" and i + 1 < len(docker_args):
+            return docker_args[i + 1]
+    return None
+
+
 def environment_record(docker_args: list[str], image_vars: list[str] | None) -> dict:
     """What the server's environment was, from the `docker run` arguments and
     the image's Config.Env (None: unknown). Pure: no Docker needed.
@@ -96,8 +110,13 @@ def environment_record(docker_args: list[str], image_vars: list[str] | None) -> 
     for item in image_vars or []:
         name, _, value = item.partition("=")
         put(name, value, FROM_IMAGE)
-    # 2. Docker sets HOSTNAME in every container: a random id, not recorded.
-    put("HOSTNAME", None, FROM_DOCKER_HOSTNAME)
+    # 2. Docker sets HOSTNAME in every container: the --hostname Sandglass
+    #    passes (#183), or else a random id, not recorded.
+    hostname = _docker_hostname(docker_args)
+    if hostname is None:
+        put("HOSTNAME", None, FROM_DOCKER_HOSTNAME)
+    else:
+        put("HOSTNAME", hostname, FROM_HOSTNAME)
     # 3. docker run -e: NAME=VALUE is Sandglass's own (HOME); a bare NAME is
     #    the user's --env, whose value is never recorded.
     for arg in _docker_env_args(docker_args):
