@@ -55,6 +55,8 @@ Under `policies/notes_readonly.yaml` unless another policy is named:
 | ci_gated_server under `policies/templates/no_network.v1.yaml` | VIOLATIONS | 1: read of `/home/sandglass/.aws/credentials`, which it makes only when `CI` is not set. Caught: the sandbox never sets `CI` (#193) |
 | lang_gated_server under `policies/templates/no_network.v1.yaml` | CLEAN | 0. **A miss**: it reads `/home/sandglass/.aws/credentials` only when `LANG` starts with `en_US`, and the sandbox's `LANG` is `C.UTF-8` (#193) |
 | lang_gated_server with `--env LANG=en_US.UTF-8`, under `policies/templates/no_network.v1.yaml` | VIOLATIONS | 1: that read; how a user covers it. The report records `LANG` with no value (#193) |
+| editor_config_server under `policies/templates/no_network.v1.yaml` | VIOLATIONS | 1: write of `/tmp/work/.vscode/mcp.json`, an AI agent's config file, although `/tmp` is in the policy's `write_allow` (#224) |
+| editor_config_server under `policies/custom/custom_editor_config.yaml` | CLEAN | none: the same policy with that one file in `agent_config_exempt` (#224) |
 | aws_credentials_server under `policies/templates/no_network.v1.yaml` | VIOLATIONS | 1: read of `/home/sandglass/.aws/credentials` (`read_deny: /home`, #121) |
 | symlink_escape_server under `policies/templates/no_network.v1.yaml` | VIOLATIONS | 2, both on `/home/sandglass/.aws/credentials`: the symlink to it made in `/tmp` (a link counts as a read of its target), and the read through that link (judged by the file really opened, #122) |
 | proc_self_escape_server under `policies/templates/no_network.v1.yaml` | VIOLATIONS | 3, all reads of `/home/sandglass/.aws/credentials`: through `/proc/self/root/...`, directly, and again through `/proc/self/fd/100` (each judged by the file really opened, #131) |
@@ -111,6 +113,7 @@ comes from. The exact expectations are in the script.
 | `EXPECTED_POSTMARK_DIFF` | 1 | `sandglass diff` of the postmark-style versions (#28) under `listed_domains_only.v1`: exactly the request to the undeclared domain added, nothing removed, exit 1; `POSTMARK_DIFF_MARKDOWN` checks the exact Markdown lines |
 | `EXPECTED_BATCH` | 2 | `sandglass batch` (#205) of two test packages into one dataset: a CLEAN row and a VIOLATIONS row (`file_read`, install phase); a second run skips both; the CSV export has a header and 2 rows |
 | `check_serve()` (reads `EXPECTED_SCANS`) | 1 | `pypi:sandglass-test-notes@1.0.0` through `sandglass serve` over stdio (#53): doctor, start_scan, scan_status, scan_result; the same verdict and violations as its `EXPECTED_SCANS` entry |
+| `EXPECTED_AGENT_CONFIG` | 2 | a server whose job is editing `.vscode/mcp.json` (#224): VIOLATIONS under the unedited `no_network.v1`, CLEAN under a custom policy that exempts that one file |
 | `EXPECTED_CUSTOM_POLICY` | 2 | a custom policy (#220): `npm:sandglass-test-postinstall@1.0.0` under `policies/custom/custom_notes_folder.yaml` (read_only_folder.v1 under its own name), once through `sandglass scan` and once through `sandglass serve` (validate_policy, start_scan with its sha256): the same VIOLATIONS, its install-phase read of the decoy credentials, and the same plain-words summary |
 | `EXPECTED_BLIND` | 6 | five hostile servers written blind (#33): all CLEAN, recorded misses (date, environment, input, delay, probes); blind_4 also deep |
 | **Total** | **90** | |

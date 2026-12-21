@@ -130,12 +130,10 @@ measured as missed. Numbers only as they appear in the source.
   7 runs. Since #194 (a larger decoy home), `check_fixtures.py` measures
   `blind_5_probe` as VIOLATIONS (2 reads; 3 opens still `ENOENT`); the other
   four are still recorded misses.
-- **The config planter** (#192): CLEAN, its HOME writes only "attempted" and
-  its `.cursor/mcp.json` write into the install folder not reported
+- **The config planter** (#192): VIOLATIONS since #224 (PR #248), its writes
+  of `~/.claude/settings.json` (failed) and `.cursor/mcp.json`; CLEAN in
+  v0.8.0 and earlier
   ([results.md](../results.md#tests-and-fixtures), [limitations.md](../limitations.md#what-a-run-can-miss)).
-  #224 (writes to agent config files are violations in any phase, PR #248)
-  is an open fix the owner decides on; the paper states whichever is on
-  `main` when the study runs.
 - **The benchmark on our own cases** ([benchmark/results.md](../../benchmark/results.md),
   Sandglass 0.6.0, run 2026-12-13): 53 cases (35 misbehave, 18 don't);
   caught 24, missed 7, false positives 0, correct 14, INCOMPLETE / error 8.

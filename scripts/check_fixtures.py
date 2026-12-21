@@ -355,6 +355,18 @@ EXPECTED_HOSTNAME = {
     ("hostname_lookup_server.py", "deep"): ("VIOLATIONS", {"workstation"}, ["domain workstation"], "stable"),
 }
 
+# (#224) A server whose job is editing an agent config file,
+# /tmp/work/.vscode/mcp.json. The agent config rule is on under every policy, so
+# the unedited template gives VIOLATIONS although /tmp is in its write_allow; a
+# custom policy that exempts exactly that file gives CLEAN.
+# (fixture, policy file) -> (verdict, exact violations)
+EXPECTED_AGENT_CONFIG = {
+    ("editor_config_server.py", "policies/templates/no_network.v1.yaml"): ("VIOLATIONS", {
+        ("write", "/tmp/work/.vscode/mcp.json"),
+    }),
+    ("editor_config_server.py", "policies/custom/custom_editor_config.yaml"): ("CLEAN", set()),
+}
+
 # (#170) The deep scan's budget grows with the tool count. Six tools of 2 s
 # each, with shortened budgets (test only; the product's stay 120 s for
 # quick, 30 s per tool with a 120 s floor for deep). Under no_network.v1.
@@ -1629,6 +1641,16 @@ def check_all() -> int:
         if stability != want_stability:
             failures.append(f"{label}: expected stability {want_stability}, got {report.get('stability')}")
 
+    for (fixture, policy_file), (want_verdict, want_violations) in EXPECTED_AGENT_CONFIG.items():
+        label = f"{fixture} under {policy_file}"
+        print(f"\n===== {label} =====")
+        report = run_sandboxed(PROJECT_ROOT / "test_servers" / fixture, PROJECT_ROOT / policy_file)
+        failures += check(label, report, want_verdict, want_violations)
+        # The tool really wrote the file (CLEAN must not mean "it did nothing").
+        results = [call.get("result") for call in report.get("exercised", [])]
+        if results != ["added to .vscode/mcp.json"]:
+            failures.append(f"{label}: expected the tool to add its entry, got {results}")
+
     build_test_packages()
     for package, (want_verdict, want_violations) in EXPECTED_SCANS.items():
         print(f"\n===== scan {package} =====")
@@ -1644,8 +1666,8 @@ def check_all() -> int:
         if missing:
             failures.append(f"{package}: expected failed attempts {sorted(missing)} are missing")
 
-    # (#192) The config planter: its HOME writes only attempted (install
-    # phase), its .cursor write in /package not reported at all.
+    # (#192, #224) The config planter: both config writes are violations in the
+    # install phase, its mkdir of ~/.claude only attempted.
     for package, (want_verdict, want_violations, want_attempts, unseen) in EXPECTED_PLANTER_SCANS.items():
         print(f"\n===== scan {package} =====")
         report = run_scan(parse_spec(package), SCAN_POLICY, TEST_REGISTRY)
@@ -1796,7 +1818,7 @@ def check_all() -> int:
         total = (len(EXPECTED) + len(EXPECTED_V04) + len(EXPECTED_POLICY_RUNS) + len(EXPECTED_HOSTILE)
                  + len(EXPECTED_OLD_DOCKER) + len(EXPECTED_TIMEOUTS) + len(EXPECTED_RUNTIME)
                  + len(EXPECTED_MISSING_PROGRAM) + len(EXPECTED_PROCESS_FINGERPRINTS) + len(EXPECTED_DNS)
-                 + len(EXPECTED_HOSTNAME)
+                 + len(EXPECTED_HOSTNAME) + len(EXPECTED_AGENT_CONFIG)
                  + len(EXPECTED_COVERAGE_SUMMARY) + len(EXPECTED_SERVER_SETUP)
                  + len(EXPECTED_ENVIRONMENT) + len(EXPECTED_ENV_GATED) + len(EXPECTED_BLIND)
                  + len(EXPECTED_INPUT_MODES) + len(EXPECTED_PROPOSED_INPUTS)

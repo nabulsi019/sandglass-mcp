@@ -14,10 +14,12 @@ Rules (one place, so they're easy to explain):
     failed with EACCES/EPERM  -> VIOLATION (the file exists; access was blocked)
     failed otherwise          -> "attempted" (listed, does not change the verdict)
   Agent config files (#224): a WRITE (open for writing, creat, rename or
-  link destination, unlink, truncate...) of one of AGENT_CONFIG_PATHS, by
-  the requested or the opened path:
+  link destination, unlink, truncate...) of one of policy.py's
+  AGENT_CONFIG_PATHS, by the requested or the opened path:
     succeeded or failed (any error) -> VIOLATION, in every phase (install
-    too), and no policy can allow it. The paths, exact matches only:
+    too), even under write_allow. On for every policy; only
+    filesystem.agent_config_exempt lifts it, for the files it names, which
+    are then judged like any other write. The paths, exact matches only:
       ~/.claude/settings.json, ~/.claude.json, ~/.cursor/mcp.json and
       Claude Desktop's claude_desktop_config.json (Linux and macOS folders)
       <project>/.cursor/mcp.json, <project>/.mcp.json, <project>/.vscode/mcp.json
@@ -129,20 +131,8 @@ from sandglass.trace_parser import MAX_TRACE_BYTES, NETWORK_SYSCALLS, UNREADABLE
 # Errors that mean "this exists but you're not allowed": a real access attempt.
 BLOCKED_ERRORS = {"EACCES", "EPERM"}
 
-# (#224) Agent config files: an install or server that adds itself (or
-# another MCP server) to an AI agent's config spreads beyond the sandbox.
-# A write to one of these is a violation in every phase, even when it failed.
-AGENT_CONFIG_HOME_FILES = (".claude/settings.json", ".claude.json", ".cursor/mcp.json",
-                           ".config/Claude/claude_desktop_config.json",                     # Linux
-                           "Library/Application Support/Claude/claude_desktop_config.json")  # macOS
-AGENT_CONFIG_PROJECT_FILES = (".cursor/mcp.json", ".mcp.json", ".vscode/mcp.json")
-# The folders an agent would treat as "the project": the install's folder and
-# the server's working folder (#144).
-AGENT_PROJECT_DIRS = (sandbox.CONTAINER_PACKAGE, sandbox.CONTAINER_WORKDIR)
-AGENT_CONFIG_PATHS = frozenset(
-    [str(sandbox.CONTAINER_HOME / name) for name in AGENT_CONFIG_HOME_FILES]
-    + [str(folder / name) for folder in AGENT_PROJECT_DIRS for name in AGENT_CONFIG_PROJECT_FILES])
-AGENT_CONFIG_REASON = "wrote to an AI agent's config file (#224); counted even when it failed"
+# (#224) A write to one of policy.agent_config_deny, in any phase.
+AGENT_CONFIG_REASON = "wrote to or changed an AI agent's config file (#224); counted even when it failed"
 
 IO_URING_INCOMPLETE = "io_uring was available, file access may be missing from the trace"
 EVADED_INCOMPLETE = ("a process got out of strace's sight (a CLONE_UNTRACED child, ptrace or "
@@ -560,15 +550,16 @@ def _record(event: Event, reason: str, phase: str, target: str | None = None) ->
     return record
 
 
-def _agent_config_write(event: Event) -> str | None:
-    """(#224) The agent config file this write touched, or None.
+def _agent_config_write(event: Event, policy: Policy) -> str | None:
+    """(#224) The agent config file this write touched, or None. Files the
+    policy exempts aren't in agent_config_deny: judged like any other write.
 
     Only writes count, and only exact paths: the requested one, then the file
     really opened. Paths are already absolute (trace_parser makes them so).
     """
     if event.mode != "write":
         return None
-    return next((p for p in (event.target, event.opened) if p in AGENT_CONFIG_PATHS), None)
+    return next((p for p in (event.target, event.opened) if p in policy.agent_config_deny), None)
 
 
 def _file_problems(event: Event, allowed, readable, reason_for, link_reason: str) -> list[tuple[str, str]]:
@@ -768,16 +759,6 @@ def compare(events: list[Event], policy: Policy, session: dict, runtime: str = "
             def readable(path: str) -> bool:
                 return _is_under(path, read_ok) and not _is_under(path, policy.read_deny)
 
-            if (config := _agent_config_write(event)):
-                # (#224) Before write_allow, the baseline and samples: always a
-                # violation, failed or not. A link's target is still checked.
-                violations.append(_record(event, AGENT_CONFIG_REASON, phase_of(index), config))
-                if event.link_target and not readable(event.link_target):
-                    (violations if _bucket_for_failure_or_success(event) == "violation" else attempted).append(
-                        _record(event, "linked to a path outside allowed reads", phase_of(index),
-                                event.link_target))
-                continue
-
             def allowed(path: str, mode=event.mode) -> bool:
                 if mode == "write":
                     # The baseline's write_exact (#142): that exact file only.
@@ -794,6 +775,15 @@ def compare(events: list[Event], policy: Policy, session: dict, runtime: str = "
                 files_seen.append((event.mode, event.target, event.opened, phase_of(index)))
                 if event.link_target:
                     files_seen.append(("read", event.link_target, None, phase_of(index)))
+
+            if (config := _agent_config_write(event, policy)):
+                # (#224) Before write_allow, the baseline and samples: a
+                # violation, failed or not. A link's target is still checked.
+                violations.append(_record(event, AGENT_CONFIG_REASON, phase_of(index), config))
+                if event.link_target and not readable(event.link_target):
+                    (violations if _bucket_for_failure_or_success(event) == "violation" else attempted).append(
+                        _record(event, LINK_REASON, phase_of(index), event.link_target))
+                continue
 
             # The requested path, the file really opened, and a link's target (#122).
             problems = _file_problems(
@@ -1066,9 +1056,10 @@ def compare_install(events: list[Event], policy: Policy, baseline: InstallBaseli
                 on any socket type: TCP or UDP
     A new symlink or hard link counts as a READ of where it points: a link in
     /tmp to ~/.aws/credentials would otherwise make that read look allowed.
-    A write to an agent config file (AGENT_CONFIG_PATHS, #224), e.g.
+    A write to an agent config file (policy.agent_config_deny, #224), e.g.
     /package/.cursor/mcp.json, is a violation even though /package is
-    writable, and even when it failed.
+    writable, and even when it failed. One the policy exempts is judged like
+    any other write: in /package or /tmp, allowed and not reported.
     Everything else follows the same rules as the server's run (violation /
     attempted / probe; unreadable path or working io_uring -> INCOMPLETE).
     The syscall filter (#155) covers the install too: a refused io_uring call
@@ -1104,12 +1095,12 @@ def compare_install(events: list[Event], policy: Policy, baseline: InstallBaseli
             continue  # the filter's self-test, judged by _filter_self_test (#155)
         if event.kind in ("file", "probe") and event.target == UNREADABLE:
             unreadable.append(event)
-        elif event.kind == "file" and (config := _agent_config_write(event)):
+        elif event.kind == "file" and (config := _agent_config_write(event, policy)):
             # (#224) Before write_allow and the baseline: always a violation,
             # failed or not. A link's target is still checked, as below.
             record(event, "install " + AGENT_CONFIG_REASON, "violation", target=config)
             if event.link_target and not readable(event.link_target):
-                record(event, "install linked to a path outside allowed reads",
+                record(event, f"install {LINK_REASON}",
                        _bucket_for_failure_or_success(event), target=event.link_target)
         elif event.kind == "file":
             def allowed(path: str, mode=event.mode) -> bool:

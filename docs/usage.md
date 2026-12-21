@@ -1116,7 +1116,10 @@ becomes one JSON line appended to the dataset (default
 next scan starts. A row's key is (spec, the policy file's sha256, depth,
 inputs): running the same command again skips every row whose key is already
 in the dataset, so a stopped batch carries on where it stopped. An edited
-policy has a new sha256 and is scanned again. An INCOMPLETE row counts as
+policy has a new sha256 and is scanned again. The Sandglass version isn't
+part of the key: rows from v0.8.0 or earlier were judged without the agent
+config rule (#224), so start a new dataset file rather than resuming one of
+those. An INCOMPLETE row counts as
 done; `--retry-incomplete` scans again the rows whose latest row is
 INCOMPLETE and appends a new row, so a key can have several rows: the
 latest one is the one that counts. A last line cut off by an interrupted
