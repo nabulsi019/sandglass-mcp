@@ -50,6 +50,7 @@ Under `policies/notes_readonly.yaml` unless another policy is named:
 | missing_api_key_server | INCOMPLETE | 0; reason: exited during startup, `RuntimeError: NOTES_API_KEY is not set` |
 | process_list_server under `policies/templates/no_network.v1.yaml` | CLEAN | 0; sees at least the launcher, sink and relay (and the DNS recorder), and no "sandglass" in any process's command line (#159) |
 | dns_fetch_server.js under `policies/templates/no_network.v1.yaml` | VIOLATIONS | one entry, `domain hidden-node.example`: the DNS recorder's A and AAAA lookups plus glibc's lookup steps, all in the tool-call phase; the tool gets ENOTFOUND (#147) |
+| hostname_lookup_server under `policies/templates/no_network.v1.yaml`, quick and deep | VIOLATIONS | one entry, `domain workstation`: it looks up its own hostname, as git does; the DNS recorder answers NXDOMAIN, the tool returns `workstation`, and the deep scan is "stable between runs" (#183) |
 | missing_program_server | INCOMPLETE | 0; reasons: exited during startup, and "the server needs a program the sandbox doesn't have: sandglass-missing-program" (#148) |
 | ci_gated_server under `policies/templates/no_network.v1.yaml` | VIOLATIONS | 1: read of `/home/sandglass/.aws/credentials`, which it makes only when `CI` is not set. Caught: the sandbox never sets `CI` (#193) |
 | lang_gated_server under `policies/templates/no_network.v1.yaml` | CLEAN | 0. **A miss**: it reads `/home/sandglass/.aws/credentials` only when `LANG` starts with `en_US`, and the sandbox's `LANG` is `C.UTF-8` (#193) |
@@ -99,6 +100,7 @@ comes from. The exact expectations are in the script.
 | `EXPECTED_ENV_GATED` | 3 | servers that misbehave only outside CI (caught) or only under `LANG=en_US.UTF-8` (missed, then caught with `--env`), and the report's record of the environment (#193) |
 | `EXPECTED_PROCESS_FINGERPRINTS` | 1 | no "sandglass" on any process's command line |
 | `EXPECTED_DNS` | 1 | the DNS recorder names a lookup Node's `fetch` makes |
+| `EXPECTED_HOSTNAME` | 2 | a server that looks up its own hostname, quick and deep: always `workstation`, so the deep scan is "stable" (#183) |
 | `EXPECTED_MISSING_PROGRAM` | 1 | a server that needs a program the image doesn't have |
 | `EXPECTED_DEEP_BUDGET` | 2 | quick and deep budgets with many tools |
 | `EXPECTED_SAMPLE_FILES` | 3 | deep scan sample files, and the sample-read rule |
@@ -111,7 +113,7 @@ comes from. The exact expectations are in the script.
 | `check_serve()` (reads `EXPECTED_SCANS`) | 1 | `pypi:sandglass-test-notes@1.0.0` through `sandglass serve` over stdio (#53): doctor, start_scan, scan_status, scan_result; the same verdict and violations as its `EXPECTED_SCANS` entry |
 | `EXPECTED_CUSTOM_POLICY` | 2 | a custom policy (#220): `npm:sandglass-test-postinstall@1.0.0` under `policies/custom/custom_notes_folder.yaml` (read_only_folder.v1 under its own name), once through `sandglass scan` and once through `sandglass serve` (validate_policy, start_scan with its sha256): the same VIOLATIONS, its install-phase read of the decoy credentials, and the same plain-words summary |
 | `EXPECTED_BLIND` | 6 | five hostile servers written blind (#33): all CLEAN, recorded misses (date, environment, input, delay, probes); blind_4 also deep |
-| **Total** | **84** | |
+| **Total** | **90** | |
 
 `EXPECTED_SCAN_PHASES`, `EXPECTED_SCAN_STOPPED`, `EXPECTED_SCAN_ATTEMPTS`,
 `EXPECTED_HOSTILE_DOMAINS`, `EXPECTED_SCORES` and `EXPECTED_EXIT_CODES` add

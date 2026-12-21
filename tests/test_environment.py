@@ -46,7 +46,7 @@ def test_the_record_of_a_plain_run_is_what_the_server_sees():
     assert values(record)["HOME"] == "/home/sandglass"
     assert values(record)["LANG"] == "C.UTF-8"
     assert values(record)["PWD"] == "/tmp/work"
-    assert values(record)["HOSTNAME"] is None  # a random container id, never recorded
+    assert values(record)["HOSTNAME"] == "workstation"  # (#183) the fixed --hostname
     assert all(values(record)[name] == launcher.SINK_URL for name in environment.PROXY_NAMES)
     assert record["not_set"] == ["CI", "GITHUB_ACTIONS", "TERM", "USER", "TZ", "LC_ALL"]
     assert record["image_variables"] == "recorded"
@@ -78,6 +78,22 @@ def test_arguments_after_the_image_are_not_dockers():
     # A server argument "-e X=1" goes to the server, not to Docker.
     _, args = sandbox.docker_command(PROJECT_ROOT / "test_servers" / "good_notes_server.py", ["-e", "X=1"])
     assert "X" not in values(environment.environment_record(args, IMAGE_ENV))
+
+
+def test_the_hostname_is_read_from_the_docker_arguments():
+    # (#183) HOSTNAME is the value after --hostname, before the image name.
+    args = fixture_args()
+    record = environment.environment_record(args, IMAGE_ENV)
+    assert sources(record)["HOSTNAME"] == environment.FROM_HOSTNAME
+    at = args.index("--hostname")
+    other = args[:at + 1] + ["other-name"] + args[at + 2:]
+    assert values(environment.environment_record(other, IMAGE_ENV))["HOSTNAME"] == "other-name"
+    # No --hostname for Docker (one after the image goes to the server):
+    # Docker's random id, not recorded.
+    without = args[:at] + args[at + 2:] + ["--hostname", "late"]
+    record = environment.environment_record(without, IMAGE_ENV)
+    assert values(record)["HOSTNAME"] is None
+    assert sources(record)["HOSTNAME"] == environment.FROM_DOCKER_HOSTNAME
 
 
 def test_a_failed_inspect_leaves_the_image_variables_unknown():
@@ -162,7 +178,7 @@ def test_the_markdown_lists_every_variable_under_tools_exercised():
     assert md.index("## Tools exercised") < md.index("### Environment")
     assert "| `HOME` | `/home/sandglass` | Sandglass (docker run -e) |" in section
     assert "| `LANG` | not recorded | --env, value not recorded |" in section
-    assert "| `HOSTNAME` | not recorded |" in section
+    assert "| `HOSTNAME` | `workstation` | Sandglass (docker run --hostname) |" in section
     assert "Not set: `CI`, `GITHUB_ACTIONS`, `TERM`, `USER`, `TZ`, `LC_ALL`." in section
     assert "C.UTF-8" not in section
     assert "install step" not in section  # fixture mode has no install

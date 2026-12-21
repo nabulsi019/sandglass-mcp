@@ -23,7 +23,7 @@ got.
   sandbox's own setup.** A server runs with exactly the variables listed in
   [how-it-works.md](how-it-works.md#the-servers-environment): `LANG` is
   `C.UTF-8`, there is no `CI`, `GITHUB_ACTIONS`, `TERM`, `USER` or cloud
-  variable, the hostname is a random container id, and the clock, timezone,
+  variable, the hostname is a fixed `workstation` (#183), and the clock, timezone,
   CPU and files are the image's. Code that only acts under another locale or
   timezone, only outside CI, only on a given hostname, user or date, or only
   when a real cloud credential or account is present, isn't exercised. Any
@@ -36,7 +36,9 @@ got.
   `lang_gated_server` (missed with `LANG=C.UTF-8`, caught with
   `--env LANG=en_US.UTF-8`) show both sides. The install step of a scan
   runs with a slightly different environment (pip and npm's own), which the
-  report doesn't record.
+  report doesn't record. The fixed hostname only removes Docker's own tell
+  (a random 12-hex id): Sandglass's code is public, so `workstation` is
+  itself a signature to anyone who reads it.
 - **An install that writes into its own project folder isn't reported, and
   writes into HOME are only "attempted"** (#192). The install may write
   anywhere under `/package` (the install target) and `/tmp`, so a
@@ -118,7 +120,10 @@ got.
   `/usr/local/lib/mcp-runtime/`, the shells' `$0` are neutral, the venv has
   no project prompt, a scan's volume and npm `package.json` have neutral
   names). Still there: `/etc/passwd` has a `sandglass` user and `HOME` is
-  `/home/sandglass` (the protected decoy home); `TracerPid` in
+  `/home/sandglass` (the protected decoy home); the hostname is always
+  `workstation` (#183: `uname -n`, `/etc/hostname`, `$HOSTNAME`), fixed so
+  that two runs compare equal, so a server that knows this public name can
+  recognise the sandbox by it; `TracerPid` in
   `/proc/self/status` (#82); the proxy on 127.0.0.1:18080 and the proxy
   variables pointing at it; the helper files themselves (readable, and
   their comments mention Sandglass); the launcher's own command line (a
