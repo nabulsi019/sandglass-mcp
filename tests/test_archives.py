@@ -294,6 +294,9 @@ def record(text: str) -> bytes:
     (FIRST + raw_extra(b"L", b"") + header("package/a") + END, EXTRA),
     (FIRST + raw_extra(b"K", b"\0") + header("package/l", b"2", linkname="a") + END, EXTRA),
     (FIRST + raw_extra(b"K", b"a\0b") + header("package/l", b"2", linkname="a") + END, EXTRA),
+    # Every member has a name.
+    (FIRST + pax(path="") + header("package/d/", size=5) + content(b"hello") + END, "a member without a name"),
+    (FIRST + pax(path="/") + header("package/a") + END, "a member without a name"),
     # A PAX size is plain digits.
     (FIRST + pax(size="1_0") + header("package/a") + content(b"x" * 10) + END, EXTRA),
     (FIRST + pax(size="+5") + header("package/a") + content(b"hello") + END, EXTRA),

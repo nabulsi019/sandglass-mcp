@@ -534,6 +534,8 @@ def _own_headers(member: tarfile.TarInfo, blocks: list[bytes]) -> tuple[list[str
     if (kinds not in EXTRA_HEADERS or not all(_whole_records(*pair) for pair in extra)
             or not (size.isascii() and size.isdigit())):
         return [], [], "described by extra headers that programs read differently"
+    if not member.name:
+        return [], [], "a member without a name"
     pax_name, pax_target = member.pax_headers.get("path"), member.pax_headers.get("linkpath")
     names, targets, own = [member.name], [member.linkname], blocks[-1]
     if pax_name:
