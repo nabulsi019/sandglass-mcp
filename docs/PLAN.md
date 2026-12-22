@@ -41,8 +41,8 @@ run 3, which merged them. Two run-2 items listed above as
 protected were merged as the owner decided: #229 (#194, the larger decoy
 home, approved by the owner for merging) and #239 (#184, the owner's
 option 1: the observation marker kept, only its deprecation warning
-silenced). Run 3 left one such PR open for the owner: #292 (#261 and #268).
-He merged it after v0.9.0.
+silenced). Run 3 prepared one more such PR, #292 (#261 and #268). It is
+protected: only the owner merges it.
 
 **Release status:** v0.9.0 is on `main` once #277's PR is merged (v0.8.0:
 PR #256, merged 2026-12-14). The last tag is v0.5.1; v0.6.0 to v0.9.0 wait
@@ -236,7 +236,7 @@ merged PR, or in the PR that completes it (#277's first line).
 - [x] #176: the sandbox user is `user`, its home `/home/user` (#254).
 
 **A hostile package or server:**
-- [x] #258: every page of `tools/list` is read; a hostile schema costs a normal scan only that tool's input, and broken package metadata is INCOMPLETE, not a crash (#284; also closes #240, #245). A file of proposed inputs can still hang on such a schema: that part is in #292, below.
+- [x] #258: every page of `tools/list` is read; a hostile schema costs a normal scan only that tool's input, and broken package metadata is INCOMPLETE, not a crash (#284; also closes #240, #245). The time limit for checking proposed inputs is in #292, below.
 - [x] #259: text from a package, a server or a trace is cleaned before the terminal, the Markdown report and the CSV (#289).
 - [x] #262: web addresses in path-like arguments of proposed inputs are refused, as #206's plan said (#279).
 - [x] #266: limits on processes, memory, CPUs and temp folder sizes for every container; a run that may have reached one is INCOMPLETE (#285).
@@ -263,7 +263,7 @@ merged PR, or in the PR that completes it (#277's first line).
 - [ ] The `v0.9.0` tag: the owner's step.
 
 **Left open:**
-- [x] #261 and #268, PR #292: archive checks by file kind, limits on what a package can make the host do, and the filter self-test in the download and clone containers. Protected, so the owner merged it himself, after v0.9.0.
+- [x] #261 and #268, PR #292: archive checks by file kind, limits on what a package can make the host do, and the filter self-test in the download and clone containers. Protected: only the owner merges it.
 - [ ] #269: strace reads some path arguments before the kernel does, so a thread could change them in between (in limitations.md).
 - [ ] #270: ask for `noexec` on the install container's `/tmp` instead of relying on Docker's default (protected), or close it.
 - [ ] #278: an agent config file put in place by renaming or linking its folder isn't reported (in limitations.md).
