@@ -245,6 +245,10 @@ Exit code: 0 valid (even with warnings), 2 invalid (`invalid: <the exact
 error>`). A YAML error gives only the problem and its line and column,
 never the file's text.
 
+A policy can't use YAML aliases (`*name`) or merge keys (`<<`) (#300): a few
+nested ones can stand for more content than a machine can hold. Such a file is
+invalid; write each list out where it is used.
+
 **The warnings.** One per risky line, naming it:
 
 | Line | Why it's risky |

@@ -722,8 +722,13 @@ line of the policy; no policy can allow tracing evasion.
 - **The trace must be there.** It is looked for next to the report, in
   `trace/<report name>/`; the committed `examples/` have none. First the
   trace is judged with the report's own policy: if that doesn't give the
-  report's own result (an edited file, another run's trace, or a report made
-  by a Sandglass version with other rules), nothing is scored.
+  report's own verdict, violations, attempts, probes, domains, DNS names and
+  event counts (another run's trace, an edit to one of these, or a report made
+  by a Sandglass version with other rules), nothing is scored. **Everything
+  else in the report is taken as it is written**: the trace doesn't hold the
+  tools, the calls, the sample files that were passed in or the server's path.
+  An edit there is not noticed and can change the score, so score only reports
+  you made yourself.
 
 | Exit code | Meaning |
 |---|---|

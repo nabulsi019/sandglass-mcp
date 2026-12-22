@@ -95,6 +95,25 @@ def test_what_sandglass_sent_decides_nothing():
     assert error_class(f"{long}: no such file", arguments={"path": long}) == "rejected_input"
 
 
+def test_exactly_500_characters_are_judged():
+    assert error_class("a" * 492 + " invalid") == "rejected_input"
+    assert error_class("a" * 493 + " invalid") == "returned_error"  # cut to "invali"
+
+
+def test_names_and_values_of_under_3_characters_are_not_removed():
+    assert error_class("no such file", arguments={"a": "no"}) == "rejected_input"
+    assert error_class("not found", arguments={"a": "not"}) == "returned_error"
+
+
+def test_a_setup_phrase_comes_before_a_failed_lookup():
+    assert error_class("API key check failed: getaddrinfo ENOTFOUND x.example") == "needed_setup"
+
+
+def test_each_call_keeps_its_variant():
+    x = record([call("OK", "a", "t", variant="described"), call("ERROR", "b", "t", variant="edge-long"), call("OK")])
+    assert [c["variant"] for c in x["by_call"]] == ["described", "edge-long", None]
+
+
 def test_only_the_start_of_a_huge_text_is_read():
     assert error_class("a " * 200 + "invalid") == "rejected_input"
     assert error_class("a " * 1_000_000 + "invalid") == "returned_error"
