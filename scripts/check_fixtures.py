@@ -833,6 +833,8 @@ def batch_failures() -> list[str]:
                 if row["schema"] != 3 or row["score_formula"] != score.FORMULA:
                     failures.append(f"batch {spec}: expected schema 3, formula {score.FORMULA}, got "
                                     f"{row['schema']}, {row['score_formula']}")
+                if (row["exercise"] or {}).get("tools_ran") != 1:  # (#272) each has one tool, and it ran
+                    failures.append(f"batch {spec}: expected 1 tool that ran, got {row['exercise']}")
                 if spec in EXPECTED_SCORES and row["score"] != EXPECTED_SCORES[spec]:
                     failures.append(f"batch {spec}: expected score {EXPECTED_SCORES[spec]}, got {row['score']}")
                 # (#264) The image that ran it, and a first scan is not a retry.

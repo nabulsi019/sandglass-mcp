@@ -183,6 +183,24 @@ def exercise(session: dict, status_of: Callable[[dict], str]) -> dict:
     }
 
 
+# The dataset's `exercise` field (batch.py): the report's numbers only, flat,
+# one CSV column each. No level: it is level(ran, total) of the row's coverage.
+ROW_NUMBERS = ("rules", *(f"tools_{name}" for name in TOOL_CLASSES), "tools_say_error",
+               *(f"calls_{name}" for name in CALL_CLASSES), "calls_say_error")
+
+
+def row_numbers(r: dict) -> dict | None:
+    """The report's exercise record as ROW_NUMBERS; None if it has none (a
+    report from before #272), so "not recorded" is never read as 0."""
+    x = r.get("exercise")
+    if not x:
+        return None
+    return {"rules": x["rules"], **{f"tools_{name}": x["tools"][name] for name in TOOL_CLASSES},
+            "tools_say_error": x["tools_say_error"],
+            **{f"calls_{name}": x["calls"][name] for name in CALL_CLASSES},
+            "calls_say_error": x["calls_say_error"]}
+
+
 # ---------------------------------------------------------------------------
 # The report's lines (shared by the Markdown and the HTML)
 # ---------------------------------------------------------------------------

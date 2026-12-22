@@ -1223,7 +1223,7 @@ to resume` (or, if the image changed, that it is not a resume).
 
 | Field | What it holds |
 |---|---|
-| `schema` | the row format: 3 since #264 (which added `image_digest`, `image_kind` and `retries`), 2 since #209 (which filled in `score` and added `score_formula`); rows of schema 1, 2 and 3 are all read |
+| `schema` | the row format: 3 since #264 (which added `image_digest`, `image_kind` and `retries`; #272 added `exercise`), 2 since #209 (which filled in `score` and added `score_formula`); rows of schema 1, 2 and 3 are all read |
 | `package` | the spec as given, e.g. `npm:sandglass-test-notes@1.0.0` |
 | `ecosystem`, `name`, `version` | the spec's parts (for `github:`, `owner/repo` and the commit) |
 | `policy` | the policy file's path as given |
@@ -1255,6 +1255,7 @@ to resume` (or, if the image changed, that it is not a resume).
 | `image_digest` | which sandbox image ran the scan, `sha256:...` (part of the key; see `image_kind`). Not in rows of schema 1 and 2 |
 | `image_kind` | `published`: `image_digest` is the registry digest recorded for this version. `local`: it is the local image id, not a registry digest. Not in rows of schema 1 and 2 |
 | `retries` | how many rows of the same key came before this one: 0 for the first scan, 1 after one `--retry-incomplete`. A scan stopped by a sandbox error wrote no row, so it isn't counted. Not in rows of schema 1 and 2 |
+| `exercise` | the [exercise rate](#exercise-rate-272)'s numbers: `rules`, how many tools and calls fell in each class (`tools_ran`, `tools_needed_setup`, ..., `calls_no_usable_answer`), `tools_say_error` and `calls_say_error`. The level isn't stored: it follows from `coverage`'s `ran` and `total`. Not in rows from before #272 |
 
 **CSV.** `sandglass batch export <file.jsonl>` writes every row, in order,
 to `<file>.csv` (or `--output`), without Docker and without changing the

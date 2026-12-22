@@ -189,6 +189,14 @@ def test_says_error_is_shown_next_to_the_level():
     assert any("tools that only gave such answers: 1" in line for line in exercise.counts(x))
 
 
+def test_the_dataset_row_holds_the_same_numbers_and_no_text():
+    r = report("not logged in")
+    numbers = exercise.row_numbers(r)
+    assert tuple(numbers) == exercise.ROW_NUMBERS and all(type(n) is int for n in numbers.values())
+    assert (numbers["tools_ran"], numbers["tools_needed_setup"], numbers["calls_needed_setup"]) == (1, 1, 1)
+    assert exercise.row_numbers({"verdict": "CLEAN"}) is None
+
+
 def test_a_report_from_before_272_renders_without_it():
     r = report("it broke")
     old = copy.deepcopy(r)

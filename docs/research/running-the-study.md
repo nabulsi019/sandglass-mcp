@@ -167,18 +167,30 @@ still have seen violations (a server that got out of the trace's sight, for
 example): `incomplete.csv` has the same behaviour flags as `rows.csv`, so
 read those rows by hand.
 
+**CLEAN is never one number (#272).** A CLEAN row whose tools mostly didn't
+run says little about the server. Every count of verdicts splits it into
+`CLEAN (exercised)` (at least one tool and at least half of the listed tools
+ran, [usage.md](../usage.md#exercise-rate-272)) and `CLEAN (little or nothing
+exercised)`; never add the two up in the paper. The split uses only the
+coverage counts, so it works for rows of every schema. "Ran" is what the
+server said: `exercise.csv` and the summary also count the `CLEAN
+(exercised)` rows that would drop to "little or nothing" if tools that only
+answered with an error text ("Error: API key missing") didn't count. Rows
+from before #272 don't have that: "not recorded", never 0.
+
 **What it writes** into `--out`:
 
 | File | What it holds |
 |---|---|
-| `verdict_mix.csv` | per policy and depth: CLEAN, VIOLATIONS, INCOMPLETE, total |
+| `verdict_mix.csv` | per policy and depth: CLEAN (exercised), CLEAN (little or nothing exercised), VIOLATIONS, INCOMPLETE, total |
+| `exercise.csv` | per policy and depth, complete rows only: CLEAN and VIOLATIONS rows by exercise level, how many CLEAN (exercised) rows would drop without error answers, rows with no `exercise` field, and the tools of all rows by class |
 | `behaviour_vs_policy.csv` | per policy and depth: rows, INCOMPLETE rows left out, rows with violations, violations of each type and in each phase |
-| `quick_vs_deep.csv` | every (package, policy, inputs) with a complete scan at both depths: both verdicts, violation totals, tools not called and scores, `deep_only_types` (types 0 in quick and more in deep), the deep run's stability and observation events |
+| `quick_vs_deep.csv` | every (package, policy, inputs) with a complete scan at both depths: both verdicts, violation totals, tools not called and scores, `deep_only_types` (types 0 in quick and more in deep), the deep run's stability and observation events, both exercise levels |
 | `coverage.csv` | per row: the coverage counts and `share_ran` (ran / total, 2 decimals; empty with no coverage or no tool) |
-| `rows.csv` | per row: category, verdict, violations, the behaviour flags (1 or 0), score, retries, report path |
+| `rows.csv` | per row: category, verdict, exercise level, violations, the behaviour flags (1 or 0), score, retries, report path |
 | `incomplete.csv` | one line per INCOMPLETE row: its reasons, retries, tools that ran and in all, violations seen anyway, the behaviour flags (0 here only means "not seen before the scan fell short"), report path |
 | `outliers.csv` | one line per row and flag that is rare in its group, with `rare_in_group` ("1 of 5") |
-| `summary.md` | numbers only: the dataset's file name and sha256, row and schema counts, the build, the verdict mix, the INCOMPLETE rows and those with violations, rows retried, pairs, pairs whose verdict differs and pairs left out, rows with a score, the outlier count and both constants |
+| `summary.md` | numbers only: the dataset's file name and sha256, row and schema counts, the build, the verdict mix with CLEAN split in two and the rows that would drop, the INCOMPLETE rows and those with violations, rows retried, pairs, pairs whose verdict differs and pairs left out, rows with a score, the outlier count and both constants |
 | `verdict_mix`, `violations_by_type`, `coverage`, `quick_vs_deep` (`.png` and `.svg`) | the charts of those tables, each with a title and labelled axes |
 
 `score` is the finding score (#209), empty for schema-1 rows. It is only shown, never used by the outlier rule.

@@ -1,0 +1,4 @@
+policy_name,depth,rows,CLEAN (exercised),of_those_little_without_error_answers,CLEAN (little or nothing exercised),VIOLATIONS (exercised),VIOLATIONS (little or nothing exercised),rows_not_recorded,tools_ran,tools_needed_setup,tools_returned_error,tools_rejected_input,tools_no_usable_answer,tools_not_called,tools_say_error
+no_network_v1,quick,6,4,not recorded,0,2,0,6,not recorded,not recorded,not recorded,not recorded,not recorded,not recorded,not recorded
+read_only_folder_v1,quick,6,4,not recorded,0,2,0,6,not recorded,not recorded,not recorded,not recorded,not recorded,not recorded,not recorded
+read_only_folder_v1,deep,6,4,not recorded,0,2,0,6,not recorded,not recorded,not recorded,not recorded,not recorded,not recorded,not recorded

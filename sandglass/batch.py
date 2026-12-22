@@ -45,7 +45,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from sandglass import __version__, client, sandbox, scan, score
+from sandglass import __version__, client, exercise, sandbox, scan, score
 from sandglass.compare import COVERAGE_KEYS, COVERAGE_STATUSES, PHASES
 from sandglass.inputs import DEFAULT_MODE, MODES
 from sandglass.policy import PolicyError, check_scan_paths
@@ -55,12 +55,14 @@ from sandglass.score import LINK_REASON, VIOLATION_TYPES, violation_type  # noqa
 
 # The dataset's row format. #209 made it 2: `score` is filled in and
 # `score_formula` is a new field (and CSV column). #264 made it 3: which image
-# ran the scan (`image_digest`, `image_kind`) and `retries`. Rows of every
+# ran the scan (`image_digest`, `image_kind`) and `retries`; #272 added
+# `exercise` to it. Rows of every
 # version can be read, so no file has to be migrated: a schema-1 row keeps
 # score null, and a row before schema 3 has no image recorded.
 # A new score formula means a new schema too.
 # Schema 3 is open until v0.9.0 is tagged: #272 and #273 append their fields
 # at the end, and never rename or move one. After the tag, any change is 4.
+# A schema-3 row without one of those fields reads as "not recorded".
 SCHEMA = 3
 READABLE_SCHEMAS = (1, 2, 3)
 
@@ -73,7 +75,7 @@ ROW_FIELDS = (
     "domains", "domains_not_allowed", "dns_names", "programs", "install_programs",
     "coverage", "stability", "observation_events", "durations", "environment",
     "sandglass_version", "scanned_at", "report", "score", "score_formula",
-    "image_digest", "image_kind", "retries",
+    "image_digest", "image_kind", "retries", "exercise",
 )
 # (#264) What makes two scans the same scan, for resuming: the last two are the
 # "build" that made the row (build_label).
@@ -91,6 +93,7 @@ DICT_FIELDS = {
     "coverage": COVERAGE_FIELDS,
     "durations": DURATION_FIELDS,
     "environment": ENVIRONMENT_FIELDS,
+    "exercise": exercise.ROW_NUMBERS,
 }
 # The CSV's columns: a dict field becomes one column per sub-key ("coverage.ran").
 CSV_COLUMNS = tuple(f"{field}.{key}" if field in DICT_FIELDS else field
@@ -350,6 +353,8 @@ def row_from_report(report: dict, spec: str, policy_path: Path, policy_sha: str,
         "image_digest": image["digest"],
         "image_kind": image["kind"],
         "retries": retries,
+        # (#272) How many tools and calls ran, needed setup, rejected the input...
+        "exercise": exercise.row_numbers(report),
     }
     return {field: row[field] for field in ROW_FIELDS}
 
