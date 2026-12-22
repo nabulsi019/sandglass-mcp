@@ -31,12 +31,16 @@ judged is in [policies.md](policies.md).
 ## Setup
 
 Requires [uv](https://docs.astral.sh/uv/) and, for the sandbox, Docker
-(OrbStack or Docker Desktop on macOS).
+(OrbStack or Docker Desktop on macOS). From a checkout
+([README](../README.md#install-and-first-scan)):
 
 ```bash
 uv sync
-docker build -t sandglass-sandbox .   # rebuild only when dependencies change
+docker build -t sandglass-sandbox .
 ```
+
+Rebuild the image when the dependencies, the Dockerfile, `sandbox/`,
+`scripts/build_samples.py` or a helper in `sandglass/` change.
 
 The image installs the project's locked dependencies (`uv.lock`) into
 `/opt/venv` **inside the image**. Your macOS `.venv` is never mounted.
@@ -52,7 +56,7 @@ Once a version is published to PyPI (the owner's step, see
 [release.md](release.md#pypi)), `pip install sandglass-mcp` gives the
 `sandglass` command without a checkout (#51). It still needs Docker. Then:
 
-- `sandglass scan` and `sandglass diff` work as above. The image comes from
+- `sandglass scan` and `sandglass diff` work as described below. The image comes from
   its recorded digest, or Sandglass prints the build command.
 - Reports go to `reports/` in the folder you run Sandglass from (in a
   checkout they stay in the checkout's `reports/`).
@@ -637,7 +641,8 @@ nothing added or removed.
 `sandglass-test-postmark` is an npm test package (#28): an email server whose
 2.0.0 also sends a copy of the (fake) message to `copy.example`, a domain it
 never declared. Diffed under the `listed_domains_only.v1` template (which
-allows only `api.example.com`), from the local test registry:
+allows only `api.example.com`), from the local test registry. Build the test
+packages first: `uv run python scripts/build_test_packages.py`.
 
 ```bash
 uv run sandglass diff npm:sandglass-test-postmark@1.0.0 npm:sandglass-test-postmark@2.0.0 \
@@ -788,7 +793,7 @@ of the reports. You decide.
 To add the server to Claude Code, from a checkout:
 
 ```bash
-claude mcp add sandglass -- uv run --directory <path to the repo> sandglass serve
+claude mcp add sandglass -- uv run --directory "$PWD" sandglass serve
 ```
 
 or, with Sandglass installed from the wheel (`pip install sandglass-mcp`):
@@ -891,7 +896,7 @@ Use **one** of these two setups, not both:
   (`uv run --directory <checkout> sandglass serve`, found from the plugin's
   own folder), so it only works inside a clone of this repo.
 - **(b) `claude mcp add` + the project skill.** Add the server as shown
-  above (`claude mcp add sandglass -- uv run --directory <path to the repo>
+  above (`claude mcp add sandglass -- uv run --directory "$PWD"
   sandglass serve` from a checkout, or `claude mcp add sandglass --
   sandglass serve` with the wheel). Claude Code finds the skill in
   `.claude/skills/sandglass-scan/` when it runs inside the checkout; with
@@ -899,7 +904,7 @@ Use **one** of these two setups, not both:
 
 Example, with our own test packages: build them first, and give the server
 `--registry-dir` (with setup (b):
-`claude mcp add sandglass -- uv run --directory <path to the repo> sandglass serve --registry-dir test_packages/dist`):
+`claude mcp add sandglass -- uv run --directory "$PWD" sandglass serve --registry-dir test_packages/dist`):
 
 ```bash
 uv run python scripts/build_test_packages.py
@@ -988,10 +993,12 @@ uv run sandglass scan pypi:excel-mcp-server@2.2.2 --policy policies/templates/no
 uv run sandglass scan pypi:mcp-server-sqlite@2025.4.25 --policy policies/templates/no_network.v1.yaml \
     --server-arg=--db-path --server-arg /tmp/work/test.db
 uv run sandglass scan npm:@modelcontextprotocol/server-memory@2.0.0 --policy policies/templates/no_network.v1.yaml \
-    --env MEMORY_FILE_PATH=/tmp/work/memory.jsonl   # must be absolute: relative is the package folder
+    --env MEMORY_FILE_PATH=/tmp/work/memory.jsonl
 uv run sandglass scan pypi:arxiv-mcp-server@0.8.2 --policy policies/templates/no_network.v1.yaml \
     --server-arg=--storage-path --server-arg /tmp/work/papers
 ```
+
+`MEMORY_FILE_PATH` must be absolute: a relative path is in the package folder.
 
 ## Tool inputs
 

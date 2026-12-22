@@ -18,9 +18,11 @@ other MCP scanners, in one table: [results.md](results.md).
 
 ```bash
 docker build -t sandglass-sandbox .
-uv run python scripts/benchmark.py run     # about as long as check_fixtures.py's server runs
+uv run python scripts/benchmark.py run
 uv run python scripts/benchmark.py table
 ```
+
+`run` takes about as long as the server runs of `check_fixtures.py`.
 
 `scripts/benchmark.py` never downloads, installs or runs another scanner,
 and never contacts a network. The other tools' columns stay empty until

@@ -198,8 +198,8 @@ got.
   other file.
 - **A server can tell it's in the sandbox** in other cheap ways too (#159).
   Removed so far: Sandglass's name in the environment (#146) and on every
-  command line (the launcher, sink and relay are files in the image at
-  `/usr/local/lib/mcp-runtime/`, the shells' `$0` are neutral, the venv has
+  command line (the launcher, sink, relay and DNS recorder are files in the
+  image at `/usr/local/lib/mcp-runtime/`, the shells' `$0` are neutral, the venv has
   no project prompt, a scan's volume and npm `package.json` have neutral
   names), in `/etc/passwd`, `/etc/group` and `$HOME` (the sandbox user is
   `user`, its home `/home/user`), and in the decoy files' text (#176). Still
