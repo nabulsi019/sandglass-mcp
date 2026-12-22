@@ -293,7 +293,12 @@ What happens (`sandglass/scan.py`):
    a symlink or hard link leading outside the archive, or is a device or
    fifo, or if the archive has more than 20,000 files or more than 500 MB
    once unpacked (`MAX_ARCHIVE_FILES` / `MAX_ARCHIVE_BYTES` in
-   `sandglass/scan.py`). Sandglass's own reads from an archive
+   `sandglass/scan.py`). What the file must be decides how it is read (#261):
+   a `.whl` is a zip, everything else a tar, plain or gzip. A tar is also
+   refused if it can be read as a zip file, if its headers need more than
+   1 MB for one member or 50 MB in all, if a member's headers name it in more
+   than one way or don't fit its type, or if anything but zero padding
+   follows its last member. Sandglass's own reads from an archive
    (`entry_points.txt`, `package.json`) are plain files only, at most 1 MB.
 
    **Package hash** (#21): every downloaded file's sha256 goes in the report,
@@ -430,7 +435,8 @@ What happens differently from a package scan:
    short-lived container (`sandbox.git_clone_container_args`), hardened
    exactly like the npm download container above (uid 10001, `--read-only`,
    `--cap-drop ALL`, `no-new-privileges`, only the scan's temp folder
-   mounted, at `/out`; its `/tmp` is limited to 1 GB), behind Sandglass's
+   mounted, at `/out`; its `/tmp` is limited to 1 GB, and no file it writes
+   may be bigger than 501 MB, #261), behind Sandglass's
    syscall filter (#155). It has network (Docker's bridge) for this step
    only, and git may use https only. A fixed script fetches just that
    commit (`--depth 1`, no tags, `--no-recurse-submodules`, no hooks, no
@@ -511,6 +517,7 @@ clone left only `commit.txt` and `source.tar`:
 | `github:sandglass-test/notes-repo@7dd9b0ea4a2d3755f8a3fc2389b8708a1ebbd39a` | CLEAN; the commit check matches |
 | `github:sandglass-test/build-peek-repo@42f0d08f466183e17b5fcc4e8441c4d9269bf56c` | VIOLATIONS: 1, its build backend reads `/home/user/.aws/credentials` (the decoy), in the **install** phase; the server itself is clean |
 | `github:sandglass-test/notes-repo@0123456789abcdef0123456789abcdef01234567` | INCOMPLETE: `not found in github:sandglass-test/notes-repo`; never installed or run |
+| `github:sandglass-test/zip-last-repo@a6189282d5ba46cac407574dcea82736c87e1598` | INCOMPLETE (`EXPECTED_GIT_ARCHIVE_SCANS`, #261): `unsafe archive source.tar: it can also be read as a zip file`, because its last file is a small zip; never installed or run |
 
 The npm test repositories (#215, `EXPECTED_NPM_GIT_SCANS`) are cloned the
 same way; their dependencies come from the local npm registry
@@ -895,10 +902,8 @@ person. There is no model in Sandglass.
 - **Fixed rules, per proposal, after the server lists its tools.** In
   order: (1) it must be valid against that tool's input schema (checked on
   the host with `jsonschema`, format checks off, no `$ref` ever fetched, a
-  schema with `patternProperties` not checked, and a `pattern` checked in a
-  child process stopped after 2 s, so a catastrophic regex can't hang the
-  scan; at most 10 such checks per proposal and 60 per run, past which the
-  proposal is refused); (2) no string, at any depth (keys too), may hold a control or
+  schema with `patternProperties` not checked; at most 10 `pattern` checks
+  per proposal and 60 per run, past which the proposal is refused); (2) no string, at any depth (keys too), may hold a control or
   invisible character (newline too), a shell character (`;` `|` `&` `$`
   `<` `>` or a backtick), a `..`
   segment (split on `/` and `\`), or start with `~`; (3) a path argument
@@ -917,6 +922,11 @@ person. There is no model in Sandglass.
   sandbox has no network either way. A proposal for a tool the server
   didn't list is refused too. Refusal reasons are Sandglass's own fixed
   text; a refused proposal is never sent, and its values are never shown.
+- **A time limit on checking** (#261). The schema is the server's, so each
+  proposal is checked in a child process that is stopped after 5 s, and all
+  of a run's checks may take 120 s together. Past either, the proposal is
+  refused ("the tool's schema can't be checked"). An ordinary check takes
+  about 0.1 s; it counts towards the run's time budget.
 - **A separate run, never the verdict.** The normal scan (quick or deep)
   runs exactly as without the file and alone decides the verdict and the
   exit code. Then a **proposed-inputs run** starts a fresh sandbox

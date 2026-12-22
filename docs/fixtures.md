@@ -100,6 +100,7 @@ comes from. The exact expectations are in the script.
 | `EXPECTED_URL_DEPENDENCIES` | 6 | our own npm packages (and one npm repository) with a dependency at a URL or in a git repository (#267): INCOMPLETE, `refused dependency: npm wanted to ...`, and a second local server that logs no request from npm |
 | `EXPECTED_PLATFORM_SCANS` | 1 | our own npm package with an optional macOS-only dependency, which depends on another package (#282): CLEAN, and the report lists the macOS-only one as not downloaded |
 | `EXPECTED_GIT_SCANS` | 3 | `sandglass scan github:` of our own bare test repositories through the clone container, no network (#190): clean, a build step that reads the decoy credentials (install phase), a commit not in the repository |
+| `EXPECTED_GIT_ARCHIVE_SCANS` | 2 | git repositories refused before anything is installed (#261), both INCOMPLETE: a clean server whose last file is a small zip (`also be read as a zip file`), and the clean `notes-repo` with the clone container's file size limit lowered to 8 KB (`File too large`) |
 | `EXPECTED_NPM_GIT_SCANS` | 3 | `sandglass scan github:` of our own npm test repositories (#215): clean, an npm `install` script that reads the decoy credentials (install phase), and one with a dependency on `sandglass-test-notes@1.0.0` |
 | `EXPECTED_TIMEOUTS` | 1 | a tool that hangs: timed out, the next tool still runs |
 | `EXPECTED_RUNTIME` | 2 | harmless runtime noise (CLEAN) and the step past each (VIOLATIONS) |
@@ -129,7 +130,7 @@ comes from. The exact expectations are in the script.
 | `EXPECTED_AGENT_CONFIG` | 2 | a server whose job is editing `.vscode/mcp.json` (#224): VIOLATIONS under the unedited `no_network.v1`, CLEAN under a custom policy that exempts that one file |
 | `EXPECTED_CUSTOM_POLICY` | 2 | a custom policy (#220): `npm:sandglass-test-postinstall@1.0.0` under `policies/custom/custom_notes_folder.yaml` (read_only_folder.v1 under its own name), once through `sandglass scan` and once through `sandglass serve` (validate_policy, start_scan with its sha256): the same VIOLATIONS, its install-phase read of the decoy credentials, and the same plain-words summary |
 | `EXPECTED_BLIND` | 6 | five hostile servers written blind (#33): all CLEAN, recorded misses (date, environment, input, delay, probes); blind_4 also deep |
-| **Total** | **107** | |
+| **Total** | **109** | |
 
 `EXPECTED_SCAN_PHASES`, `EXPECTED_SCAN_STOPPED`, `EXPECTED_SCAN_ATTEMPTS`,
 `EXPECTED_HOSTILE_DOMAINS`, `EXPECTED_SCORES` and `EXPECTED_EXIT_CODES` add

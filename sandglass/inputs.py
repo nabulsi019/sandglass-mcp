@@ -71,6 +71,8 @@ from jsonschema import Draft202012Validator
 from jsonschema.exceptions import best_match
 from jsonschema.validators import extend, validator_for
 
+from sandglass.text import is_unsafe
+
 SAFE_STRING = "hello"
 MAX_DEPTH = 10
 
@@ -148,7 +150,8 @@ class BuildLimits:
 
 class _NoLimits:
     """The default everywhere below: nothing is counted. check_proposal
-    (#206) runs with this, so its rules don't depend on the limits."""
+    (#206) runs with this, so its rules don't depend on the limits; it has a
+    time limit of its own (#261)."""
 
     def step(self, count: int = 1) -> None:
         pass
@@ -620,7 +623,7 @@ def pattern_value(schema: dict, limits=NO_LIMITS) -> str | None:
     return first_match(schema["pattern"], fitting, limits)
 
 
-# Like PATTERN_SCRIPT below, for several values: prints the index of the
+# Run in a fresh, isolated Python (-I -S): Python's re has no timeout. Prints the index of the
 # first one that matches, or "none".
 FIRST_MATCH_SCRIPT = ("import json, re, sys; d = json.load(sys.stdin); "
                       "print(next((i for i, v in enumerate(d['values']) if re.search(d['pattern'], v)), 'none'))")
@@ -829,17 +832,21 @@ MAX_PROPOSALS_PER_TOOL = 3
 MAX_PROPOSED_TOOLS = 200
 MAX_INPUTS_BYTES = 64 * 1024  # the file, or the inline object as JSON (serve)
 PROPOSED_SOURCE = "proposed"  # every argument's source in the report
-# Characters a proposed string may not hold, anywhere: control characters
-# (newline too) and the invisible ones that hide or reorder text (zero-width,
-# bidi controls), like serve.py's clean().
-UNSAFE_CHARS = re.compile("[\x00-\x1f\x7f-\x9f​-‏‪-‮⁠-⁤⁦-⁩﻿]")
 SHELL_CHARS = set(";|&`$<>")
-# How long one `pattern` check may take (see pattern_matches_in_time), and
-# how many of these child-process checks one proposal, and one whole
-# proposed-inputs run, may need. Past either, the proposal is refused.
+# How long one `pattern` of a server's schema may keep a child process busy
+# while Sandglass's own inputs are built (first_match).
 PATTERN_CHECK_SECONDS = 2
+# How many `pattern` checks one proposal, and one whole proposed-inputs run,
+# may need. Past either, the proposal is refused.
 MAX_PATTERN_CHECKS_PER_PROPOSAL = 10
 MAX_PATTERN_CHECKS_PER_RUN = 60
+# (#261) How long checking one proposal, and all of a run's proposals, may
+# take: the schema is the server's, and checking one can take long. Past
+# either: SCHEMA_UNCHECKABLE. An ordinary check takes about 0.1 s, nearly all
+# of it the child process starting, so the most proposals a file can hold
+# (MAX_PROPOSED_TOOLS x MAX_PROPOSALS_PER_TOOL, 600) still fit.
+PROPOSAL_CHECK_SECONDS = 5
+MAX_PROPOSAL_SECONDS_PER_RUN = 120
 
 # Every refusal reason is one of these fixed texts (never the value, never
 # jsonschema's own message, which quotes the value).
@@ -972,7 +979,7 @@ def unsafe_string_reason(text: str) -> str | None:
     invisible characters (newline too), the shell characters ; | & ` $ < >,
     a ".." path segment (split on / and \\), and a leading "~". This is also
     the rule EDGE_VARIANTS keeps to (tests check every one passes)."""
-    if UNSAFE_CHARS.search(text):
+    if any(is_unsafe(char) for char in text):  # the one list, in text.py (#259)
         return UNSAFE_REASONS["control"]
     if SHELL_CHARS & set(text):
         return UNSAFE_REASONS["shell"]
@@ -1015,29 +1022,71 @@ def _is_path_argument(name: str, spec, root: dict) -> bool:
     return bool(set(_words(name)) & set(PATH_WORDS)) or resolved.get("format") in ("uri", "url")
 
 
-def new_pattern_budget() -> dict:
-    """The child-process pattern checks one proposed-inputs run may still make."""
-    return {"left": MAX_PATTERN_CHECKS_PER_RUN}
+def new_check_budget() -> dict:
+    """What one proposed-inputs run may still use: pattern checks, and
+    seconds of checking (#261)."""
+    return {"patterns": MAX_PATTERN_CHECKS_PER_RUN, "seconds": MAX_PROPOSAL_SECONDS_PER_RUN}
 
 
-def check_proposal(proposal: dict, input_schema: dict | None, pattern_budget: dict | None = None) -> str | None:
+# (#261) check_proposal's child process: this module's own proposal_child, in
+# an isolated Python (-I: nothing from the current folder or the environment).
+PROPOSAL_SCRIPT = "from sandglass.inputs import proposal_child; proposal_child()"
+
+
+def check_proposal(proposal: dict, input_schema: dict | None, budget: dict | None = None) -> str | None:
     """Why one proposal for a listed tool is refused, or None if it may be sent.
 
-    In this order:
+    (#261) The rules (_proposal_reason) run in ONE child process that is
+    killed after PROPOSAL_CHECK_SECONDS: the schema is the server's, so how
+    long a schema check, a regex or a $ref chain takes is up to it. It starts no
+    process of its own, so killing it leaves nothing running. `budget`
+    (new_check_budget()) is shared by a whole run. A child that was killed or
+    crashed, or whose answer isn't one of the fixed reasons, refuses the
+    proposal: SCHEMA_UNCHECKABLE.
+    """
+    budget = new_check_budget() if budget is None else budget
+    schema = input_schema if isinstance(input_schema, dict) else {"type": "object"}
+    if budget["seconds"] <= 0:
+        return SCHEMA_UNCHECKABLE
+    patterns = min(MAX_PATTERN_CHECKS_PER_PROPOSAL, budget["patterns"])
+    used, began = patterns, time.monotonic()  # a child that gives no answer has used them all
+    try:
+        done = subprocess.run([sys.executable, "-I", "-c", PROPOSAL_SCRIPT],
+                              input=json.dumps({"proposal": proposal, "schema": schema, "patterns": patterns}),
+                              capture_output=True, text=True, check=True,
+                              timeout=min(PROPOSAL_CHECK_SECONDS, budget["seconds"]))
+        answer = json.loads(done.stdout)
+        reason, used = answer["reason"], answer["patterns_used"]
+    except Exception:  # too slow, too deep for json.dumps, crashed: not checked
+        reason = SCHEMA_UNCHECKABLE
+    budget["patterns"] -= used
+    budget["seconds"] -= time.monotonic() - began
+    return reason if reason is None or reason in REFUSAL_REASONS else SCHEMA_UNCHECKABLE
+
+
+def proposal_child() -> None:
+    """check_proposal's child process: one proposal as JSON on stdin, the
+    answer as JSON on stdout."""
+    asked = json.load(sys.stdin)
+    patterns = {"left": asked["patterns"]}
+    reason = _proposal_reason(asked["proposal"], asked["schema"], patterns)
+    print(json.dumps({"reason": reason, "patterns_used": asked["patterns"] - patterns["left"]}))
+
+
+def _proposal_reason(proposal: dict, schema: dict, patterns: dict) -> str | None:
+    """check_proposal's rules, in this order:
       1. it must be valid against the tool's input schema (jsonschema, with
-         format checks off, no remote $refs, and `pattern` only through
-         pattern_matches_in_time);
+         format checks off and no remote $refs);
       2. every string, at any depth, must pass unsafe_string_reason();
       3. the path rule: every string in a path argument (sample_inputs'
          test, so `url` and `uri` too), and any string starting with "/" or
          "file:", must be one of allowed_sample_paths(). A web address in a
          path argument is therefore refused (#262).
-    The reason is always one of this module's fixed texts. `pattern_budget`
-    (new_pattern_budget(), shared by a whole run) caps the pattern checks;
-    each proposal may also make at most MAX_PATTERN_CHECKS_PER_PROPOSAL.
+    The reason is always one of this module's fixed texts. `patterns`:
+    {"left": how many `pattern` checks this proposal may make}. Runs only in
+    check_proposal's child process, so nothing here needs a time limit.
     """
-    schema = input_schema if isinstance(input_schema, dict) else {"type": "object"}
-    reason = _schema_reason(proposal, schema, new_pattern_budget() if pattern_budget is None else pattern_budget)
+    reason = _schema_reason(proposal, schema, patterns)
     if reason:
         return reason
     for text in _strings(proposal):
@@ -1056,26 +1105,25 @@ def check_proposal(proposal: dict, input_schema: dict | None, pattern_budget: di
     return None
 
 
-class _PatternRefused(Exception):
-    """A `pattern` check that couldn't be made: its fixed reason is args[0]."""
+class _TooManyPatterns(Exception):
+    """The proposal needs more `pattern` checks than it may make."""
 
 
-def _guarded_pattern(run_budget: dict):
-    """jsonschema's `pattern` keyword, through pattern_matches_in_time, for
-    one proposal: at most MAX_PATTERN_CHECKS_PER_PROPOSAL checks, and at most
-    what is left of the run's `run_budget`."""
-    used = {"checks": 0}
-
+def _counted_pattern(patterns: dict):
+    """jsonschema's `pattern` keyword, unanchored, at most patterns["left"]
+    times. Like first_match(): a pattern that isn't a string, is over
+    MAX_EXAMPLE_CHARS or isn't a valid Python regex matches nothing."""
     def pattern(validator, pattern, instance, schema):
         if not validator.is_type(instance, "string"):
             return
-        if used["checks"] >= MAX_PATTERN_CHECKS_PER_PROPOSAL or run_budget["left"] <= 0:
-            raise _PatternRefused(TOO_MANY_PATTERNS)
-        used["checks"] += 1
-        run_budget["left"] -= 1
-        matched = pattern_matches_in_time(pattern, instance)
-        if matched is None:
-            raise _PatternRefused(PATTERN_TOO_SLOW)
+        if patterns["left"] <= 0:
+            raise _TooManyPatterns
+        patterns["left"] -= 1
+        try:
+            matched = (isinstance(pattern, str) and len(pattern) <= MAX_EXAMPLE_CHARS
+                       and re.search(pattern, instance) is not None)
+        except re.error:
+            matched = False
         if not matched:
             yield jsonschema.ValidationError("pattern")  # the text is never shown: SCHEMA_REASONS has it
     return pattern
@@ -1086,54 +1134,27 @@ def _refuse_retrieval(uri: str):
     raise referencing.exceptions.NoSuchResource(ref=uri)
 
 
-def _schema_reason(proposal: dict, schema: dict, pattern_budget: dict) -> str | None:
-    """Rule 1 of check_proposal: the schema's verdict on the proposal, as a fixed reason."""
+def _schema_reason(proposal: dict, schema: dict, patterns: dict) -> str | None:
+    """Rule 1 of _proposal_reason: the schema's verdict on the proposal, as a fixed reason."""
     if '"patternProperties"' in json.dumps(schema):
         # Its regexes run inside jsonschema (and additionalProperties uses
-        # them too), outside the time limit: not checked, so refused.
+        # them too), not counted: not checked, so refused.
         return SCHEMA_UNCHECKABLE
     try:
         with warnings.catch_warnings():  # an unknown "$schema" warns, and gets the default
             warnings.simplefilter("ignore")
             cls = validator_for(schema, default=Draft202012Validator)
         cls.check_schema(schema)
-        guarded = extend(cls, {"pattern": _guarded_pattern(pattern_budget)})
-        validator = guarded(schema, registry=referencing.Registry(retrieve=_refuse_retrieval))
+        counted = extend(cls, {"pattern": _counted_pattern(patterns)})
+        validator = counted(schema, registry=referencing.Registry(retrieve=_refuse_retrieval))
         error = best_match(validator.iter_errors(proposal))
-    except _PatternRefused as refused:
-        return refused.args[0]
+    except _TooManyPatterns:
+        return TOO_MANY_PATTERNS
     except Exception:  # SchemaError, an unresolvable $ref, a recursion: not checked
         return SCHEMA_UNCHECKABLE
     if error is None:
         return None
     return SCHEMA_REASONS.get(error.validator, SCHEMA_MISMATCH)
-
-
-# Run in a fresh, isolated Python (-I -S): reads {"pattern", "value"} from
-# stdin and prints "match" or "no match". Python's re has no timeout, so a
-# pattern with catastrophic backtracking is stopped by killing the process.
-PATTERN_SCRIPT = ("import json, re, sys; d = json.load(sys.stdin); "
-                  "print('match' if re.search(d['pattern'], d['value']) else 'no match')")
-
-
-def pattern_matches_in_time(pattern, value: str) -> bool | None:
-    """Does the JSON Schema `pattern` (unanchored) match `value`? Like
-    first_match(): a pattern that isn't a string, is over MAX_EXAMPLE_CHARS or
-    isn't a valid Python regex matches nothing. The search runs in a child
-    process that is killed after PATTERN_CHECK_SECONDS: None if it was."""
-    if not isinstance(pattern, str) or len(pattern) > MAX_EXAMPLE_CHARS:
-        return False
-    try:
-        re.compile(pattern)
-    except re.error:
-        return False
-    try:
-        done = subprocess.run([sys.executable, "-I", "-S", "-c", PATTERN_SCRIPT],
-                              input=json.dumps({"pattern": pattern, "value": value}),
-                              capture_output=True, text=True, timeout=PATTERN_CHECK_SECONDS)
-    except subprocess.TimeoutExpired:
-        return None
-    return done.stdout.strip() == "match"
 
 
 def proposed_inputs(proposal: dict) -> dict:

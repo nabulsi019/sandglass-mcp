@@ -37,7 +37,9 @@ In this order it:
 
 With `--filter-then-exec PROGRAM [ARG...]` instead (#155) it only installs
 the same filter, runs the same self-test and execs PROGRAM: see
-filter_then_exec, for the install phase and the npm download container.
+filter_then_exec, for the install phase. `--filter-or-stop PROGRAM [ARG...]`
+(#268) also stops if the self-test wasn't refused: for the npm download and
+clone containers, which have no trace that would show it.
 
 Until step 4 only frozen stdlib modules (os, sys, runpy, site) are used, so no
 package code runs while the trace stream is still reachable. (Step 1b imports
@@ -236,13 +238,15 @@ def install_syscall_filter() -> None:
         libc.prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, ctypes.byref(prog), 0, 0)
 
 
-def filter_self_test() -> None:
+def filter_self_test() -> bool:
     """Try what the filter must block, so the trace shows whether it works (#84).
 
     Before any server code: an io_uring_setup and a clone with CLONE_UNTRACED,
     both from this process. With the filter both fail with EPERM. compare.py
     reads only these two events (the first of each, from the launcher, before
     the sink is ready); if either is missing or succeeded, the run is INCOMPLETE.
+    Returns whether both were refused with EPERM; only --filter-or-stop (#268)
+    uses that, where there is no trace.
     """
     import ctypes
     nr = SYSCALLS.get(os.uname().machine)
@@ -251,31 +255,46 @@ def filter_self_test() -> None:
     libc = ctypes.CDLL(None, use_errno=True)
     params = ctypes.create_string_buffer(120)  # struct io_uring_params, zeroed
     fd = libc.syscall(nr["io_uring_setup"], 1, params)
+    ring_refused = fd < 0 and ctypes.get_errno() == EPERM
     if fd >= 0:
         os.close(fd)  # no filter: the trace shows the success
     pid = libc.syscall(nr["clone"], CLONE_UNTRACED | SIGCHLD, 0, 0, 0, 0)
+    clone_refused = pid < 0 and ctypes.get_errno() == EPERM
     if pid == 0:
         os._exit(0)  # no filter: an untraced child; it does nothing and leaves
     if pid > 0:
         os.waitpid(pid, 0)
+    return ring_refused and clone_refused
 
 
 # (#155) The second way to run this file: `python -S run.py
 # --filter-then-exec PROGRAM [ARG...]`. It installs the same filter on
 # itself, runs the same self-test, then execs PROGRAM with its arguments
 # (an argv list, never a shell string). Used for the install phase (under
-# strace, so the installer and its children get the filter, strace doesn't)
-# and the npm download container. No fd swap: that is the server's run only.
+# strace, so the installer and its children get the filter, strace doesn't).
+# No fd swap: that is the server's run only.
 FILTER_THEN_EXEC = "--filter-then-exec"
+# (#268) The same for the npm download and git clone containers. They run
+# without strace, so no trace shows the self-test: here PROGRAM never starts
+# unless both calls were refused with EPERM. Both, because Docker's own
+# profile can refuse io_uring too; only Sandglass's filter refuses the clone.
+# The scan then stops with this exit code and message: INCOMPLETE.
+FILTER_OR_STOP = "--filter-or-stop"
+FILTER_INACTIVE_EXIT = 96
+FILTER_INACTIVE_MESSAGE = "Sandglass's syscall filter is not active: nothing was started"
 
 
-def filter_then_exec(argv: list[str]) -> None:
+def filter_then_exec(argv: list[str], or_stop: bool = False) -> None:
     """Install the syscall filter, run its self-test, then exec argv (#155).
-    A bare program name is looked up in PATH (os.execvp)."""
+    A bare program name is looked up in PATH (os.execvp). `or_stop` (#268):
+    exit instead if the self-test wasn't refused."""
     cwd_entry = sys.path.pop(0)  # like main(): only the stdlib can provide ctypes
     # (that entry is this script's folder; with `python -c` it was the cwd)
     install_syscall_filter()
-    filter_self_test()
+    refused = filter_self_test()
+    if or_stop and not refused:
+        print(FILTER_INACTIVE_MESSAGE, file=sys.stderr)
+        sys.exit(FILTER_INACTIVE_EXIT)
     sys.path.insert(0, cwd_entry)
     os.execvp(argv[0], argv)
 
@@ -382,6 +401,8 @@ def clean_message(message: str) -> str:
 
 if __name__ == "__main__":
     if sys.argv[1:2] == [FILTER_THEN_EXEC]:
-        filter_then_exec(sys.argv[2:])  # (#155) install phase, npm download container
+        filter_then_exec(sys.argv[2:])  # (#155) the install phase
+    elif sys.argv[1:2] == [FILTER_OR_STOP]:
+        filter_then_exec(sys.argv[2:], or_stop=True)  # (#268) npm download and clone containers
     else:
         main()

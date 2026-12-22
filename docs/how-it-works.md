@@ -161,7 +161,11 @@ outside have limits (the constants are at the top of `sandglass/sandbox.py`):
 | git clone | 4 GB | 1 GB |
 
 All four also get 1024 processes and threads (`--pids-limit`), 4 CPUs, no
-capabilities (`--cap-drop ALL`) and `no-new-privileges`.
+capabilities (`--cap-drop ALL`) and `no-new-privileges`. The git clone also
+gets a limit on the size of any file it writes (`--ulimit fsize`, 501 MB,
+#261), since it writes `source.tar` to your disk. The npm download has no
+such limit: a limit per file wouldn't bound many files, so only its 600 s
+time limit does.
 
 - **The values are generous on purpose**: a real server shouldn't reach
   them. Our own fixtures use at most 64 MB and 20 processes. They are
@@ -241,7 +245,11 @@ the install a refused io_uring call is listed as attempted, and a refused
 evasion is a violation ("install tried to evade tracing"). In the download
 container (not traced) npm runs through it too, and there npm may also
 connect only to the registry and starts no program (#267, `NPM_GUARD_JS` in
-`sandglass/scan.py`). `check_fixtures.py` scans
+`sandglass/scan.py`). The npm download and git clone containers have no
+trace that would show the self-test, so there the launcher runs as
+`--filter-or-stop` (#268): if the two calls aren't both refused with
+`EPERM`, npm or git never starts, and the scan is INCOMPLETE ("Sandglass's
+syscall filter is not active: nothing was started"). `check_fixtures.py` scans
 npm:sandglass-test-notes (also through the download container) and
 npm:sandglass-test-postinstall with Docker's seccomp profile off for every
 container of the scan: CLEAN, VIOLATIONS (the postinstall's read of the

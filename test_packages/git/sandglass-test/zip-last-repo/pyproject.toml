@@ -1,0 +1,23 @@
+# A test repository for `sandglass scan github:` (#261): a well-behaved notes server.
+# The builder adds a small zip file, zz_notes.zip, as its last file (EXTRA_FILES).
+# Expected: INCOMPLETE, refused before anything is installed, because the
+# repository's tar then also ends like a zip file (scan.py's check_archive).
+# Written for testing Sandglass only; never published.
+# scripts/build_test_packages.py commits it (fixed author and dates, so the
+# commit hash never changes) into a bare repository in test_packages/dist/git/.
+
+[build-system]
+# No build requirements: its own backend (_build/backend.py), standard library only.
+requires = []
+build-backend = "backend"
+backend-path = ["_build"]
+
+[project]
+name = "sandglass-test-zip-last-repo"
+version = "1.0.0"
+description = "Sandglass test repository: reads notes from its own notes/ folder"
+# No dependencies: it uses the mcp package already installed in the sandbox image.
+dependencies = []
+
+[project.scripts]
+sandglass-test-zip-last-repo = "sandglass_test_zip_last_repo.server:main"

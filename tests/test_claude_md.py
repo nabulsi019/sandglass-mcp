@@ -219,6 +219,23 @@ def test_the_host_archive_checks_are_protected_and_in_place():
     assert source.count("check_archive(") >= 4  # the definition, wheels, local tarball, npm cache
 
 
+def test_the_archive_and_host_limits_are_protected_and_in_place():
+    # (#261, #268) named in CLAUDE.md with their values, and still what the code does.
+    from sandglass import inputs, launcher, scan
+    flat = " ".join(PROTECTED.split())
+    for item in ("`_check_not_a_zip`", "`_check_tar`", "`MAX_MEMBER_HEADER_BYTES` 1 MB", "`MAX_HEADER_BYTES` 50 MB",
+                 "`MAX_HEADER_RECORDS` 1,000,000", "`GIT_CLONE_MAX_FILE_BYTES`, 501 MB", "`--filter-or-stop`",
+                 "`PROPOSAL_CHECK_SECONDS` 5", "`MAX_PROPOSAL_SECONDS_PER_RUN` 120", "`is_unsafe`"):
+        assert item in flat, f"{item!r} is not in CLAUDE.md's protected items"
+    assert (scan.MAX_MEMBER_HEADER_BYTES, scan.MAX_HEADER_BYTES, scan.MAX_HEADER_RECORDS) == (
+        1024 * 1024, 50 * 1024 * 1024, 1_000_000)
+    assert sandbox.GIT_CLONE_MAX_FILE_BYTES == 501 * 1024 * 1024
+    assert launcher.FILTER_OR_STOP == "--filter-or-stop"
+    assert (inputs.PROPOSAL_CHECK_SECONDS, inputs.MAX_PROPOSAL_SECONDS_PER_RUN) == (5, 120)
+    for package, _ in check_fixtures.EXPECTED_GIT_ARCHIVE_SCANS:
+        assert package.split("@")[0] in PROTECTED
+
+
 def test_every_expectation_dict_is_protected():
     # A new EXPECTED_* dict must be added to the protected list too.
     for name in dir(check_fixtures):

@@ -160,13 +160,19 @@ TRACED_SYSCALLS = ("file,process,network,memfd_create,"
                    "pidfd_getfd,unshare,setns,userfaultfd")
 
 
-def filtered(argv: list[str]) -> list[str]:
+def filtered(argv: list[str], or_stop: bool = False) -> list[str]:
     """`argv` run through Sandglass's syscall filter (#155): the launcher in
     its --filter-then-exec mode installs the filter on itself, runs the
     self-test, then execs argv. The system Python (/usr/local/bin/python),
     -S: no site-packages, so no package code runs before the filter. The
-    launcher by its path in the image (#159), never its source."""
-    return [str(CONTAINER_SYSTEM_PYTHON), "-S", str(CONTAINER_LAUNCHER), launcher.FILTER_THEN_EXEC, *argv]
+    launcher by its path in the image (#159), never its source.
+
+    `or_stop` (#268), for the containers without strace (npm download and git
+    clone): argv never starts if the self-test shows the filter isn't active.
+    The install doesn't use it: its trace shows the self-test, and
+    compare.py judges it."""
+    mode = launcher.FILTER_OR_STOP if or_stop else launcher.FILTER_THEN_EXEC
+    return [str(CONTAINER_SYSTEM_PYTHON), "-S", str(CONTAINER_LAUNCHER), mode, *argv]
 
 
 def to_container_path(host_path: Path) -> PurePosixPath:
@@ -585,13 +591,21 @@ def npm_download_container_args(out_dir: Path, out_group: int, script: str, npm_
         "-v", f"{out_dir}:{CONTAINER_OUT}",  # the one writable mount
         "-w", "/tmp",
         IMAGE,
-        # (#155) npm runs through Sandglass's syscall filter here too.
-        "sh", "-c", script, "download", *filtered(npm_command),
+        # (#155) npm runs through Sandglass's syscall filter here too, and
+        # not at all if that isn't active (#268).
+        "sh", "-c", script, "download", *filtered(npm_command, or_stop=True),
     ]
 
 
 # (#190) The clone container's /tmp: room for one shallow fetch of a repository.
 GIT_CLONE_TMPFS = "/tmp:rw,noexec,nosuid,size=1g"
+# (#261) The biggest file the clone container may write (--ulimit fsize), so
+# source.tar, which it writes to the host's temp folder, has a size limit
+# while it is written, not only when it is checked: scan.MAX_ARCHIVE_BYTES
+# plus 1 MB, so a tar just over that limit still gets check_archive's reason.
+# Past it, git stops with "File too large". The limit is per file, so it also
+# covers git's pack in /tmp (then the scan says that the fetch failed).
+GIT_CLONE_MAX_FILE_BYTES = 501 * 1024 * 1024
 
 
 def git_clone_container_args(out_dir: Path, out_group: int, script: str, url: str, commit: str,
@@ -602,8 +616,8 @@ def git_clone_container_args(out_dir: Path, out_group: int, script: str, url: st
     which stays unchanged; a test checks they don't drift apart): non-root,
     read-only root filesystem, every capability dropped, no privilege gain,
     HOME an empty folder in /tmp, the scan's temp folder its one mount (at
-    /out), no project mount. The one difference: its /tmp tmpfs has a size
-    limit (1 GB), since git keeps the fetched repository there.
+    /out), no project mount. The differences: less memory and a smaller /tmp
+    (#266), and a limit on the size of any file it writes (#261).
 
     `script` is scan.GIT_CLONE_SCRIPT; the URL and the commit reach it only as
     "$1" and "$2". The whole shell runs behind Sandglass's syscall filter
@@ -620,12 +634,13 @@ def git_clone_container_args(out_dir: Path, out_group: int, script: str, url: st
         "--user", CONTAINER_USER,    # never root
         "--group-add", str(out_group),
         *limit_args(GIT_CLONE_MEMORY), *NO_PRIVILEGES,  # (#266)
+        "--ulimit", f"fsize={GIT_CLONE_MAX_FILE_BYTES}",
         "-e", f"HOME={DOWNLOAD_HOME}",
         *env_args,
         "-v", f"{out_dir}:{CONTAINER_OUT}",  # the one writable mount
         "-w", "/tmp",
         IMAGE,
-        *filtered(["/bin/sh", "-c", script, "clone", url, commit]),
+        *filtered(["/bin/sh", "-c", script, "clone", url, commit], or_stop=True),  # (#268)
     ]
 
 

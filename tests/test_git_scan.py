@@ -148,8 +148,9 @@ def test_clone_container_network_and_git_settings(tmp_path):
 def test_the_whole_clone_runs_behind_the_syscall_filter(tmp_path):
     args = _clone_args(tmp_path)
     command = args[args.index(sandbox.IMAGE) + 1:]
-    assert command[:4] == sandbox.filtered([])
-    assert launcher.FILTER_THEN_EXEC in command
+    # (#268) In the mode that starts nothing if the filter isn't active.
+    assert command[:4] == sandbox.filtered([], or_stop=True)
+    assert launcher.FILTER_OR_STOP in command
     # Then the fixed script, as an argv list; the URL and the commit only as its "$1" "$2".
     assert command[4:8] == ["/bin/sh", "-c", scan.GIT_CLONE_SCRIPT, "clone"]
     assert command[8:] == ["https://github.com/sandglass-test/notes-repo.git", COMMIT]
@@ -158,7 +159,8 @@ def test_the_whole_clone_runs_behind_the_syscall_filter(tmp_path):
 
 def test_clone_hardening_matches_the_npm_download_container(tmp_path):
     """The clone container's flags are the npm container's, but for
-    the named differences: less memory and a smaller /tmp (#266)."""
+    the named differences: less memory and a smaller /tmp (#266), and a limit
+    on the size of a file it writes (#261)."""
     npm = scan.npm_download_container_command(parse_spec("npm:sandglass-test-notes@1.0.0"), tmp_path)[1]
     clone = _clone_args(tmp_path)
 
@@ -179,7 +181,9 @@ def test_clone_hardening_matches_the_npm_download_container(tmp_path):
     differences = {("--tmpfs", "/tmp:rw,noexec,nosuid,size=4g"): ("--tmpfs", "/tmp:rw,noexec,nosuid,size=1g"),
                    ("--memory", "6g"): ("--memory", "4g"), ("--memory-swap", "6g"): ("--memory-swap", "4g")}
     expected = {differences.get(pair, pair) for pair in flags(npm)}
-    assert flags(clone) == expected
+    assert flags(clone) == expected | {("--ulimit", f"fsize={501 * 1024 * 1024}")}
+    # Just over what check_archive accepts, so its own reason is the usual one.
+    assert sandbox.GIT_CLONE_MAX_FILE_BYTES == scan.MAX_ARCHIVE_BYTES + 1024 * 1024
     assert _value(npm, "-e")[0] == _value(clone, "-e")[0] == "HOME=/tmp/home"
 
 
@@ -382,7 +386,10 @@ def test_the_test_repositories_have_the_expected_commits(tmp_path):
     check_fixtures = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(check_fixtures)
     sources = PROJECT_ROOT / "test_packages" / "git"
-    for text in check_fixtures.EXPECTED_GIT_SCANS:
+    # (#261) zip-last-repo too: its commit covers the zip file that the builder adds.
+    archive_scans = {spec: "refused after the clone" for spec, _ in check_fixtures.EXPECTED_GIT_ARCHIVE_SCANS}
+    verdicts = archive_scans | {spec: want[0] for spec, want in check_fixtures.EXPECTED_GIT_SCANS.items()}
+    for text in verdicts:
         package = parse_spec(text)
         source = sources / package.name
         if not source.is_dir():
@@ -392,7 +399,7 @@ def test_the_test_repositories_have_the_expected_commits(tmp_path):
         shutil.rmtree(tmp_path / "a.git")
         shutil.rmtree(tmp_path / "b.git")
         assert first == again  # the same sources always give the same commit
-        if check_fixtures.EXPECTED_GIT_SCANS[text][0] != "INCOMPLETE":
+        if verdicts[text] != "INCOMPLETE":
             assert first == package.version
 
 

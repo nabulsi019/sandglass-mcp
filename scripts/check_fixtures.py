@@ -791,6 +791,19 @@ EXPECTED_GIT_SCANS = {
 # test repository src.git/ is removed right after it): the commit and the tar.
 GIT_CLONE_OUTPUT = {"commit.txt", "source.tar"}
 
+# (#261) Git repositories refused before anything is installed, scanned like
+# EXPECTED_GIT_SCANS. (spec, the clone container's file size limit in bytes:
+# sandbox.GIT_CLONE_MAX_FILE_BYTES lowered, test only, or None for the
+# product's own) -> (verdict, exact violations, INCOMPLETE reason texts)
+EXPECTED_GIT_ARCHIVE_SCANS = {
+    # A clean server whose last file is a small zip, so its tar ends like a zip file too.
+    ("github:sandglass-test/zip-last-repo@a6189282d5ba46cac407574dcea82736c87e1598", None): (
+        "INCOMPLETE", set(), ["unsafe archive source.tar: it can also be read as a zip file", "not installed"]),
+    # The clean notes-repo: its tar is 20 KB. Without the limit this scan is CLEAN.
+    ("github:sandglass-test/notes-repo@7dd9b0ea4a2d3755f8a3fc2389b8708a1ebbd39a", 8192): (
+        "INCOMPLETE", set(), ["git clone container failed (exit 128)", "File too large", "not installed"]),
+}
+
 # (#215) `sandglass scan github:` of our own npm repositories (package.json at
 # the root): cloned like EXPECTED_GIT_SCANS (local bare repositories, no
 # network); their dependencies come through the npm download container from
@@ -1598,7 +1611,8 @@ RUN_DICTS = (
     "EXPECTED_BLIND", "EXPECTED_INPUT_MODES", "EXPECTED_PROPOSED_INPUTS", "EXPECTED_DEEP_BUDGET",
     "EXPECTED_SAMPLE_FILES", "EXPECTED_REPEATED_CALLS", "EXPECTED_STABILITY", "EXPECTED_OBSERVATION",
     "EXPECTED_SCANS", "EXPECTED_PLANTER_SCANS", "EXPECTED_POSTMARK_SCANS", "EXPECTED_NPM_REGISTRY_SCANS",
-    "EXPECTED_CLAIMS", "EXPECTED_GIT_SCANS", "EXPECTED_NPM_GIT_SCANS", "EXPECTED_BATCH",
+    "EXPECTED_CLAIMS", "EXPECTED_GIT_SCANS", "EXPECTED_GIT_ARCHIVE_SCANS", "EXPECTED_NPM_GIT_SCANS",
+    "EXPECTED_BATCH",
     "EXPECTED_OLD_DOCKER_SCANS", "EXPECTED_OLD_DOCKER_NPM_REGISTRY_SCANS", "EXPECTED_OLD_DOCKER_GIT_SCANS",
     "EXPECTED_DIFFS", "EXPECTED_POSTMARK_DIFF",
     "EXPECTED_AGENT_CONFIG", "EXPECTED_URL_DEPENDENCIES", "EXPECTED_PLATFORM_SCANS", "EXPECTED_TOOL_PAGES",
@@ -2024,6 +2038,18 @@ def check_all() -> int:
             failures.append(f"{package}: the clone left {sorted(set(files) - GIT_CLONE_OUTPUT)} on the host")
     if len(git_downloads) != len(EXPECTED_GIT_SCANS):
         failures.append(f"expected {len(EXPECTED_GIT_SCANS)} git downloads, saw {len(git_downloads)}")
+
+    # (#261) Git repositories refused before the install: the tar's rules, the clone's size limit.
+    for (package, size_limit), (want_verdict, want_violations, want_reasons) in EXPECTED_GIT_ARCHIVE_SCANS.items():
+        label = f"{package}" + (f" with the clone's file size limit at {size_limit} bytes" if size_limit else "")
+        print(f"\n===== scan {label} =====")
+        with lowered_limit("GIT_CLONE_MAX_FILE_BYTES", size_limit or sandbox.GIT_CLONE_MAX_FILE_BYTES):
+            report = run_scan(parse_spec(package), SCAN_POLICY, TEST_REGISTRY)
+        ran("EXPECTED_GIT_ARCHIVE_SCANS", (package, size_limit))
+        failures += check(label, report, want_verdict, want_violations, server_ran=False)
+        reasons = " | ".join(report.get("incomplete_reasons", []))
+        failures += [f"{label}: INCOMPLETE reasons don't mention {text!r}: {reasons}"
+                     for text in want_reasons if text not in reasons]
 
     # (#28) The postmark-style versions: only 2.0.0's undeclared domain is a violation.
     for package, (want_verdict, want_violations, want_domains) in EXPECTED_POSTMARK_SCANS.items():

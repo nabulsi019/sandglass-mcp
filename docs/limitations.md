@@ -264,6 +264,18 @@ got.
   Sandglass's archive checks run on the host. A package (or dependency)
   bigger than 500 MB unpacked, or with more than 20,000 files, can't be
   scanned.
+- **A tar that ends like a zip file is refused** (#261), because pip and
+  other tools could install the zip's content instead of the tar's. It is
+  about the last 64 KB of the file: a git repository is INCOMPLETE if a
+  zip-format file (`.zip`, `.docx`, `.xlsx`, `.jar`, `.whl`) ends there,
+  usually because it is one of the repository's last files by name. The same
+  file earlier in the repository is no problem. An ordinary npm `.tgz` is
+  hardly ever refused for this: it is compressed, so the zip's end isn't
+  there to be found. We don't know how many real repositories this affects.
+- **The tar checks cover the differences we know of** (#261). Programs that
+  unpack tars don't all read an unusual header the same way. The check
+  refuses the cases we know, not every one there could be. Unpacking happens
+  only in containers either way.
 - **npm dependencies come from the registry only** (#267). A package that
   depends, at any depth, on a URL or a git repository, or whose
   `npm-shrinkwrap.json` names another registry, or leaves out a package's

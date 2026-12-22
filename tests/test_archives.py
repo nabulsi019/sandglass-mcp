@@ -7,15 +7,18 @@ INCOMPLETE with the reason, and nothing written outside the scan's temp folder.
 No Docker, no network.
 """
 
+import gzip
 import io
 import os
+import subprocess
+import sys
 import tarfile
 import zipfile
 from pathlib import Path
 
 import pytest
 
-from sandglass import scan
+from sandglass import PROJECT_ROOT, scan
 from sandglass.scan import ScanError, check_archive, parse_spec
 from tests.test_scan import build_test_packages
 
@@ -108,6 +111,242 @@ def test_a_file_that_is_not_an_archive_is_refused(tmp_path):
     junk.write_bytes(b"not an archive at all")
     with pytest.raises(ScanError, match="can't be read"):
         check_archive(junk)
+
+
+# --- (#261) the format by file kind ---------------------------------------------------
+
+def test_the_file_kind_decides_how_it_is_read(tmp_path):
+    # A .whl must be a zip, everything else a tar, whatever the content is.
+    a_zip = make_zip(tmp_path / "x.whl", [("a", 0o100644, b"x")])
+    check_archive(a_zip)
+    a_tar = make_tar(tmp_path / "x.tgz", [member("package/a")])
+    check_archive(a_tar)
+    with pytest.raises(ScanError, match="unsafe archive a.whl: can't be read"):
+        check_archive(a_tar.rename(tmp_path / "a.whl"))
+    for name in ("b.tgz", "source.tar", "0f3c"):  # the npm cache's files have no suffix
+        (tmp_path / name).write_bytes(a_zip.read_bytes())
+        with pytest.raises(ScanError, match=f"unsafe archive {name}: "):
+            check_archive(tmp_path / name)
+
+
+def zip_bytes(comment: bytes = b"") -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as z:
+        z.writestr("hello.txt", "hi")
+        z.comment = comment
+    return buffer.getvalue()
+
+
+def plain_tar(path: Path, files: list[tuple[str, bytes]]) -> Path:
+    with tarfile.open(path, "w") as tar:
+        for name, content in files:
+            info = tarfile.TarInfo(name)
+            info.size = len(content)
+            tar.addfile(info, io.BytesIO(content))
+    return path
+
+
+@pytest.mark.parametrize("after, refused", [
+    (b"", True),                          # the zip is the last file
+    (b"x" * 50_000, True),                # not the last, but near enough to the end
+    (b"x" * 70_000, False),               # far from the end: an ordinary file in the tar
+])
+def test_a_tar_that_ends_like_a_zip_is_refused(tmp_path, after, refused):
+    files = [("src/a", b"x"), ("src/b.zip", zip_bytes())] + ([("src/z", after)] if after else [])
+    tar = plain_tar(tmp_path / "source.tar", files)
+    if refused:
+        with pytest.raises(ScanError, match="source.tar: it can also be read as a zip file.*not installed"):
+            check_archive(tar)
+    else:
+        check_archive(tar)
+
+
+def test_the_zip_search_covers_the_longest_comment(tmp_path):
+    # The end record is 65,557 bytes before the end of the file: the furthest it can be.
+    path = tmp_path / "source.tar"
+    path.write_bytes(bytes(1000) + zip_bytes(comment=b"c" * 65_535))
+    with pytest.raises(ScanError, match="also be read as a zip"):
+        check_archive(path)
+
+
+# --- (#261) tars built by hand: what no archive program would write -------------------------
+
+def header(name: str, kind: bytes = b"0", size: int = 0, linkname: str = "", prefix: str = "",
+           magic: bytes = b"ustar\x0000") -> bytes:
+    """One 512-byte tar header with a right checksum."""
+    fields = {0: name, 100: "0000644", 108: "0000000", 116: "0000000", 124: f"{size:011o}",
+              136: "00000000000", 157: linkname, 345: prefix}
+    block = bytearray(512)
+    for start, text in fields.items():
+        block[start:start + len(text)] = text.encode()
+    block[156:157], block[257:265] = kind, magic
+    block[148:156] = b" " * 8
+    block[148:156] = b"%06o\0 " % sum(block)
+    return bytes(block)
+
+
+def content(data: bytes) -> bytes:
+    return data + bytes(-len(data) % 512)
+
+
+def pax(kind: bytes = b"x", **records: str) -> bytes:
+    """A PAX header with its records ("<length> <key>=<value>")."""
+    lines = []
+    for key, value in records.items():
+        text = f" {key.replace('__', '.')}={value}\n".encode()
+        length = len(text)
+        while len(str(length)) + len(text) != length:
+            length = len(str(length)) + len(text)
+        lines.append(str(length).encode() + text)
+    data = b"".join(lines)
+    return header("pax", kind, len(data)) + content(data)
+
+
+def gnu_long(kind: bytes, name: str) -> bytes:
+    return header("././@LongLink", kind, len(name) + 1) + content(name.encode() + b"\0")
+
+
+FIRST = header("package/package.json", size=2) + content(b"{}")
+END = bytes(1024)
+
+
+def refused(tmp_path, data: bytes, why: str, packed: bool = True) -> None:
+    path = tmp_path / "x.tgz"
+    path.write_bytes(gzip.compress(data) if packed else data)
+    with pytest.raises(ScanError) as error:
+        check_archive(path)
+    assert str(error.value).startswith("unsafe archive x.tgz: ") and why in str(error.value), str(error.value)
+
+
+@pytest.mark.parametrize("data", [
+    FIRST + END,
+    FIRST + header("package/dir/", b"5") + header("package/dir/a", size=3) + content(b"abc") + END,
+    FIRST + pax(path="package/" + "n" * 200) + header("n", size=1) + content(b"x") + END,
+    FIRST + gnu_long(b"L", "package/" + "n" * 200) + header("n") + END,
+    pax(b"g", comment="a" * 40) + FIRST + END,                                  # as `git archive` writes
+    # git's own way to store a long name: split over the prefix and name fields, here of a link.
+    FIRST + header("l", b"2", linkname="../../a", prefix="package/x/y") + END,
+    FIRST + bytes(10_240),                                                      # more padding
+    FIRST,                                                                      # none at all
+], ids=["plain", "folder", "pax name", "gnu name", "global comment", "prefix", "padding", "no end"])
+@pytest.mark.parametrize("packed", [True, False])
+def test_ordinary_tars_pass(tmp_path, data, packed):
+    path = tmp_path / "x.tgz"
+    path.write_bytes(gzip.compress(data) if packed else data)
+    check_archive(path)
+
+
+UP = "package/../../x"
+
+
+@pytest.mark.parametrize("data, why", [
+    # Anything but padding after the last member.
+    (FIRST + bytes(512) + header("package/b") + END, "data after its last member"),
+    (FIRST + END + b"x", "data after its last member"),
+    (FIRST + b"no header".ljust(512, b"\0") + END, "data after its last member"),
+    # A member whose fields don't fit its type.
+    (FIRST + header("package/l", b"2", 5, "a") + content(b"hello") + END, "a link with content"),
+    (FIRST + header("package/l", b"1", 5, "package/a") + content(b"hello") + END, "a link with content"),
+    (FIRST + pax(size="5") + header("package/l", b"2", 0, "a") + content(b"hello") + END, "a link with content"),
+    (FIRST + header("package/d/", b"0", 5) + content(b"hello") + END, 'whose name ends in "/"'),
+    (FIRST + pax(path="package/d/") + header("d", b"0", 5) + content(b"hello") + END, 'whose name ends in "/"'),
+    (FIRST + header("package/a", b"0", 5, "b") + content(b"hello") + END, "with a link target"),
+    (FIRST + pax(linkpath="b") + header("package/a") + END, "with a link target"),
+    (FIRST + pax(size="-512") + header("package/a") + END, "x.tgz: "),
+    # Unusual member types.
+    (FIRST + header("package/a", b"S", 0) + END, "neither a file, a folder nor a link"),
+    (FIRST + header("package/a", b"N", 5) + content(b"hello") + END, "neither a file, a folder nor a link"),
+    (FIRST + header("package/a", b"7") + END, "neither a file, a folder nor a link"),
+    (FIRST + pax(GNU__sparse__name="package/a", path=UP) + header("package/a") + END, "x.tgz: "),
+    (FIRST + pax(GNU__sparse__major="1") + header("package/a") + END, "a sparse file"),
+    # Every name a member has counts, whichever one a program picks.
+    (FIRST + header("x", prefix="package/../..") + END, 'a path with a ".." component'),
+    (FIRST + header(UP, prefix="package", magic=b"ustar  \0") + END, 'a path with a ".." component'),
+    (FIRST + header("/abs", prefix="package", magic=bytes(8)) + END, "an absolute path"),
+    (FIRST + gnu_long(b"L", "package/a") + pax(path=UP) + header("package/a") + END, "named more than once"),
+    (FIRST + pax(path="package/a") + gnu_long(b"L", UP) + header("package/a") + END, "named more than once"),
+    (FIRST + gnu_long(b"L", "package/a") + gnu_long(b"L", UP) + header("package/a") + END, "named more than once"),
+    (FIRST + pax(path="package/a") + pax(path=UP) + header("package/a") + END, "named more than once"),
+    (FIRST + pax(path="package/a") + pax(b"X", path=UP) + header("package/a") + END, "named more than once"),
+    (FIRST + pax(b"g", path="package/a") + header(UP) + END, "a global header gives one name or size"),
+    (FIRST + pax(b"g", size="0") + header("package/a") + END, "a global header gives one name or size"),
+    (FIRST + pax(linkpath="a") + header("package/l", b"2", 0, "/etc/passwd") + pax(linkpath="/etc/passwd")
+     + header("package/m", b"2", 0, "a") + END, "a symlink leading outside the archive (/etc/passwd)"),
+], ids=lambda value: value if isinstance(value, str) else "tar")  # not the bytes
+def test_tars_that_programs_read_differently_are_refused(tmp_path, data, why):
+    refused(tmp_path, data, why)
+    refused(tmp_path, data, why, packed=False)
+
+
+def test_other_compressions_and_data_after_the_gzip_are_refused(tmp_path):
+    import bz2
+    refused(tmp_path, bz2.compress(FIRST + END), "", packed=False)
+    refused(tmp_path, gzip.compress(FIRST + END) + b"more", "can't be read", packed=False)
+
+
+# --- (#261) small files with big headers: refused with little memory ------------------------
+
+TINY = {f"k{i}": "" for i in range(80_000)}
+BIG_SHAPES = {
+    # One large text value in every member's own header.
+    "a value per member": lambda: b"".join(pax(comment="v" * 900_000) + header(f"package/{i}") for i in range(100)),
+    # Global records, which count for every member after them.
+    "global records": lambda: pax(b"g", **dict(list(TINY.items())[:40_000])) + b"".join(
+        header(f"package/{i}") for i in range(2_000)),
+    # Many tiny records per member.
+    "tiny records": lambda: b"".join([pax(**TINY) + header("package/a")] * 40),
+    "one header over the limit": lambda: header("pax", b"x", 400 * 1024 * 1024) + bytes(1024),
+    "headers in a row": lambda: pax(comment="x") * 3_000 + header("package/a"),
+}
+
+
+@pytest.mark.parametrize("shape", BIG_SHAPES)
+def test_big_headers_are_refused_with_little_memory(tmp_path, shape):
+    path = tmp_path / "x.tgz"
+    path.write_bytes(gzip.compress(BIG_SHAPES[shape]() + END))
+    assert path.stat().st_size < 10 * 1024 * 1024
+    done = subprocess.run([sys.executable, "-c", PEAK_SCRIPT, str(path)], cwd=PROJECT_ROOT, capture_output=True,
+                          text=True, timeout=60, check=True)
+    reason, peak_kb = done.stdout.splitlines()
+    assert reason in ("unsafe archive x.tgz: its headers are too big; not installed",
+                      "unsafe archive x.tgz: can't be read (maximum recursion depth exceeded)")
+    assert int(peak_kb) < 300 * 1024
+
+
+# check_archive in a process of its own, then that process's peak memory.
+# (Linux: from /proc, since getrusage also counts the process that started it.)
+PEAK_SCRIPT = """
+import re, resource, sys
+from pathlib import Path
+from sandglass.scan import ScanError, check_archive
+try:
+    check_archive(Path(sys.argv[1]))
+    print("accepted")
+except ScanError as exc:
+    print(exc)
+if sys.platform == "linux":
+    print(re.search(r"VmHWM:\\s*(\\d+) kB", Path("/proc/self/status").read_text())[1])
+else:
+    print(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024)  # macOS counts in bytes
+"""
+
+
+def test_every_byte_of_a_tar_counts(tmp_path, monkeypatch):
+    # The headers, the padding and what follows the last member too, plain and packed.
+    monkeypatch.setattr(scan, "MAX_ARCHIVE_BYTES", 8 * 1024)
+    refused(tmp_path, FIRST + bytes(8 * 1024), "MB uncompressed")
+    refused(tmp_path, FIRST * 9 + END, "MB uncompressed", packed=False)
+    path = tmp_path / "ok.tgz"
+    path.write_bytes(gzip.compress(FIRST + bytes(7 * 1024)))
+    check_archive(path)
+
+
+def test_twenty_thousand_ordinary_files_pass(tmp_path):
+    # With a long name each, so every one has a PAX header: far from the limits.
+    path = tmp_path / "x.tgz"
+    path.write_bytes(gzip.compress(b"".join(pax(path=f"package/{'n' * 120}/{i}") + header("n")
+                                            for i in range(scan.MAX_ARCHIVE_FILES)) + END, compresslevel=1))
+    check_archive(path)
 
 
 def test_package_json_must_be_a_plain_file_of_reasonable_size(tmp_path, monkeypatch):
