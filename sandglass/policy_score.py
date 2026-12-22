@@ -52,14 +52,12 @@ import tempfile
 from dataclasses import dataclass, field, fields, replace
 from pathlib import Path, PurePosixPath
 
-import yaml
-
 from sandglass import PROJECT_ROOT, client, dnssink, exercise, policy_check, sandbox, scan
 from sandglass.compare import (AGENT_CONFIG_REASON, BLOCKED_ERRORS, NSCD_SOCKETS, _call_row, _is_under, _sockaddr,
                                compare, compare_install, group_violations, with_install, with_second_run)
-from sandglass.diff import terminal
-from sandglass.policy import AGENT_CONFIG_PATHS, Policy, load_install_baseline, load_policy
+from sandglass.policy import AGENT_CONFIG_PATHS, Policy, PolicyError, load_install_baseline, load_policy
 from sandglass.score import LINK_REASON, entry_key, violation_type
+from sandglass.text import terminal
 from sandglass.trace_parser import EXEC_SYSCALLS, NETWORK_SYSCALLS, parse_trace_file
 
 RULES = 1  # bump this when a rule here changes
@@ -100,9 +98,16 @@ class ScoreError(Exception):
 # ---------------------------------------------------------------------------
 
 def load_report(path: Path) -> dict:
-    """The report's JSON. ValueError if it isn't a Sandglass report."""
+    """The report's JSON. ValueError if it isn't a Sandglass report, or not
+    one with the parts a score reads."""
     report = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(report, dict) or report.get("verdict") not in client.EXIT_CODES or "policy" not in report:
+
+    def dicts(value, *keys: str) -> bool:
+        return isinstance(value, list) and all(isinstance(v, dict) and all(k in v for k in keys) for v in value)
+    if not (isinstance(report, dict) and report.get("verdict") in list(client.EXIT_CODES)
+            and isinstance(report.get("policy"), dict) and isinstance(report.get("incomplete_reasons"), list)
+            and isinstance(report.get("package"), (dict, type(None)))
+            and dicts(report.get("tools"), "name") and dicts(report.get("exercised"), "tool", "status", "result")):
         raise ValueError("not a Sandglass report")
     return report
 
@@ -124,31 +129,46 @@ def load_traces(report: dict, report_path: Path) -> dict:
     return {name: parse_trace_file(path, cwd=str(cwd)) for name, (path, cwd) in wanted.items()}
 
 
+def _run_values(report: dict) -> dict:
+    """What loading a policy needs to know about the report's run, read before
+    the policy is looked at: a problem here is the report's (MISMATCH)."""
+    try:
+        values = {"multiarch": str(report["baseline"]["multiarch"]), "runtime": str(report["baseline"]["runtime"])}
+        if report["package"]:
+            values["entry"] = str((report["package"].get("entry") or {}).get("path") or client.PENDING_ENTRY)
+        else:  # a fixture run: server_path is in its report since #273
+            inside = PurePosixPath(report["server_path"]).relative_to(sandbox.CONTAINER_PROJECT)
+            values["script"] = PROJECT_ROOT / inside
+            sandbox.to_container_path(values["script"].resolve())  # ValueError outside the project ("..")
+        return values
+    except (KeyError, TypeError, ValueError, AttributeError):
+        raise ScoreError(MISMATCH, MISMATCH_TEXT) from None
+
+
 def load_scored_policy(data: bytes, report: dict) -> tuple[Policy, dict]:
     """(the policy, its YAML as written), loaded from these bytes as the
     report's own run would load it: a scan refuses relative paths, a fixture
-    run doesn't, and the placeholders get the run's own container paths."""
-    baseline, script = report["baseline"], None
-    if not report.get("package"):
-        script = PROJECT_ROOT / PurePosixPath(report["server_path"]).relative_to(sandbox.CONTAINER_PROJECT)
+    run doesn't, and the placeholders get the run's own container paths.
+    Whatever goes wrong with these bytes is the policy's fault: INVALID."""
+    run = _run_values(report)
     with tempfile.TemporaryDirectory(prefix="sandglass-policy-") as tmp:
         copy = Path(tmp) / "policy.yaml"
         copy.write_bytes(data)
         try:
-            if script is None:
-                entry = report["package"].get("entry") or {}
-                policy = client._scan_policy(copy, entry.get("path") or client.PENDING_ENTRY,
-                                             baseline["multiarch"], baseline["runtime"])
+            if "entry" in run:
+                policy = client._scan_policy(copy, run["entry"], run["multiarch"], run["runtime"])
             else:
-                policy = load_policy(copy, server_script=script, in_sandbox=True,
-                                     multiarch=baseline["multiarch"], runtime=baseline["runtime"])
-            return policy, policy_check._raw(copy)
-        except yaml.YAMLError as exc:
-            raise ScoreError(INVALID, policy_check._yaml_error(exc)) from None
-        except RecursionError:
-            raise ScoreError(INVALID, "not valid: nested too deeply") from None
-        except ValueError as exc:  # PolicyError, not UTF-8, an impossible date
+                policy = load_policy(copy, server_script=run["script"], in_sandbox=True,
+                                     multiarch=run["multiarch"], runtime=run["runtime"])
+            raw = policy_check._raw(copy)
+            policy_check.warnings(policy, raw)  # score() shows them: they must work too
+            return policy, raw
+        except PolicyError as exc:
             raise ScoreError(INVALID, str(exc).replace(str(copy), "the policy file")) from None
+        except OSError:
+            raise  # the disk's fault, nobody's file
+        except Exception:  # e.g. a path "{venv.x}": no traceback, and never lost
+            raise ScoreError(INVALID, "the policy file has a value that can't be used") from None
 
 
 # ---------------------------------------------------------------------------
@@ -403,10 +423,7 @@ def score(policy_path: Path, report_path: Path, report: dict | None = None) -> d
             "incomplete_reasons": [], "numbers": None, "outside_policy": [], "allowances": [],
             "tools_not_worked": [], "warnings": []}
     try:
-        try:
-            policy, raw = load_scored_policy(data, report)
-        except (KeyError, TypeError, ValueError, AttributeError):  # the report's fault, not the policy's:
-            raise ScoreError(MISMATCH, MISMATCH_TEXT) from None    # e.g. no server_path (before #273)
+        policy, raw = load_scored_policy(data, report)
         line["policy_name"] = policy.name
         line["warnings"] = policy_check.warnings(policy, raw)
         if report["verdict"] == "INCOMPLETE":
@@ -498,15 +515,19 @@ def policy_score_main(argv: list[str]) -> None:
     args = parser.parse_args(argv)
     for name, path in (("policy", args.policy), ("report", args.report)):
         if not path.is_file():
-            parser.error(f"{name} file not found: {path}")
+            parser.error(terminal(f"{name} file not found: {path}"))
     try:
         report = load_report(args.report)
     except (ValueError, RecursionError) as exc:
-        parser.error(f"{args.report}: {terminal(str(exc))}")
+        parser.error(terminal(f"{args.report}: {exc}"))
     line = score(args.policy, args.report, report)
+    if args.output:  # first: whatever happens while printing, the line is kept
+        try:
+            batch.append_row(args.output, line)
+        except OSError as exc:
+            parser.error(terminal(f"can't write {args.output}: {exc.strerror}"))
     for text in text_lines(line):
         print(text)
     if args.output:
-        batch.append_row(args.output, line)
-        print(f"appended to {args.output}")
+        print(terminal(f"appended to {args.output}"))
     sys.exit(EXIT[line["status"]])

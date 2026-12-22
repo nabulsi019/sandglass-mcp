@@ -228,6 +228,18 @@ def test_other_runtime_allow_entries_are_read_allowances(tmp_path):
     assert line["outside_policy"] == []
 
 
+def test_the_policys_own_listing_entry_is_not_an_allowance_someone_needed(tmp_path):
+    # "={server_dir}" already covers this listing, so read_allow isn't needed for it.
+    listing = ('8  10:00:00.500001 openat(AT_FDCWD</tmp/work>, "/project/test_servers", O_RDONLY|O_DIRECTORY) = '
+               '7</project/test_servers>')
+    report = make_report(tmp_path, [listing])
+    assert states(policy_score.score(write_policy(tmp_path, read=["/project"]), report)) == {
+        "read_allow /project": "unused"}
+    without = [r for r in RUNTIME if r != "={server_dir}"]
+    assert states(policy_score.score(write_policy(tmp_path, read=["/project"], runtime=without), report)) == {
+        "read_allow /project": "used"}
+
+
 def test_programs_and_direct_connections(tmp_path):
     report = make_report(tmp_path, [exec_line("/bin/sh"), connect_line("1.2.3.4", 25)])
     line = policy_score.score(write_policy(tmp_path, programs=["/bin/sh", "/usr/bin/git"], network=True), report)
@@ -329,11 +341,19 @@ def test_the_install_is_judged_with_its_own_baseline(tmp_path):
     install = [write_line("/tmp/pip-x"), open_line("/etc/secret", n=2), open_line("/usr/local/lib/pip.py", n=3)]
     report = make_report(tmp_path, [], install=install, own=write_policy(tmp_path, "own.yaml", read=[]))
     line = policy_score.score(write_policy(tmp_path, read=["/etc"], write=["/tmp"], runtime=[*RUNTIME, "/srv"]), report)
-    # pip writes to /tmp without any policy; runtime_allow doesn't apply in the install.
+    # pip writes to /tmp without any policy.
     assert states(line) == {"read_allow /etc": "used", "write_allow /tmp": "unused", "runtime_allow /srv": "unused"}
     assert (line["package"], line["server"]) == ("pypi:x@1.0", "server")
     assert outside(policy_score.score(write_policy(tmp_path, read=[]), report)) == {
         ("files", "read /etc/secret", "install")}
+
+
+def test_runtime_allow_does_not_apply_in_the_install(tmp_path):
+    report = make_report(tmp_path, [], install=[open_line("/etc/secret")],
+                         own=write_policy(tmp_path, "own.yaml", read=[]))
+    line = policy_score.score(write_policy(tmp_path, read=[], runtime=[*RUNTIME, "/etc"]), report)
+    assert states(line) == {"runtime_allow /etc": "unused"}
+    assert outside(line) == {("files", "read /etc/secret", "install")}
 
 
 # ---------------------------------------------------------------------------
@@ -391,7 +411,8 @@ def test_a_clean_report_with_another_clean_runs_trace_is_a_mismatch(tmp_path):
 @pytest.mark.parametrize("change", [
     lambda r: r["policy"].pop("agent_config_deny"),  # a report from before #224
     lambda r: r.pop("server_path"),                  # a fixture report from before #273
-    lambda r: r.pop("baseline"), lambda r: r.update(policy="x"), lambda r: r.update(server_path="/etc/x")])
+    lambda r: r.pop("baseline"), lambda r: r.update(baseline={"runtime": "python"}),
+    lambda r: r.update(server_path="/etc/x"), lambda r: r.update(server_path="/project/../../etc/x")])
 def test_a_report_of_another_version_or_shape_is_a_mismatch(tmp_path, change):
     report = make_report(tmp_path, [])
     data = json.loads(report.read_text(encoding="utf-8"))
@@ -439,11 +460,22 @@ def test_incomplete_only_under_the_scored_policy(tmp_path):
     assert policy_score.score(write_policy(tmp_path), report)["numbers"]["outside_domains"] == 1
 
 
+# A whole, valid policy but for the part a case replaces.
+FULL = ('name: x\ndescription: x\nfilesystem: {read_allow: ["PATH"], write_allow: []}\n'
+        'network: {allow: false}\nprocess: {exec_allow: []}\nruntime_allow: ["{venv}"]\n')
+
+
 @pytest.mark.parametrize("text, error", [
     ("name: x\n", "Missing required key 'filesystem'"),
     ("name: [x\n", "not valid YAML"),
     ("[" * 5000, "nested too deeply"),
     ("name: x\nfilesystem: {read_allow: [], write_allow: [], agent_config_exempt: true}\n", "Missing required key"),
+    # Once "trace mismatch", or a crash that lost the line: the policy's fault, not the run's.
+    (FULL.replace("PATH", "{venv.x}"), "can't be used"), (FULL.replace("PATH", "{venv[x]}"), "can't be used"),
+    (FULL.replace("name: x", "name: !!timestamp foo"), "can't be read"),
+    (FULL.replace("name: x", "name: !!bool foo"), "can't be read"),
+    (FULL.replace("name: x", 'name: !!int ""'), "can't be read"),
+    (FULL.replace("name: x", "name: 2024-13-45"), "can't be read"),
 ])
 def test_an_invalid_policy_is_recorded_not_lost(tmp_path, text, error):
     report = make_report(tmp_path, [])
@@ -506,14 +538,36 @@ def test_usage_errors(tmp_path):
     assert command(write_policy(tmp_path), tmp_path / "none.json") == 2
     assert command(tmp_path / "none.yaml", report) == 2
     assert command(write_policy(tmp_path), not_a_report) == 2
+    assert command(write_policy(tmp_path), report, "--output", tmp_path) == 2  # a folder
+
+
+@pytest.mark.parametrize("change", [
+    lambda r: r.update(verdict=[]), lambda r: r.update(verdict="FINE"), lambda r: r.update(package="x"),
+    lambda r: r.update(tools=None), lambda r: r["exercised"][0].pop("status"), lambda r: r.update(policy="x"),
+    lambda r: r.pop("incomplete_reasons")])
+def test_a_damaged_report_is_a_usage_error(tmp_path, capsys, change):
+    report = make_report(tmp_path, [])
+    data = json.loads(report.read_text(encoding="utf-8"))
+    change(data)
+    report.write_text(json.dumps(data), encoding="utf-8")
+    assert command(write_policy(tmp_path), report) == 2
+    assert "not a Sandglass report" in capsys.readouterr().err
+
+
+def test_the_line_is_kept_even_if_printing_fails(tmp_path, monkeypatch):
+    report, out = make_report(tmp_path, []), tmp_path / "scores.jsonl"
+    monkeypatch.setattr(policy_score, "text_lines", lambda line: 1 / 0)
+    with pytest.raises(ZeroDivisionError):
+        policy_score.policy_score_main([str(write_policy(tmp_path)), str(report), "--output", str(out)])
+    assert json.loads(out.read_text(encoding="utf-8"))["status"] == "scored"
 
 
 def test_policy_and_server_text_reaches_the_terminal_cleaned(tmp_path, capsys):
-    report = make_report(tmp_path, [open_line("/etc/a\\33[2Jb")], tools=("t", "u\x1b[2J\nx"))
+    report = make_report(tmp_path, [open_line("/etc/a\\33[2Jb")], tools=("t", "u\x1b[2J\nx\u202e"))
     policy = write_policy(tmp_path, read=["/data/\x1b[31m\nVerdict"])
     assert command(policy, report) == 0
     printed = capsys.readouterr().out
-    assert "\x1b" not in printed and "\nVerdict" not in printed and "\nx" not in printed
+    assert "\x1b" not in printed and "\u202e" not in printed and "\nVerdict" not in printed and "\nx" not in printed
 
 
 def test_the_same_result_twice_and_nothing_written(tmp_path):
