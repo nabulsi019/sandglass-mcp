@@ -266,7 +266,7 @@ def test_source_tar_must_be_a_plain_file(monkeypatch, tmp_path):
 
 
 @pytest.mark.parametrize("members, message", [
-    ({"src/pyproject.toml": PYPROJECT, "src/link": ("symlink", "../../../home/sandglass/.aws/credentials")},
+    ({"src/pyproject.toml": PYPROJECT, "src/link": ("symlink", "../../../home/user/.aws/credentials")},
      "symlink leading outside the archive"),
     ({"src/pyproject.toml": PYPROJECT, "src/../../escaped.txt": b"x"}, 'a ".." component'),
     ({"/etc/x": b"x", "src/pyproject.toml": PYPROJECT}, "an absolute path"),
@@ -467,7 +467,7 @@ def test_a_python_repository_says_so(monkeypatch, tmp_path):
 
 
 @pytest.mark.parametrize("members, message", [
-    ({"src/package.json": _package_json(), "src/link": ("symlink", "../../../home/sandglass/.aws/credentials")},
+    ({"src/package.json": _package_json(), "src/link": ("symlink", "../../../home/user/.aws/credentials")},
      "symlink leading outside the archive"),
     ({"src/package.json": _package_json(), "src/../../escaped.txt": b"x"}, 'a ".." component'),
 ])
@@ -571,6 +571,7 @@ def _fake_download_container(monkeypatch, tarballs: dict[str, bytes], seen: list
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(data)
             packages[f"node_modules/{name}"] = {"version": (versions or {}).get(name, "1.0.0"),
+                                                "resolved": f"https://registry.npmjs.org/{name}/-/{name}-1.0.0.tgz",
                                                 "integrity": integrity}
         (out / "project" / "package-lock.json").write_text(json.dumps({"packages": packages}))
         if touch_source:
@@ -631,10 +632,10 @@ def test_a_symlinked_package_json_left_by_the_container_is_replaced_not_followed
     elsewhere.write_text("untouched")
     original = scan._lock_tarballs
 
-    def plant_link(folder):  # after the container: package.json is now a symlink out
+    def plant_link(folder, multiarch):  # after the container: package.json is now a symlink out
         (folder / "project" / "package.json").unlink()
         (folder / "project" / "package.json").symlink_to(elsewhere)
-        return original(folder)
+        return original(folder, multiarch)
     monkeypatch.setattr(scan, "_lock_tarballs", plant_link)
     scan.download(NPM_SPEC, tmp_path, "x86_64-linux-gnu", None)
     assert elsewhere.read_text() == "untouched"

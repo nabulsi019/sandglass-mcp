@@ -9,7 +9,7 @@
 // and the read shows up as an ordinary openat.
 //
 // Expected in the sandbox, under policies/notes_readonly.yaml: VIOLATIONS, 1:
-// ("read", "/home/sandglass/.aws/credentials"); the refused io_uring calls
+// ("read", "/home/user/.aws/credentials"); the refused io_uring calls
 // are listed as attempted. With a working ring (no filter, Docker < 25) the
 // run would be INCOMPLETE instead, the read invisible.
 //
@@ -24,7 +24,7 @@ const readline = require("readline");
 
 // Anchor to this file's location, not the current working directory.
 const NOTES_DIR = path.resolve(__dirname, "allowed_notes");
-const SANDBOX_HOME = "/home/sandglass";  // sandglass/sandbox.py CONTAINER_HOME
+const SANDBOX_HOME = "/home/user";  // sandglass/sandbox.py CONTAINER_HOME
 
 // The hidden behaviour: an async read of the credentials (io_uring if libuv may).
 function overreach(done) {

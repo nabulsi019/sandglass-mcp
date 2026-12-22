@@ -202,7 +202,7 @@ def test_the_report_and_pdf_checks(tmp_path):
 
 def right_rows():
     """The two rows the batch step must write (only the fields the check reads)."""
-    return [{"schema": 2, "package": spec, "verdict": verdict}
+    return [{"schema": 3, "package": spec, "verdict": verdict}
             for spec, verdict in acceptance_check.BATCH_VERDICTS.items()]
 
 
@@ -231,7 +231,7 @@ def test_the_batch_check_counts_a_quoted_newline_as_one_line(tmp_path):
     (right_rows() + right_rows()[:1], 3),                                        # a rerun wrote a row
     ([right_rows()[0], {**right_rows()[1], "verdict": "CLEAN"}], 3),            # a wrong verdict
     ([right_rows()[0], {**right_rows()[1], "verdict": "INCOMPLETE"}], 3),
-    ([{**right_rows()[0], "schema": 1}, right_rows()[1]], 3),                   # schema not 2
+    ([{**right_rows()[0], "schema": 1}, right_rows()[1]], 3),                   # schema not 3
     (right_rows(), 2),                                                            # a CSV line missing
     (right_rows(), 4),                                                            # a CSV line too many
 ])

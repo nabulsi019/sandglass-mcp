@@ -229,7 +229,7 @@ def test_every_expectation_dict_is_protected():
 def test_trace_integrity_hardening_is_protected():
     for item in ("--network none", "--read-only", "non-root", "--cap-add",
                  "chmod 0711 /usr/bin/strace", "read-only tmpfs over `reports/`",
-                 "os.dup2(3, 2)", "os.close(3)", "HOME=/home/sandglass", "sandbox/decoy_home/",
+                 "os.dup2(3, 2)", "os.close(3)", "HOME=/home/user", "sandbox/decoy_home/",
                  "required checks", "ruleset"):
         assert item in PROTECTED, f"{item!r} is not in CLAUDE.md's protected items"
 
@@ -238,10 +238,10 @@ def test_the_protected_hardening_still_exists_in_the_code():
     # If one of these moves, CLAUDE.md must be updated with it.
     dockerfile = (PROJECT_ROOT / "Dockerfile").read_text(encoding="utf-8")
     assert "chmod 0711 /usr/bin/strace" in dockerfile
-    assert "COPY --chown=10001:10001 sandbox/decoy_home/ /home/sandglass/" in dockerfile
+    assert "COPY --chown=10001:10001 sandbox/decoy_home/ /home/user/" in dockerfile
     args = " ".join(sandbox.docker_command(sandbox.PROJECT_ROOT / "test_servers" / "good_notes_server.py")[1])
     assert "type=tmpfs,destination=/project/reports,tmpfs-mode=0555" in args
-    assert "-e HOME=/home/sandglass" in args
+    assert "-e HOME=/home/user" in args
     assert "os.dup2(3, 2)" in sandbox.LAUNCHER and "os.close(3)" in sandbox.LAUNCHER
 
 
@@ -262,6 +262,24 @@ def test_every_npm_git_scan_is_protected():
     for package in check_fixtures.EXPECTED_NPM_GIT_SCANS:
         assert package.split("@")[0] in PROTECTED, \
             f"EXPECTED_NPM_GIT_SCANS entry {package} is not in CLAUDE.md's protected items"
+
+
+def test_every_url_dependency_scan_is_protected():
+    # (#267) npm connects only to the registry and starts no program.
+    for item in ("`EXPECTED_URL_DEPENDENCIES`", "`ELSEWHERE_HOST`", "`NPM_GUARD_JS`", "`_check_lock_entry`"):
+        assert item in PROTECTED, f"{item!r} is not in CLAUDE.md's protected items"
+    for package in check_fixtures.EXPECTED_URL_DEPENDENCIES:
+        assert package.split("@")[0] in PROTECTED, \
+            f"EXPECTED_URL_DEPENDENCIES entry {package} is not in CLAUDE.md's protected items"
+
+
+def test_every_other_platform_scan_is_protected():
+    # (#282) an optional dependency for another platform, listed as not downloaded.
+    for item in ("`EXPECTED_PLATFORM_SCANS`", "`_for_another_platform`"):
+        assert item in PROTECTED, f"{item!r} is not in CLAUDE.md's protected items"
+    for package, (_, _, left_out) in check_fixtures.EXPECTED_PLATFORM_SCANS.items():
+        for name in [package, *left_out]:
+            assert name.rsplit("@", 1)[0] in PROTECTED
 
 
 def test_every_proposed_input_fixture_is_protected():

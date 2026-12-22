@@ -50,7 +50,7 @@ def make_zip(path: Path, members: list[tuple[str, int, bytes]]) -> Path:
 @pytest.mark.parametrize("bad, why", [
     (member("package/../../evil.txt"), 'a ".." component'),
     (member("/tmp/evil.txt"), "an absolute path"),
-    (member("package/link", tarfile.SYMTYPE, "../../home/sandglass/.aws/credentials"), "symlink leading outside"),
+    (member("package/link", tarfile.SYMTYPE, "../../home/user/.aws/credentials"), "symlink leading outside"),
     (member("package/link", tarfile.SYMTYPE, "/etc/passwd"), "symlink leading outside"),
     (member("package/hard", tarfile.LNKTYPE, "../outside"), "hardlink leading outside"),
     (member("package/hard", tarfile.LNKTYPE, "/etc/passwd"), "hardlink leading outside"),
@@ -79,7 +79,7 @@ def test_links_inside_the_archive_are_fine(tmp_path):
     ("/abs/evil.py", 0o100644, b"", "an absolute path"),
     ("C:/evil.py", 0o100644, b"", "an absolute path"),
     ("pkg\\..\\..\\evil.py", 0o100644, b"", 'a ".." component'),
-    ("pkg/creds", 0o120777, b"../../home/sandglass/.aws/credentials", "symlink leading outside"),
+    ("pkg/creds", 0o120777, b"../../home/user/.aws/credentials", "symlink leading outside"),
     ("pkg/fifo", 0o010644, b"", "a device, fifo or socket"),
 ])
 def test_unsafe_zip_members_are_refused(tmp_path, name, mode, data, why):
@@ -199,7 +199,7 @@ def test_a_lockfile_dependency_on_a_local_path_stops_the_scan(tmp_path):
                          "node_modules/evil": {"resolved": "file:../../home/me", "link": True}}}
     (tmp_path / "project" / "package-lock.json").write_text(__import__("json").dumps(lock))
     with pytest.raises(ScanError, match="points at a local path"):
-        scan._cache_tarballs(parse_spec("npm:pkg@1.0.0"), tmp_path)
+        scan._cache_tarballs(parse_spec("npm:pkg@1.0.0"), tmp_path, "x86_64-linux-gnu")
 
 
 def test_every_downloaded_wheel_is_checked(registry, tmp_path, monkeypatch):
