@@ -146,7 +146,7 @@ process:
 
 With `--pdf` a scan writes its report as a PDF, made from the HTML report by Chrome, Chromium,
 Playwright or WeasyPrint on your machine. HTML, Markdown and JSON are always written, all in
-`reports/`. The verdict and the first violations are on the first page; their evidence and what was
+`reports/`. The verdict and the first violations are at the top; their evidence and what was
 **not** tested are at the end, after the policy and everything that was checked.
 
 From the first scan above: [example PDF](https://github.com/nabulsi019/sandglass-mcp/blob/main/examples/npm_sandglass-test-postinstall_1.0.0.pdf) and
