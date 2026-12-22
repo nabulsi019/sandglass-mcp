@@ -62,7 +62,8 @@ Sandglass runs an MCP server in a sandbox, records what it actually does
     profile on and off; github:sandglass-test/notes-repo CLEAN with that
     profile off for every container of the scan), and the run count:
     `RUN_DICTS`, `planned_runs` and `count_failures` (a planned run that
-    wasn't made exactly once is a FAIL)
+    wasn't made exactly once is a FAIL). Adding a new dictionary's name to
+    `RUN_DICTS` is fine; removing one, or adding one to `NOT_RUNS`, is not
   - Sandglass's syscall filter in `sandglass/launcher.py` (#84):
     `install_syscall_filter` and `filter_self_test`, run right after the fd
     swap; EPERM for io_uring_setup/enter/register, ptrace, process_vm_readv,
