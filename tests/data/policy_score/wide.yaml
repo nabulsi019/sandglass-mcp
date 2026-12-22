@@ -1,0 +1,13 @@
+# Hand-written, for tests of `sandglass policy-score` (#273) only: the notes
+# folder a notes server needs, and four allowances it doesn't.
+name: wide_for_tests
+description: The notes folder, plus allowances a notes server has no use for.
+filesystem:
+  read_allow: [/project/test_servers/allowed_notes, /data]
+  write_allow: [/tmp]
+network:
+  allow: false
+  allow_domains: [api.example.com]
+process:
+  exec_allow: [/usr/bin/git]
+runtime_allow: ["{python_base}", "{venv}", "{server_script}", "={server_dir}"]

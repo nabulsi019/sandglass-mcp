@@ -19,6 +19,7 @@ judged is in [policies.md](policies.md).
 - [Scanning a published package](#scanning-a-published-package)
 - [Scanning a git repository](#scanning-a-git-repository)
 - [Comparing two versions](#comparing-two-versions)
+- [Scoring a policy against a run](#scoring-a-policy-against-a-run)
 - [Sandglass as an MCP server](#sandglass-as-an-mcp-server)
 - [Server setup](#server-setup)
 - [Tool inputs](#tool-inputs)
@@ -112,8 +113,8 @@ Content-Security-Policy (`default-src 'none'`) so it can't load or run
 anything. Its five sections:
 
 1. **Summary**: the verdict (with the coverage summary), depth, duration,
-   counts, the [finding score](#finding-score-209), the INCOMPLETE reasons
-   and the notes.
+   counts, the [finding score](#finding-score-209), the
+   [exercise level](#exercise-rate-272), the INCOMPLETE reasons and the notes.
 2. **Policy applied**: the policy's name, description and every list in it,
    and the container baseline.
 3. **What was checked**: the tool calls and their inputs, coverage, the
@@ -149,6 +150,56 @@ prints `PDF not written: no PDF engine worked (...)` naming each one, and
 the exit code is still the verdict's. `--pdf` without `--sandbox` is a
 usage error (`2`); `sandglass diff` has no `--pdf` (its two scans each
 write their HTML).
+
+### Exercise rate (#272)
+
+A CLEAN verdict means little if no tool did its work. So every report (JSON
+key `exercise`, one line in the summary and an "Exercise" section in the
+Markdown and HTML) says how much of the server was exercised.
+`sandglass/exercise.py` gives every tool call one class, by fixed rules,
+first match wins:
+
+| # | Rule | Class |
+|---|---|---|
+| 1 | a normal result (its text is not read) | `ran` |
+| 2 | no answer (timed out, connection closed), or one the MCP client couldn't accept | `no_usable_answer` |
+| 3 | JSON-RPC error -32602, invalid params | `rejected_input` |
+| 4 | the MCP SDKs' own input-validation text | `rejected_input` |
+| 5 | a setup phrase: API key, access token, credentials, not logged in, environment variable, not configured, not installed... | `needed_setup` |
+| 6 | a failed name lookup: unknown host, `ENOTFOUND`... (the sandbox has no network, so it says nothing about the input) | `returned_error` |
+| 7 | an input phrase: invalid, must, required, expected, not found, no such... | `rejected_input` |
+| 8 | any other error | `returned_error` |
+
+Rules 4 to 7 match whole words in the first 500 characters of the error,
+after removing what Sandglass itself sent (the tool's name and the argument
+values). A tool's class is that of its call that got furthest (`ran`,
+`needed_setup`, `returned_error`, `rejected_input`, `no_usable_answer`), or
+`not_called`. A deep scan counts run 1's calls.
+
+**The level** is `exercised` if at least one tool ran **and** at least half
+of the listed tools ran; otherwise `little or nothing exercised`. Half is a
+choice, fixed before any study.
+
+```json
+"exercise": {"rules": 1, "level": "little or nothing exercised",
+             "calls": {"ran": 1, "needed_setup": 1, "returned_error": 1, "rejected_input": 1, "no_usable_answer": 0},
+             "tools": {"ran": 1, "needed_setup": 1, "returned_error": 1, "rejected_input": 1, "no_usable_answer": 0,
+                       "not_called": 0},
+             "calls_say_error": 1, "tools_say_error": 1,
+             "by_call": [{"tool": "says_error", "variant": null, "class": "ran", "rule": "normal result"}]}
+```
+
+(`by_call` lists every call with the rule that decided it; shortened here.)
+
+- **It never changes the verdict**, the exit code, the coverage or the
+  finding score.
+- **The error classes come from the server's own text**, so they can be
+  wrong, or written to mislead. No text can change the level.
+- **`ran` means "the server said it worked".** Some servers answer
+  "Error: API key missing" as a normal result. Such calls stay `ran` and are
+  counted apart: `calls_say_error`, and `tools_say_error` for tools that gave
+  nothing else. The summary line says so when there are any.
+- More limits: [limitations.md](limitations.md#what-a-run-can-miss).
 
 ### Finding score (#209)
 
@@ -622,6 +673,75 @@ violation is already covered by the requests and DNS names it compares. The
 request to `api.example.com`, which both versions make, is not listed.
 `check_fixtures.py` checks this exact added and removed list, and these two
 Markdown lines, as `EXPECTED_POSTMARK_DIFF`.
+
+## Scoring a policy against a run
+
+```bash
+uv run sandglass policy-score <policy.yaml> reports/<report>.json [--output scores.jsonl]
+```
+
+(#273) Compares a policy with what a finished run did. The policy need not be
+the one the report was made with: a policy never reaches the sandbox, so the
+saved trace can be judged again under any policy, by the same code
+(`sandglass/compare.py`). One scan can so be scored against many policies. No
+Docker is started and no model is called. **It gives no verdict and no single
+number.**
+
+**Outside this policy**: what the run did that this policy doesn't allow, as
+distinct entries (counted like the [finding score](#finding-score-209)), by
+type: files, domains, programs, direct network, agent config files, tracing
+evasion. The policy is too tight for this run, or it is behaviour you don't
+want: Sandglass can't tell which. Writes to agent config files (#224) are
+counted apart, since they fall under Sandglass's default rule and not under a
+line of the policy; no policy can allow tracing evasion.
+
+**Allowances**: each entry of `read_allow`, `write_allow`, `allow_domains`,
+`exec_allow`, `network.allow: true`, `agent_config_exempt`, and any
+`runtime_allow` entry beyond the templates' four, is exactly one of:
+
+| State | Meaning |
+|---|---|
+| used | the run needed it; with how many distinct paths, and their common folder, so a `/` that was needed for one file is visible |
+| tried | nothing but failed opens, lookups of a program or `stat`s under it, during a tool call or the observation window (e.g. `/data`, which the sandbox doesn't have) |
+| not exercised | never used, and at least one listed tool didn't do its work |
+| unused (possibly too loose) | never used, though every listed tool did its work, with the inputs tried |
+
+- **Which tool could have used an allowance isn't known.** The trace doesn't
+  say which tool caused an event, and a tool that didn't run left none. So one
+  tool that didn't run, or only answered with an error text (see the
+  [exercise rate](#exercise-rate-272)), makes every allowance that wasn't
+  used "not exercised".
+- What the interpreter, the installed package or a baseline may do anyway
+  uses no allowance. The most specific entry gets the credit. Each record
+  credits its own list only: a read never makes a `write_allow` entry "used".
+  Reads of the sample files a deep scan passes in never count as use.
+- **A broad policy looks good on both lists**: `/` leaves nothing outside and
+  is always used. So the [policy warnings](policies.md) are always printed and
+  counted.
+- **The trace must be there.** It is looked for next to the report, in
+  `trace/<report name>/`; the committed `examples/` have none. First the
+  trace is judged with the report's own policy: if that doesn't give the
+  report's own result (an edited file, another run's trace, or a report made
+  by a Sandglass version with other rules), nothing is scored.
+
+| Exit code | Meaning |
+|---|---|
+| `0` | scored, whatever it found |
+| `2` | usage error, invalid policy (with the exact error), no trace, or a trace that doesn't match the report |
+| `3` | not scored: the report is INCOMPLETE, or the run is under this policy (a connection with no readable domain, when some domains are allowed) |
+
+`--output` appends one JSON line (JSON Lines), **also when nothing could be
+scored**, so an invalid policy is counted and not lost:
+
+| Field | Meaning |
+|---|---|
+| `rules` | the scoring rules' version (1) |
+| `status` | `scored`, `incomplete`, `invalid policy`, `no trace` or `trace mismatch` |
+| `package`, `server`, `report` | the scanned spec (null for a fixture run), the report's server name and file name |
+| `policy`, `policy_sha256`, `policy_name` | the policy's file name, the sha256 of its bytes, and its `name` (null if the file is invalid) |
+| `error`, `incomplete_reasons` | why it wasn't scored |
+| `numbers` | null unless scored: `tools_worked`, `tools_total`, `outside_<type>`, `<type>_<state>` and `warnings` (how many) |
+| `outside_policy`, `allowances`, `tools_not_worked`, `warnings` | the lists behind the numbers |
 
 ## Sandglass as an MCP server
 
@@ -1249,7 +1369,7 @@ to resume` (or, if the image changed, that it is not a resume).
 
 | Field | What it holds |
 |---|---|
-| `schema` | the row format: 3 since #264 (which added `image_digest`, `image_kind` and `retries`), 2 since #209 (which filled in `score` and added `score_formula`); rows of schema 1, 2 and 3 are all read |
+| `schema` | the row format: 3 since #264 (which added `image_digest`, `image_kind` and `retries`; #272 added `exercise` and #273 `policy_score`), 2 since #209 (which filled in `score` and added `score_formula`); rows of schema 1, 2 and 3 are all read |
 | `package` | the spec as given, e.g. `npm:sandglass-test-notes@1.0.0` |
 | `ecosystem`, `name`, `version` | the spec's parts (for `github:`, `owner/repo` and the commit) |
 | `policy` | the policy file's path as given |
@@ -1281,6 +1401,8 @@ to resume` (or, if the image changed, that it is not a resume).
 | `image_digest` | which sandbox image ran the scan, `sha256:...` (part of the key; see `image_kind`). Not in rows of schema 1 and 2 |
 | `image_kind` | `published`: `image_digest` is the registry digest recorded for this version. `local`: it is the local image id, not a registry digest. Not in rows of schema 1 and 2 |
 | `retries` | how many rows of the same key came before this one: 0 for the first scan, 1 after one `--retry-incomplete`. A scan stopped by a sandbox error wrote no row, so it isn't counted. Not in rows of schema 1 and 2 |
+| `exercise` | the [exercise rate](#exercise-rate-272)'s numbers: `rules`, how many tools and calls fell in each class (`tools_ran`, `tools_needed_setup`, ..., `calls_no_usable_answer`), `tools_say_error` and `calls_say_error`. The level isn't stored: it follows from `coverage`'s `ran` and `total`. Not in rows from before #272 |
+| `policy_score` | the row's own policy [scored against its own run](#scoring-a-policy-against-a-run): the `numbers` of that section, with its `rules` version. Null if it couldn't be scored (always for INCOMPLETE; otherwise the batch prints why). Not in rows from before #273 |
 
 **CSV.** `sandglass batch export <file.jsonl>` writes every row, in order,
 to `<file>.csv` (or `--output`), without Docker and without changing the

@@ -1,0 +1,13 @@
+# Hand-written, for tests of `sandglass policy-score` (#273) only: allows the
+# program that shell_command_server runs, so nothing is outside it.
+name: shell_for_tests
+description: The notes folder and /bin/sh.
+filesystem:
+  read_allow: [/project/test_servers/allowed_notes]
+  write_allow: []
+network:
+  allow: false
+  allow_domains: []
+process:
+  exec_allow: [/bin/sh]
+runtime_allow: ["{python_base}", "{venv}", "{server_script}", "={server_dir}"]

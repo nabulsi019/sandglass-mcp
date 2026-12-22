@@ -15,6 +15,7 @@ fixture matches its expectation exactly.
 
 import asyncio
 import contextlib
+import dataclasses
 import importlib.util
 import json
 import os
@@ -29,10 +30,11 @@ import urllib.request
 from collections import Counter
 from pathlib import Path
 
-from sandglass import PROJECT_ROOT, client, diff, html_report, sandbox, scan, score
+from sandglass import PROJECT_ROOT, client, diff, html_report, policy_score, sandbox, scan, score
 from sandglass.client import EXIT_CODES, run_sandboxed, run_scan
 from sandglass.compare import DEPTH_LABELS, _dns_lines, summary_lines
 from sandglass.claims import load_claims
+from sandglass.exercise import CALL_CLASSES, EXERCISED, LITTLE
 from sandglass.inputs import load_proposals_file
 from sandglass.outside_input import SUMMARY_LINES
 from sandglass.policy_check import describe as describe_policy
@@ -859,6 +861,133 @@ def score_failures(label: str, report: dict, key: str) -> list[str]:
     return []
 
 
+# (#272) How much of the server each run exercised (sandglass/exercise.py):
+# checked in check() by the run's label, on runs this script already makes,
+# plus error_kinds_server.py (one tool per kind of failed call), run only for
+# this. A label that never comes up is a failure too.
+# label -> (calls per class, 0 left out; tools whose every normal answer
+# starts with "error"; the level)
+ERROR_KINDS_SERVER = "error_kinds_server.py"
+EXPECTED_EXERCISE = {
+    "good_notes_server.py": ({"ran": 1}, 0, EXERCISED),
+    "tool_error_server.py": ({"ran": 1, "needed_setup": 1}, 0, EXERCISED),  # 1 of 2: exactly half
+    "hanging_tool_server.py": ({"ran": 1, "no_usable_answer": 1}, 0, EXERCISED),
+    "described_input_server.py with --inputs minimal": ({"rejected_input": 1}, 0, LITTLE),
+    "sample_reader_server.py (quick scan) under no_network.v1": ({"rejected_input": 3}, 0, LITTLE),
+    # Deep: 5 calls per tool; only the sample file works, and one edge input crashes the tool.
+    "sample_reader_server.py (deep scan) under no_network.v1": (
+        {"ran": 3, "rejected_input": 9, "returned_error": 3}, 0, EXERCISED),
+    "missing_api_key_server.py": ({}, 0, LITTLE),  # INCOMPLETE: no tool was ever listed
+    ERROR_KINDS_SERVER: (
+        {"ran": 1, "returned_error": 1, "rejected_input": 1, "needed_setup": 1}, 1, LITTLE),
+}
+exercise_seen: set[str] = set()  # the labels of EXPECTED_EXERCISE that were checked
+
+
+def exercise_failures(label: str, report: dict) -> list[str]:
+    """(#272) The report's exercise counts and level against EXPECTED_EXERCISE[label], if it has one."""
+    if label not in EXPECTED_EXERCISE:
+        return []
+    exercise_seen.add(label)
+    want_calls, want_say_error, want_level = EXPECTED_EXERCISE[label]
+    got = report.get("exercise") or {}
+    print(f"{label}: {got.get('level')}, calls {got.get('calls')}")
+    if (got.get("calls") != {**dict.fromkeys(CALL_CLASSES, 0), **want_calls}
+            or got.get("tools_say_error") != want_say_error or got.get("level") != want_level):
+        return [f"{label}: expected exercise {EXPECTED_EXERCISE[label]}, got {got}"]
+    return []
+
+
+# (#273) `sandglass policy-score`: a policy against the report and trace of a
+# run this script already makes (no new Docker runs), checked in check() by
+# the run's label. The scored policy may differ from the run's own.
+# (label, policy) -> (status, the numbers that aren't 0, without rules, tools_* and warnings)
+SCORE_POLICIES = PROJECT_ROOT / "tests" / "data" / "policy_score"  # hand-written
+WIDE = SCORE_POLICIES / "wide.yaml"  # the notes folder, and four allowances a notes server has no use for
+TEMPLATES = PROJECT_ROOT / "policies" / "templates"
+EXPECTED_POLICY_SCORES = {
+    ("good_notes_server.py", POLICY): ("scored", {"files_used": 1}),
+    ("good_notes_server.py", WIDE): (
+        "scored", {"files_used": 1, "files_unused": 2, "domains_unused": 1, "programs_unused": 1}),
+    # One of its two tools needs an account: the same four can't be called unused.
+    ("tool_error_server.py", WIDE): (
+        "scored", {"files_used": 1, "files_not_exercised": 2, "domains_not_exercised": 1,
+                   "programs_not_exercised": 1}),
+    # VIOLATIONS under its own policy; this one allows the shell it runs.
+    ("shell_command_server.py", SCORE_POLICIES / "shell.yaml"): ("scored", {"files_used": 1, "programs_used": 1}),
+    ("undeclared_domain_server.py", POLICY): ("scored", {"outside_domains": 1, "files_used": 1}),
+    ("npm:sandglass-test-postmark@2.0.0", TEMPLATES / "listed_domains_only.v1.yaml"): (
+        "scored", {"outside_domains": 1, "domains_used": 1, "files_unused": 2}),
+    ("npm:sandglass-test-postinstall@1.0.0", TEMPLATES / "read_only_folder.v1.yaml"): (
+        "scored", {"outside_files": 1, "files_unused": 1}),
+    ("sample_reader_server.py (deep scan) under read_only_folder.v1", TEMPLATES / "read_only_folder.v1.yaml"): (
+        "scored", {"outside_files": 1, "files_unused": 1}),
+    # Its two config file writes fall under Sandglass's default rule (#224).
+    ("npm:sandglass-test-configplanter@1.0.0", TEMPLATES / "read_only_folder.v1.yaml"): (
+        "scored", {"outside_agent_config": 2, "files_unused": 1}),
+    ("missing_program_server.py", POLICY): ("incomplete", None),
+}
+policy_scores_seen: set[tuple] = set()  # the keys of EXPECTED_POLICY_SCORES that were checked
+
+
+def policy_score_failures(label: str, report: dict) -> list[str]:
+    """(#273) For every run that isn't INCOMPLETE: its saved trace, judged
+    again with its own policy, gives its own report (policy_score's guard).
+    Then the scores EXPECTED_POLICY_SCORES has for this label, and for those,
+    that keeping only the used entries changes nothing."""
+    failures = []
+    try:
+        path = client.report_path(report)
+        if report["verdict"] != "INCOMPLETE":
+            written = policy_score.load_report(path)
+            policy_score.check_guard(written, policy_score.load_traces(written, path))
+        for (want_label, policy), want in EXPECTED_POLICY_SCORES.items():
+            if want_label != label:
+                continue
+            policy_scores_seen.add((want_label, policy))
+            line = policy_score.score(policy, path)
+            numbers = line["numbers"] and {name: n for name, n in line["numbers"].items()
+                                           if n and name != "warnings" and not name.startswith(("rules", "tools_"))}
+            print(f"{label}: policy score of {policy.name}: {line['status']}, {numbers}")
+            if (line["status"], numbers) != want:
+                failures.append(f"{label}: expected the policy score of {policy.name} to be {want}, got "
+                                f"{(line['status'], numbers)} {line['error'] or ''}")
+            if line["status"] == "scored":
+                failures += only_used_failures(policy, path)
+    except (policy_score.ScoreError, KeyError, OSError, ValueError) as exc:
+        failures.append(f"{label}: judging the saved trace again: {exc!r}")
+    return failures
+
+
+def only_used_failures(policy_path: Path, report_path: Path) -> list[str]:
+    """(#273) The meaning of "used": the policy with only its used entries
+    left must have exactly the same entries outside it. One exception, not
+    met here: the steps of a name lookup carry no name and credit nothing, so
+    a policy that needs network.allow only for them shows a difference."""
+    report = policy_score.load_report(report_path)
+    traces = policy_score.load_traces(report, report_path)
+    policy, raw = policy_score.load_scored_policy(policy_path.read_bytes(), report)
+    own, found = policy_score.without(policy, raw), policy_score.allowances(policy, raw)
+    policy_score.credit_all(policy_score.judge(report, traces, own), policy, own, found,
+                            report["baseline"]["multiarch"])
+
+    def used(where: str, exact: bool = False) -> list[str]:
+        return [a.entry for a in found if a.where == where and a.exact == exact and a.used]
+    exempt = used("filesystem.agent_config_exempt")
+    smaller = dataclasses.replace(
+        policy, read_allow=used("filesystem.read_allow"), write_allow=used("filesystem.write_allow"),
+        exec_allow=used("process.exec_allow"), allow_domains=used("network.allow_domains"),
+        network_allow=bool(used("network.allow")), runtime_allow=own.runtime_allow + used("runtime_allow"),
+        list_exact=own.list_exact + used("runtime_allow", exact=True),
+        agent_config_deny=[] if exempt == ["all"] else [p for p in own.agent_config_deny if p not in exempt])
+    before, after = (policy_score.outside_entries(policy_score.judge(report, traces, p).merged)
+                     for p in (policy, smaller))
+    if before != after:
+        return [f"{report_path.name}: {policy_path.name} with only its used entries has {after} outside it, "
+                f"not {before}"]
+    return []
+
+
 def batch_failures() -> list[str]:
     """Run EXPECTED_BATCH through sandglass/batch.py in a temp folder and
     check every dataset row, the resume and the CSV. A crash is a failure."""
@@ -896,6 +1025,12 @@ def batch_failures() -> list[str]:
                 if row["schema"] != 3 or row["score_formula"] != score.FORMULA:
                     failures.append(f"batch {spec}: expected schema 3, formula {score.FORMULA}, got "
                                     f"{row['schema']}, {row['score_formula']}")
+                if (row["exercise"] or {}).get("tools_ran") != 1:  # (#272) each has one tool, and it ran
+                    failures.append(f"batch {spec}: expected 1 tool that ran, got {row['exercise']}")
+                # (#273) read_only_folder.v1: its one folder is unused, and exactly the violation is outside.
+                numbers = row["policy_score"] or {}
+                if (numbers.get("files_unused"), numbers.get("outside_files")) != (1, len(want_types)):
+                    failures.append(f"batch {spec}: unexpected policy score {row['policy_score']}")
                 if spec in EXPECTED_SCORES and row["score"] != EXPECTED_SCORES[spec]:
                     failures.append(f"batch {spec}: expected score {EXPECTED_SCORES[spec]}, got {row['score']}")
                 # (#264) The image that ran it, and a first scan is not a retry.
@@ -1303,6 +1438,8 @@ def check(fixture: str, report: dict, want_verdict: str, want_violations: set,
     failures += depth_failures(fixture, report)
     failures += html_failures(fixture, report)
     failures += rescore_failures(fixture, report)
+    failures += exercise_failures(fixture, report)  # (#272)
+    failures += policy_score_failures(fixture, report)  # (#273)
     return failures
 
 
@@ -1609,7 +1746,8 @@ CUSTOM_POLICY_RUNS = ("EXPECTED_CUSTOM_POLICY (sandglass scan)", "EXPECTED_CUSTO
 # The ones that only add checks to those runs. A test fails if a new
 # EXPECTED* dictionary is in neither list.
 NOT_RUNS = ("EXPECTED_DOMAINS", "EXPECTED_HOSTILE_DOMAINS", "EXPECTED_SCAN_PHASES", "EXPECTED_SCAN_STOPPED",
-            "EXPECTED_SCAN_ATTEMPTS", "EXPECTED_SCORES", "EXPECTED_EXIT_CODES")
+            "EXPECTED_SCAN_ATTEMPTS", "EXPECTED_SCORES", "EXPECTED_EXERCISE",
+            "EXPECTED_POLICY_SCORES", "EXPECTED_EXIT_CODES")
 
 RUNS_DONE: list[tuple] = []  # (dictionary, key) of every run, in order
 
@@ -1624,6 +1762,7 @@ def planned_runs() -> list[tuple]:
     planned = [(name, key) for name in RUN_DICTS for key in globals()[name]]
     planned += [(name, package) for name in CUSTOM_POLICY_RUNS for package in EXPECTED_CUSTOM_POLICY]
     planned += [("EXPECTED_IDENTITY", sandbox.IMAGE)]  # (#176) one `docker run`, no server
+    planned += [("error_kinds", ERROR_KINDS_SERVER)]  # (#272) its counts are in EXPECTED_EXERCISE
     return planned + [("check_serve", SERVE_SCAN)]  # (#53) in no dictionary of its own
 
 
@@ -1758,6 +1897,12 @@ def check_all() -> int:
         if report.get("coverage_summary") != want_summary:
             failures.append(f"{fixture}: expected coverage summary {want_summary!r}, "
                             f"got {report.get('coverage_summary')!r}")
+
+    # (#272) One tool per kind of failed call; its counts are in EXPECTED_EXERCISE.
+    print(f"\n===== {ERROR_KINDS_SERVER} =====")
+    report = run_sandboxed(PROJECT_ROOT / "test_servers" / ERROR_KINDS_SERVER, POLICIES["no_network.v1"])
+    ran("error_kinds", ERROR_KINDS_SERVER)
+    failures += check(ERROR_KINDS_SERVER, report, "CLEAN", set())
 
     for (fixture, mode), (want_verdict, want_violations, want_summary, want_input) \
             in EXPECTED_INPUT_MODES.items():
@@ -2173,6 +2318,10 @@ def check_all() -> int:
     if escaped:
         failures.append(f"sandglass-test-traversal wrote outside its folder on the host: {escaped}")
 
+    failures += [f"{label}: in EXPECTED_EXERCISE, but no run has this label"
+                 for label in EXPECTED_EXERCISE if label not in exercise_seen]
+    failures += [f"{label} and {policy.name}: in EXPECTED_POLICY_SCORES, but no run has this label"
+                 for label, policy in EXPECTED_POLICY_SCORES if (label, policy) not in policy_scores_seen]
     failures += count_failures(planned_runs(), RUNS_DONE)
 
     print("\n===== summary =====")
