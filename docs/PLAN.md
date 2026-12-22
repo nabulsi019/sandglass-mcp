@@ -30,7 +30,7 @@ it"). The product website (#52) is out of scope (milestone Later).
 | 5. Evidence | #192, #193, #33, #49 (harness only) | none |
 | 6. Release | #35, #34, #195 | v0.7.0 |
 | 7. Autonomous run 2 | #237, #184 (option 1), #194, #215, #220, #205, #204, #209, #206, #208, #207, #247, #255 | v0.8.0 |
-| 8. Autonomous run 3 | #183, #224, #176, #258 to #260, #262 to #267, #271 to #276, #282, #297, #277 | v0.9.0 |
+| 8. Autonomous run 3 | #183, #224, #176, #258 to #260, #262 to #267, #271 to #276, #282, #297, #277, #300 (first part), #301 | v0.9.0 |
 
 Protected, prepared but never merged by the autonomous run (PR left open,
 listed in the Owner queue): anything that would change an item on
@@ -41,7 +41,8 @@ run 3, which merged them. Two run-2 items listed above as
 protected were merged as the owner decided: #229 (#194, the larger decoy
 home, approved by the owner for merging) and #239 (#184, the owner's
 option 1: the observation marker kept, only its deprecation warning
-silenced). In run 3 one such PR is left open: #292 (#261 and #268).
+silenced). In run 3 two such PRs are left open: #292
+(#261 and #268) and #306 (#300, second part).
 
 **Release status:** v0.9.0 is on `main` (PR #299, merged 2026-12-22; v0.8.0:
 PR #256, merged 2026-12-14). The last tag is v0.5.1; v0.6.0 to v0.9.0 wait
@@ -263,7 +264,7 @@ merged PR, or in the PR that completes it (#277's first line).
 
 **After the final audits of v0.9.0** (`main` at `0879730`):
 - [x] #300, first part: YAML aliases and merge keys are refused in a policy, `policy-score` reads a report's calls once, and tests the audit found missing (#305).
-- [x] #301: commands in the docs paste into zsh, checked by a test; the last stale lines (#307).
+- [x] #301: no comments in the docs' shell commands, which zsh takes as arguments, checked by a test; the last stale lines (#307).
 
 **Left open:**
 - [ ] #261 and #268, PR #292: archive checks by file kind, limits on what a package can make the host do, and the filter self-test in the download and clone containers. Protected: only the owner merges it.
