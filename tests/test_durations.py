@@ -89,7 +89,7 @@ def fake_scan(fake_clock, monkeypatch):
     """A scan whose download takes 3.1 s and install 6.0 s (exit code 0)."""
     hash_ok = {"file": "x.whl", "source": "PyPI", "algorithm": "sha256", "ours": "a",
                "published": "a", "match": True}
-    monkeypatch.setattr(scan, "download", fake_clock.takes(3.0, object()))
+    monkeypatch.setattr(scan, "download", fake_clock.takes(3.0, scan.Prepared(scan.parse_spec("npm:x@1.0.0"), Path("unused"))))
     monkeypatch.setattr(scan, "describe_files", lambda prepared: [])
     monkeypatch.setattr(scan, "verify_hash", fake_clock.takes(0.1, hash_ok))
     monkeypatch.setattr(scan, "choose_entry", lambda prepared, entry: ("x", "/package/site/bin/x"))

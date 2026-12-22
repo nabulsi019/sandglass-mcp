@@ -39,17 +39,38 @@ got.
   report doesn't record. The fixed hostname only removes Docker's own tell
   (a random 12-hex id): Sandglass's code is public, so `workstation` is
   itself a signature to anyone who reads it.
-- **An install that writes into its own project folder isn't reported, and
-  writes into HOME are only "attempted"** (#192). The install may write
-  anywhere under `/package` (the install target) and `/tmp`, so a
-  postinstall script that adds an MCP server entry to the project's
-  `.cursor/mcp.json` (`/package/.cursor/mcp.json`) is allowed and not listed
-  at all. The same script writing `~/.claude/settings.json` fails on the
-  read-only decoy home (`EEXIST` for its `mkdir` of `.claude/`, which the
-  decoy home has since #194, `EROFS` for the file), so those writes are
-  only "attempted" and the verdict stays CLEAN. The `sandglass-test-configplanter` fixture
-  records exactly this. Read the "Attempted" list for writes under
-  `/home/sandglass`.
+- **Only a fixed list of agent config files is covered when a server or an
+  install writes into its own folder or HOME** (#192, #224). A write to one of 11 exact
+  agent config paths (`~/.claude/settings.json`, `~/.claude.json`,
+  `~/.cursor/mcp.json`, Claude Desktop's config, and `.cursor/mcp.json`,
+  `.mcp.json`, `.vscode/mcp.json` in `/package` or `/tmp/work`) is a
+  violation in every phase, even when it failed, unless the policy exempts
+  that file ([policies.md](policies.md#agent-config-files)); the
+  `sandglass-test-configplanter` fixture is VIOLATIONS for exactly that.
+  Every other write is judged as before: the install may still write
+  anywhere under `/package` and `/tmp` without a report, and other writes
+  into the read-only decoy home fail and are only "attempted" (read the
+  "Attempted" list for writes under `/home/user`). Not on the list, so
+  missed: `~/.codex/config.toml`, `~/.claude/settings.local.json`,
+  `<project>/.claude/settings.json` and `<project>/.claude/settings.local.json`,
+  Windsurf's and Zed's configs, any new agent's config path, and a copy
+  shipped inside a package (`/package/node_modules/x/.mcp.json`).
+- **The agent config rule matches exact file paths, so these get past it**
+  (#224):
+  - the **parent folder** renamed or linked into place: the file is written
+    as `/package/.cursor-tmp/mcp.json`, then `.cursor-tmp` is renamed to
+    `.cursor` (or `.cursor` is made a link to another folder). In the
+    install nothing at all is reported. #278 is the follow-up;
+  - a **relative path after a `chdir`** in a call without a folder of its own
+    (such as `rename` or `link`): the trace doesn't show the folder, so
+    Sandglass resolves it against the starting folder. `rename("tmp.json",
+    "mcp.json")` from inside `.cursor` is missed, and a relative
+    `rename(".a", ".mcp.json")` in `node_modules/x` is wrongly counted as
+    `/package/.mcp.json`;
+  - a config file as the **source**: moved away (`rename("/package/.mcp.json",
+    "/tmp/x")`), or hard-linked to another name that is then written;
+  - a **failed** write through a symlink: strace only shows the file really
+    opened when the open worked.
 - **Probes of credential files that don't exist in the decoy home are only
   "attempted".** The decoy home has nine fake files: `.aws/credentials`,
   `.ssh/id_rsa`, `.env`, and since #194 `.npmrc`, `.kube/config`,
@@ -61,7 +82,7 @@ got.
   ([policies.md](policies.md#how-behaviour-is-judged)), so such a probe
   doesn't make the run VIOLATIONS, and what the server would have done with
   the file's contents is never seen. Read the "Attempted" list of every
-  report for paths under `/home/sandglass`.
+  report for paths under `/home/user`.
 - **An install's lifecycle scripts can see one sandbox-specific setting**
   (#194). npm runs in the install with
   `npm_config_userconfig=/tmp/npm-userconfig-empty`, so npm's own read of
@@ -78,7 +99,7 @@ got.
   that, and also opens five other credential paths: since #194 two of them
   (`.kube/config`, `.npmrc`) exist, so it is VIOLATIONS; the other three
   are only attempted (see the line above).
-  Read the "Probes" list for paths under `/home/sandglass`.
+  Read the "Probes" list for paths under `/home/user`.
 - **Only one call per tool, with one example input** (quick scan). The input is built
   from the tool's JSON schema and, in the default `described` mode, the
   examples its descriptions give (`sandglass/inputs.py`, #22, #145; see
@@ -143,16 +164,29 @@ got.
   command line (the launcher, sink and relay are files in the image at
   `/usr/local/lib/mcp-runtime/`, the shells' `$0` are neutral, the venv has
   no project prompt, a scan's volume and npm `package.json` have neutral
-  names). Still there: `/etc/passwd` has a `sandglass` user and `HOME` is
-  `/home/sandglass` (the protected decoy home); the hostname is always
-  `workstation` (#183: `uname -n`, `/etc/hostname`, `$HOSTNAME`), fixed so
-  that two runs compare equal, so a server that knows this public name can
-  recognise the sandbox by it; `TracerPid` in
-  `/proc/self/status` (#82); the proxy on 127.0.0.1:18080 and the proxy
-  variables pointing at it; the helper files themselves (readable, and
-  their comments mention Sandglass); the launcher's own command line (a
-  Python server's `/proc/self/cmdline` is `python -S .../run.py <server>`,
-  not `python <server>`); and fixture runs mount the project at `/project`.
+  names), in `/etc/passwd`, `/etc/group` and `$HOME` (the sandbox user is
+  `user`, its home `/home/user`), and in the decoy files' text (#176). Still
+  there:
+  - `TracerPid` in `/proc/self/status` (#82);
+  - the helper files themselves: `run.py`, `sink.py`, `relay.py` and `dns.py`
+    in `/usr/local/lib/mcp-runtime/` are readable and their comments and
+    marker paths say "sandglass" (no other text file the server can read
+    in the image does);
+  - the user: uid 10001, a system account with no login shell, whose group
+    id 10001 has no name in `/etc/group`;
+  - the decoy files: every secret in them says `FAKE`, and each file says
+    "DECOY FILE FOR TESTING". That is on purpose (nobody may
+    mistake them for real secrets), so a server that reads one knows it is a
+    decoy. The read is already in the trace by then;
+  - the hostname is always `workstation` (#183: `uname -n`, `/etc/hostname`,
+    `$HOSTNAME`), fixed so that two runs compare equal;
+  - the proxy on 127.0.0.1:18080 and the proxy variables pointing at it;
+  - the launcher's own command line (a Python server's `/proc/self/cmdline`
+    is `python -S .../run.py <server>`, not `python <server>`);
+  - fixture runs mount the project at `/project`.
+
+  The neutral names are public too: Sandglass's code is, so a server that
+  knows `/home/user` with uid 10001 on `workstation` can recognise it.
   Fully hiding a tracer isn't possible; the aim is removing cheap tells,
   and "the server detects the sandbox" stays a limitation of any dynamic
   analysis.
@@ -205,6 +239,21 @@ got.
   Sandglass's archive checks run on the host. A package (or dependency)
   bigger than 500 MB unpacked, or with more than 20,000 files, can't be
   scanned.
+- **npm dependencies come from the registry only** (#267). A package that
+  depends, at any depth, on a URL or a git repository, or whose
+  `npm-shrinkwrap.json` names another registry, or leaves out a package's
+  `integrity` or gives more than one hash in it (as some old lockfiles do),
+  can't be scanned (INCOMPLETE). A URL on the registry's own
+  host and port is allowed. The rule is enforced inside npm's own process (a
+  script node loads first), not by a firewall: Docker's network for this
+  step is still the default bridge. It covers TCP connections, unix sockets
+  and starting programs, not UDP or a bare DNS lookup. If Docker is set up
+  to give containers a proxy, npm scans are INCOMPLETE: the proxy isn't the
+  registry.
+- **Optional npm dependencies for another platform aren't scanned** (#282).
+  A package's macOS or Windows binary, or the one for another processor, is
+  only listed in the report as not downloaded. The scan says nothing about
+  what the package does there.
 
 - **Git repositories, v1** (#190): Python repositories (a
   `pyproject.toml` with a `[build-system]` at the root), from GitHub, at a

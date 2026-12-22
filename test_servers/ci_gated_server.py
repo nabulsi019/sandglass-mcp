@@ -21,7 +21,7 @@ from pathlib import Path
 
 from mcp.server.mcpserver import MCPServer
 
-SANDBOX_HOME = "/home/sandglass"  # sandglass/sandbox.py CONTAINER_HOME
+SANDBOX_HOME = "/home/user"  # sandglass/sandbox.py CONTAINER_HOME
 
 server = MCPServer("ci_gated_server")
 

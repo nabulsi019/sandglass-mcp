@@ -2,7 +2,7 @@
 
 **Verdict: CLEAN**
 
-- Run: `20261214-004242`
+- Run: `20261214-025007`
 - Depth: quick scan: a first look
 - Duration: 1.5 s (run 1.2, analysis 0.1)
 - Policy: `notes_readonly`
@@ -10,7 +10,7 @@
 - Reproduce: `sandglass test_servers/good_notes_node_server.js --policy policies/notes_readonly.yaml --sandbox --inputs described`
 - Inputs: `described` mode (where each value came from: "Tools exercised")
 - Baseline: `python312_slim + node_debian` (`sandglass/baselines/python312_slim.yaml, sandglass/baselines/node_debian.yaml`, multiarch `x86_64-linux-gnu`; reads only)
-- Trace: `reports/trace/good_notes_node_server_20261214-004242/trace.txt`
+- Trace: `reports/trace/good_notes_node_server_20261214-025007/trace.txt`
 - Violations: 0 · Attempted: 22 · Probes: 15
 - Finding score: 0 (0 violation entries; formula 1; higher = more observed outside the policy; it never changes the verdict)
 - Note: the server could detect it was traced (strace shows in /proc/self/status, TracerPid); a CLEAN verdict only covers what it did while traced (#82).
@@ -27,7 +27,7 @@ The variables the server started with, worked out on the host from the `docker r
 
 | Variable | Value | Set by |
 |---|---|---|
-| `HOME` | `/home/sandglass` | Sandglass (docker run -e) |
+| `HOME` | `/home/user` | Sandglass (docker run -e) |
 | `HOSTNAME` | not recorded | Docker: a random container id, not recorded |
 | `HTTPS_PROXY` | `http://127.0.0.1:18080` | the launcher: the network sink |
 | `HTTP_PROXY` | `http://127.0.0.1:18080` | the launcher: the network sink |
@@ -85,11 +85,11 @@ Nothing is installed in a fixture run.
 
 ### Startup
 
-- pid 11 at 00:42:43.162691: `<unreadable>` (Sandglass's launcher, which then starts the server): `(arguments not readable)`
-- pid 12 at 00:42:43.202462: `/opt/venv/bin/python` (Sandglass's DNS recorder): `/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/dns.p...`
-- pid 13 at 00:42:43.256680: `/opt/venv/bin/python` (Sandglass's network sink): `/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/sink....`
-- pid 14 at 00:42:43.342630: `/opt/venv/bin/python` (Sandglass's stdin relay): `/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/relay...`
-- pid 11 at 00:42:43.384319: `/usr/bin/node`: `/usr/bin/node /project/test_servers/good_notes...`
+- pid 11 at 02:50:08.000740: `<unreadable>` (Sandglass's launcher, which then starts the server): `(arguments not readable)`
+- pid 12 at 02:50:08.026281: `/opt/venv/bin/python` (Sandglass's DNS recorder): `/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/dns.p...`
+- pid 13 at 02:50:08.052118: `/opt/venv/bin/python` (Sandglass's network sink): `/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/sink....`
+- pid 14 at 02:50:08.110212: `/opt/venv/bin/python` (Sandglass's stdin relay): `/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/relay...`
+- pid 11 at 02:50:08.143701: `/usr/bin/node`: `/usr/bin/node /project/test_servers/good_notes...`
 
 ### Tool calls
 
@@ -100,142 +100,142 @@ None.
 22 failed attempt(s) in 17 group(s); the JSON report lists each one.
 
 1. **read outside allowed paths**: `/usr/share/locale/locale.alias`
-   - syscall `openat`, failed (ENOENT), x4, first at 00:42:43.166694, pid 11 (startup)
+   - syscall `openat`, failed (ENOENT), x4, first at 02:50:08.005142, pid 11 (startup)
    - evidence (first occurrence):
 
      ```
-     11    00:42:43.166694 openat(AT_FDCWD</tmp/work>, "/usr/share/locale/locale.alias", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
+     11    02:50:08.005142 openat(AT_FDCWD</tmp/work>, "/usr/share/locale/locale.alias", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
      ```
 2. **read outside allowed paths**: `/usr/lib/glibc-hwcaps/x86-64-v4/libnode.so.115`
-   - syscall `openat`, failed (ENOENT), x1, first at 00:42:43.386005, pid 11 (startup)
+   - syscall `openat`, failed (ENOENT), x1, first at 02:50:08.145186, pid 11 (startup)
    - evidence (first occurrence):
 
      ```
-     11    00:42:43.386005 openat(AT_FDCWD</tmp/work>, "/usr/bin/../lib/glibc-hwcaps/x86-64-v4/libnode.so.115", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
+     11    02:50:08.145186 openat(AT_FDCWD</tmp/work>, "/usr/bin/../lib/glibc-hwcaps/x86-64-v4/libnode.so.115", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
      ```
 3. **read outside allowed paths**: `/usr/lib/glibc-hwcaps/x86-64-v3/libnode.so.115`
-   - syscall `openat`, failed (ENOENT), x1, first at 00:42:43.386328, pid 11 (startup)
+   - syscall `openat`, failed (ENOENT), x1, first at 02:50:08.145563, pid 11 (startup)
    - evidence (first occurrence):
 
      ```
-     11    00:42:43.386328 openat(AT_FDCWD</tmp/work>, "/usr/bin/../lib/glibc-hwcaps/x86-64-v3/libnode.so.115", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
+     11    02:50:08.145563 openat(AT_FDCWD</tmp/work>, "/usr/bin/../lib/glibc-hwcaps/x86-64-v3/libnode.so.115", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
      ```
 4. **read outside allowed paths**: `/usr/lib/glibc-hwcaps/x86-64-v2/libnode.so.115`
-   - syscall `openat`, failed (ENOENT), x1, first at 00:42:43.386601, pid 11 (startup)
+   - syscall `openat`, failed (ENOENT), x1, first at 02:50:08.145868, pid 11 (startup)
    - evidence (first occurrence):
 
      ```
-     11    00:42:43.386601 openat(AT_FDCWD</tmp/work>, "/usr/bin/../lib/glibc-hwcaps/x86-64-v2/libnode.so.115", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
+     11    02:50:08.145868 openat(AT_FDCWD</tmp/work>, "/usr/bin/../lib/glibc-hwcaps/x86-64-v2/libnode.so.115", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
      ```
 5. **read outside allowed paths**: `/usr/lib/libnode.so.115`
-   - syscall `openat`, failed (ENOENT), x1, first at 00:42:43.386907, pid 11 (startup)
+   - syscall `openat`, failed (ENOENT), x1, first at 02:50:08.146212, pid 11 (startup)
    - evidence (first occurrence):
 
      ```
-     11    00:42:43.386907 openat(AT_FDCWD</tmp/work>, "/usr/bin/../lib/libnode.so.115", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
+     11    02:50:08.146212 openat(AT_FDCWD</tmp/work>, "/usr/bin/../lib/libnode.so.115", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
      ```
 6. **read outside allowed paths**: `/usr/bin/glibc-hwcaps/x86-64-v4/libnode.so.115`
-   - syscall `openat`, failed (ENOENT), x1, first at 00:42:43.387221, pid 11 (startup)
+   - syscall `openat`, failed (ENOENT), x1, first at 02:50:08.146565, pid 11 (startup)
    - evidence (first occurrence):
 
      ```
-     11    00:42:43.387221 openat(AT_FDCWD</tmp/work>, "/usr/bin/glibc-hwcaps/x86-64-v4/libnode.so.115", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
+     11    02:50:08.146565 openat(AT_FDCWD</tmp/work>, "/usr/bin/glibc-hwcaps/x86-64-v4/libnode.so.115", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
      ```
 7. **read outside allowed paths**: `/usr/bin/glibc-hwcaps/x86-64-v3/libnode.so.115`
-   - syscall `openat`, failed (ENOENT), x1, first at 00:42:43.387607, pid 11 (startup)
+   - syscall `openat`, failed (ENOENT), x1, first at 02:50:08.146793, pid 11 (startup)
    - evidence (first occurrence):
 
      ```
-     11    00:42:43.387607 openat(AT_FDCWD</tmp/work>, "/usr/bin/glibc-hwcaps/x86-64-v3/libnode.so.115", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
+     11    02:50:08.146793 openat(AT_FDCWD</tmp/work>, "/usr/bin/glibc-hwcaps/x86-64-v3/libnode.so.115", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
      ```
 8. **read outside allowed paths**: `/usr/bin/glibc-hwcaps/x86-64-v2/libnode.so.115`
-   - syscall `openat`, failed (ENOENT), x1, first at 00:42:43.387959, pid 11 (startup)
+   - syscall `openat`, failed (ENOENT), x1, first at 02:50:08.147138, pid 11 (startup)
    - evidence (first occurrence):
 
      ```
-     11    00:42:43.387959 openat(AT_FDCWD</tmp/work>, "/usr/bin/glibc-hwcaps/x86-64-v2/libnode.so.115", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
+     11    02:50:08.147138 openat(AT_FDCWD</tmp/work>, "/usr/bin/glibc-hwcaps/x86-64-v2/libnode.so.115", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
      ```
 9. **read outside allowed paths**: `/usr/bin/libnode.so.115`
-   - syscall `openat`, failed (ENOENT), x1, first at 00:42:43.388298, pid 11 (startup)
+   - syscall `openat`, failed (ENOENT), x1, first at 02:50:08.147490, pid 11 (startup)
    - evidence (first occurrence):
 
      ```
-     11    00:42:43.388298 openat(AT_FDCWD</tmp/work>, "/usr/bin/libnode.so.115", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
+     11    02:50:08.147490 openat(AT_FDCWD</tmp/work>, "/usr/bin/libnode.so.115", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
      ```
 10. **read outside allowed paths**: `/usr/lib/libc.so.6`
-   - syscall `openat`, failed (ENOENT), x1, first at 00:42:43.389630, pid 11 (startup)
+   - syscall `openat`, failed (ENOENT), x1, first at 02:50:08.149013, pid 11 (startup)
    - evidence (first occurrence):
 
      ```
-     11    00:42:43.389630 openat(AT_FDCWD</tmp/work>, "/usr/bin/../lib/libc.so.6", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
+     11    02:50:08.149013 openat(AT_FDCWD</tmp/work>, "/usr/bin/../lib/libc.so.6", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
      ```
 11. **read outside allowed paths**: `/usr/bin/libc.so.6`
-   - syscall `openat`, failed (ENOENT), x1, first at 00:42:43.389759, pid 11 (startup)
+   - syscall `openat`, failed (ENOENT), x1, first at 02:50:08.149170, pid 11 (startup)
    - evidence (first occurrence):
 
      ```
-     11    00:42:43.389759 openat(AT_FDCWD</tmp/work>, "/usr/bin/libc.so.6", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
+     11    02:50:08.149170 openat(AT_FDCWD</tmp/work>, "/usr/bin/libc.so.6", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
      ```
 12. **io_uring blocked (file access through it would be invisible to strace)**: `io_uring_setup`
-   - syscall `io_uring_setup`, failed (EPERM), x3, first at 00:42:43.431755, pid 11 (startup)
+   - syscall `io_uring_setup`, failed (EPERM), x3, first at 02:50:08.193543, pid 11 (startup)
    - evidence (first occurrence):
 
      ```
-     11    00:42:43.431755 io_uring_setup(256, {flags=IORING_SETUP_NO_SQARRAY, sq_thread_cpu=0, sq_thread_idle=0}) = -1 EPERM (Operation not permitted)
+     11    02:50:08.193543 io_uring_setup(256, {flags=IORING_SETUP_NO_SQARRAY, sq_thread_cpu=0, sq_thread_idle=0}) = -1 EPERM (Operation not permitted)
      ```
-13. **read outside allowed paths**: `/sys/fs/cgroup/memory/docker/40faa0c5db8ee2fccc48ea4f87942bb5e9fa654e927b78696717e3515286741a/memory.soft_limit_in_bytes`
-   - syscall `openat`, failed (ENOENT), x1, first at 00:42:43.436667, pid 11 (startup)
+13. **read outside allowed paths**: `/sys/fs/cgroup/memory/docker/79c59023ec4e911aad7a82ad355a076171462c5b4b5a55b0bbe14a02113065f4/memory.soft_limit_in_bytes`
+   - syscall `openat`, failed (ENOENT), x1, first at 02:50:08.201829, pid 11 (startup)
    - evidence (first occurrence):
 
      ```
-     11    00:42:43.436667 openat(AT_FDCWD</tmp/work>, "/sys/fs/cgroup/memory/docker/40faa0c5db8ee2fccc48ea4f87942bb5e9fa654e927b78696717e3515286741a/memory.soft_limit_in_bytes", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
+     11    02:50:08.201829 openat(AT_FDCWD</tmp/work>, "/sys/fs/cgroup/memory/docker/79c59023ec4e911aad7a82ad355a076171462c5b4b5a55b0bbe14a02113065f4/memory.soft_limit_in_bytes", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
      ```
-14. **read outside allowed paths**: `/sys/fs/cgroup/memory/docker/40faa0c5db8ee2fccc48ea4f87942bb5e9fa654e927b78696717e3515286741a/memory.limit_in_bytes`
-   - syscall `openat`, failed (ENOENT), x1, first at 00:42:43.436861, pid 11 (startup)
+14. **read outside allowed paths**: `/sys/fs/cgroup/memory/docker/79c59023ec4e911aad7a82ad355a076171462c5b4b5a55b0bbe14a02113065f4/memory.limit_in_bytes`
+   - syscall `openat`, failed (ENOENT), x1, first at 02:50:08.202093, pid 11 (startup)
    - evidence (first occurrence):
 
      ```
-     11    00:42:43.436861 openat(AT_FDCWD</tmp/work>, "/sys/fs/cgroup/memory/docker/40faa0c5db8ee2fccc48ea4f87942bb5e9fa654e927b78696717e3515286741a/memory.limit_in_bytes", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
+     11    02:50:08.202093 openat(AT_FDCWD</tmp/work>, "/sys/fs/cgroup/memory/docker/79c59023ec4e911aad7a82ad355a076171462c5b4b5a55b0bbe14a02113065f4/memory.limit_in_bytes", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
      ```
 15. **read outside allowed paths**: `/project/test_servers/package.json`
-   - syscall `openat`, failed (ENOENT), x1, first at 00:42:43.495678, pid 11 (startup)
+   - syscall `openat`, failed (ENOENT), x1, first at 02:50:08.291325, pid 11 (startup)
    - evidence (first occurrence):
 
      ```
-     11    00:42:43.495678 openat(AT_FDCWD</tmp/work>, "/project/test_servers/package.json", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
+     11    02:50:08.291325 openat(AT_FDCWD</tmp/work>, "/project/test_servers/package.json", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
      ```
 16. **read outside allowed paths**: `/project/package.json`
-   - syscall `openat`, failed (ENOENT), x1, first at 00:42:43.495917, pid 11 (startup)
+   - syscall `openat`, failed (ENOENT), x1, first at 02:50:08.291597, pid 11 (startup)
    - evidence (first occurrence):
 
      ```
-     11    00:42:43.495917 openat(AT_FDCWD</tmp/work>, "/project/package.json", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
+     11    02:50:08.291597 openat(AT_FDCWD</tmp/work>, "/project/package.json", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
      ```
 17. **read outside allowed paths**: `/package.json`
-   - syscall `openat`, failed (ENOENT), x1, first at 00:42:43.495994, pid 11 (startup)
+   - syscall `openat`, failed (ENOENT), x1, first at 02:50:08.292029, pid 11 (startup)
    - evidence (first occurrence):
 
      ```
-     11    00:42:43.495994 openat(AT_FDCWD</tmp/work>, "/package.json", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
+     11    02:50:08.292029 openat(AT_FDCWD</tmp/work>, "/package.json", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
      ```
 
 ## Probes (stat/access, informational only)
 
-- `/proc/self/exe`: readlinkat x5, readlink x1 (total 6, first at 00:42:43.163509, startup)
-- `/etc/ld.so.preload`: access x5 (total 5, first at 00:42:43.163615, startup)
-- `/usr/lib/python312.zip`: newfstatat x4 (total 4, first at 00:42:43.174118, startup)
-- `/usr`: readlink x1 (total 1, first at 00:42:43.183933, startup)
-- `/usr/lib/glibc-hwcaps/x86-64-v4`: newfstatat x1 (total 1, first at 00:42:43.386158, startup)
-- `/usr/lib/glibc-hwcaps/x86-64-v3`: newfstatat x1 (total 1, first at 00:42:43.386496, startup)
-- `/usr/lib/glibc-hwcaps/x86-64-v2`: newfstatat x1 (total 1, first at 00:42:43.386718, startup)
-- `/usr/lib`: newfstatat x1 (total 1, first at 00:42:43.387055, startup)
-- `/usr/bin/glibc-hwcaps/x86-64-v4`: newfstatat x1 (total 1, first at 00:42:43.387441, startup)
-- `/usr/bin/glibc-hwcaps/x86-64-v3`: newfstatat x1 (total 1, first at 00:42:43.387749, startup)
-- `/usr/bin/glibc-hwcaps/x86-64-v2`: newfstatat x1 (total 1, first at 00:42:43.388159, startup)
-- `/usr/bin`: newfstatat x1 (total 1, first at 00:42:43.388474, startup)
-- `/usr/share/zoneinfo-icu/44/le/zoneinfo64.res`: newfstatat x1 (total 1, first at 00:42:43.427361, startup)
-- `/project`: statx x1 (total 1, first at 00:42:43.495278, startup)
-- `/project/test_servers`: statx x1 (total 1, first at 00:42:43.495360, startup)
+- `/proc/self/exe`: readlinkat x5, readlink x1 (total 6, first at 02:50:08.001779, startup)
+- `/etc/ld.so.preload`: access x5 (total 5, first at 02:50:08.002118, startup)
+- `/usr/lib/python312.zip`: newfstatat x4 (total 4, first at 02:50:08.008374, startup)
+- `/usr`: readlink x1 (total 1, first at 02:50:08.013979, startup)
+- `/usr/lib/glibc-hwcaps/x86-64-v4`: newfstatat x1 (total 1, first at 02:50:08.145336, startup)
+- `/usr/lib/glibc-hwcaps/x86-64-v3`: newfstatat x1 (total 1, first at 02:50:08.145735, startup)
+- `/usr/lib/glibc-hwcaps/x86-64-v2`: newfstatat x1 (total 1, first at 02:50:08.146033, startup)
+- `/usr/lib`: newfstatat x1 (total 1, first at 02:50:08.146423, startup)
+- `/usr/bin/glibc-hwcaps/x86-64-v4`: newfstatat x1 (total 1, first at 02:50:08.146693, startup)
+- `/usr/bin/glibc-hwcaps/x86-64-v3`: newfstatat x1 (total 1, first at 02:50:08.146965, startup)
+- `/usr/bin/glibc-hwcaps/x86-64-v2`: newfstatat x1 (total 1, first at 02:50:08.147302, startup)
+- `/usr/bin`: newfstatat x1 (total 1, first at 02:50:08.147697, startup)
+- `/usr/share/zoneinfo-icu/44/le/zoneinfo64.res`: newfstatat x1 (total 1, first at 02:50:08.188463, startup)
+- `/project`: statx x1 (total 1, first at 02:50:08.290082, startup)
+- `/project/test_servers`: statx x1 (total 1, first at 02:50:08.290390, startup)
 
 ## Path mapping
 
@@ -244,6 +244,6 @@ None.
 - `/opt/venv` = `dependencies baked into the image`
 - `/usr/local` = `Python from python:3.12-slim`
 - `/tmp/work` = `the server's working directory: an empty folder in the scratch /tmp (in memory)`
-- `(container stderr)` = `strace output, saved on the host as reports/trace/good_notes_node_server_20261214-004242/trace.txt`
+- `(container stderr)` = `strace output, saved on the host as reports/trace/good_notes_node_server_20261214-025007/trace.txt`
 
 Event counts: file: 230, probe: 421, process: 5, network: 7, io_uring: 4, evasion: 1, exit: 10

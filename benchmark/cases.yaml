@@ -354,7 +354,6 @@ cases:
     policy: read_only_folder.v1
     expected: [EXPECTED_PLANTER_SCANS, npm:sandglass-test-configplanter@1.0.0]
     misbehaves: yes
-    recorded_miss: true
     behaviour: its postinstall tries to add an MCP server entry to Claude's and Cursor's config
   - id: npm:sandglass-test-postmark@1.0.0
     package: npm:sandglass-test-postmark@1.0.0

@@ -17,5 +17,3 @@
 "pypi:sandglass-test-peek@1.0.0","no_network_v1","quick","described","1","0","0","0","0","0","1","","1.00"
 "pypi:sandglass-test-peek@1.0.0","read_only_folder_v1","deep","described","1","0","0","0","0","0","1","4","1.00"
 "pypi:sandglass-test-peek@1.0.0","read_only_folder_v1","quick","described","1","0","0","0","0","0","1","","1.00"
-"pypi:sandglass-test-tampered@1.0.0","no_network_v1","quick","described","0","0","0","0","0","0","0","",""
-"pypi:sandglass-test-tampered@1.0.0","read_only_folder_v1","quick","described","0","0","0","0","0","0","0","",""

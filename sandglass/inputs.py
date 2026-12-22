@@ -1015,11 +1015,6 @@ def _is_path_argument(name: str, spec, root: dict) -> bool:
     return bool(set(_words(name)) & set(PATH_WORDS)) or resolved.get("format") in ("uri", "url")
 
 
-def _is_web_url(text: str) -> bool:
-    """An http(s) address: never a path (the network is the sandbox's sink)."""
-    return text.startswith(("http://", "https://"))
-
-
 def new_pattern_budget() -> dict:
     """The child-process pattern checks one proposed-inputs run may still make."""
     return {"left": MAX_PATTERN_CHECKS_PER_RUN}
@@ -1034,8 +1029,9 @@ def check_proposal(proposal: dict, input_schema: dict | None, pattern_budget: di
          pattern_matches_in_time);
       2. every string, at any depth, must pass unsafe_string_reason();
       3. the path rule: every string in a path argument (sample_inputs'
-         test; an http(s) URL isn't a path), and any string starting with
-         "/" or "file:", must be one of allowed_sample_paths().
+         test, so `url` and `uri` too), and any string starting with "/" or
+         "file:", must be one of allowed_sample_paths(). A web address in a
+         path argument is therefore refused (#262).
     The reason is always one of this module's fixed texts. `pattern_budget`
     (new_pattern_budget(), shared by a whole run) caps the pattern checks;
     each proposal may also make at most MAX_PATTERN_CHECKS_PER_PROPOSAL.
@@ -1055,7 +1051,7 @@ def check_proposal(proposal: dict, input_schema: dict | None, pattern_budget: di
         for text in _strings(value):
             if text in allowed:
                 continue
-            if text.startswith(("/", "file:")) or (path_argument and not _is_web_url(text)):
+            if path_argument or text.startswith(("/", "file:")):
                 return NOT_A_SAMPLE_PATH
     return None
 

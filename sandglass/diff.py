@@ -181,7 +181,8 @@ def check_comparable(a: dict, b: dict) -> None:
         raise DiffError(f"different depths: {a['depth']} and {b['depth']} (diff two quick or two deep scans)")
     if _comparable_policy(a) != _comparable_policy(b):
         raise DiffError(f"different policies: {a['policy'].get('name')} and {b['policy'].get('name')}"
-                        " (or the same policy with a different entry point)")
+                        " (or the same policy with a different entry point, or judged by another"
+                        " Sandglass version's rules)")
 
 
 def _side(report: dict, path) -> dict:

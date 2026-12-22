@@ -17,11 +17,13 @@ What it does:
 3. Makes every row shareable with make_examples.relative_paths (host paths
    inside the project become relative to it) and writes
    docs/research/example/dataset.jsonl. Everything else (scanned_at,
-   durations) stays the run's real value.
+   durations, image_digest) stays the run's real value.
 4. Runs scripts/analyze_dataset.py on it with categories.csv, into the same folder.
 
 The reports themselves stay in reports/ (not committed): the dataset's
-`report` column points at nothing in the repository.
+`report` column points at nothing in the repository. `image_digest` is the
+local id of the image on the machine that ran this (`image_kind` "local"):
+building the image from this repository gives another one.
 """
 
 import importlib.util

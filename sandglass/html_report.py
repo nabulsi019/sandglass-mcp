@@ -28,7 +28,7 @@ import tempfile
 from pathlib import Path
 
 from sandglass import outside_input
-from sandglass.compare import (ENVIRONMENT_NOT_RECORDED, INSTALL_ENVIRONMENT_NOTE, PHASES,
+from sandglass.compare import (ENVIRONMENT_NOT_RECORDED, INSTALL_ENVIRONMENT_NOTE, NOT_DOWNLOADED, PHASES,
                                POLICY_WARNINGS_INTRO, TRACING_NOTE, coverage_summary, depth_line,
                                duration_line, group_attempted, group_violations, observation_line,
                                score_line, setup_line, stability_line, verdict_line)
@@ -426,6 +426,7 @@ def _package(r: dict) -> list[str]:
         lines.append("Hash: not checked (the download didn't get that far)")
     lines += [f"Downloaded on the host: {code(f['name'])} ({e(f['size'])} bytes, sha256 "
               f"{code(f.get('sha256', '?'))})" for f in p["files"]] or ["Downloaded on the host: nothing"]
+    lines += [f"{e(NOT_DOWNLOADED)}: {code(name)}" for name in p.get("not_downloaded", [])]  # (#282)
     return ["<h3>Package</h3>"] + items(lines)
 
 

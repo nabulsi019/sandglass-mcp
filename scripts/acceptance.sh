@@ -26,7 +26,7 @@
 #   8. mcp       the same scan as step 4 through `sandglass serve`: the same
 #                verdict and exit code as the CLI
 #   9. batch     `sandglass batch` of two test packages: exit 0, exactly two
-#                schema-2 rows (CLEAN and VIOLATIONS); the same command again
+#                schema-3 rows (CLEAN and VIOLATIONS); the same command again
 #                writes 0 rows; `sandglass batch export` writes a 3-line CSV
 #  10. policy    `sandglass validate-policy` on the installed template: exit 0,
 #                "valid"; on a copy without `network`: exit 2; and

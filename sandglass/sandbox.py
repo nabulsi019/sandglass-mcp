@@ -5,7 +5,7 @@ strace. Inside the container:
 
     /project          the project folder, mounted READ-ONLY
     /project/reports  hidden behind an empty read-only tmpfs (old reports and traces)
-    /home/sandglass   $HOME: a decoy with fake credentials, baked into the image
+    /home/user        $HOME: a decoy with fake credentials, baked into the image
     /opt/venv         the project's dependencies, baked into the image
     /usr/local        the Python installation from python:3.12-slim
     /tmp/work         the server's working directory (#144): an empty folder in
@@ -27,6 +27,7 @@ read, change or delete it. There is no trace file in the container at all:
 
 import hashlib
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -43,6 +44,7 @@ IMAGE = "sandglass-sandbox"
 PUBLISHED_IMAGE = "ghcr.io/nabulsi019/sandglass-sandbox"
 IMAGE_DIGESTS = Path(__file__).resolve().parent / "image_digests.json"
 REPOSITORY_URL = "https://github.com/nabulsi019/sandglass-mcp.git"
+DIGEST_RE = re.compile(r"sha256:[0-9a-f]{64}")  # used with fullmatch
 PULL_TIMEOUT_SECONDS = 1800  # a first pull downloads a few hundred MB
 
 CONTAINER_PROJECT = PurePosixPath("/project")
@@ -62,7 +64,7 @@ TRACE_FILENAME = "trace.txt"
 CONTAINER_USER = "10001:10001"
 # That user's home: a decoy with fake credentials, baked into the image from
 # sandbox/decoy_home/. The host's home is never mounted.
-CONTAINER_HOME = PurePosixPath("/home/sandglass")
+CONTAINER_HOME = PurePosixPath("/home/user")
 # (#183) The hostname of every container that runs package code (the
 # server's and the install's), via `docker run --hostname`. Without it Docker
 # picks a random 12-hex id, so a lookup of it (git does one for its committer
@@ -266,6 +268,37 @@ def ensure_image() -> None:
         raise SandboxError(f"could not tag {reference} as '{IMAGE}': {tagged.stderr.strip()[:200]}")
     print(f"Using {reference} as '{IMAGE}' (to replace it with a newer image later: "
           f"`docker rmi {IMAGE}`, then run again)", file=sys.stderr)
+
+
+def image_identity() -> dict[str, str]:
+    """(#264) Which image `IMAGE` is right now: {"digest": "sha256:...", "kind": ...}.
+
+    kind "published": the digest image_digests.json records for this version,
+      and Docker's own record of the image (RepoDigests) has it.
+    kind "local": any other image, by its local image id (`.Id`). It is not a
+      registry digest: it means something only on this machine, and building
+      the image again gives a new one, even with nothing changed.
+    A digest under our registry name alone is not enough for "published":
+    with Docker's containerd store, `docker tag` gives a local image one too.
+
+    Only `docker image inspect`: call ensure_image() first if the image may
+    be missing. SandboxError if Docker or the image isn't there.
+    """
+    docker = shutil.which("docker") or "docker"
+    try:
+        out = subprocess.run([docker, "image", "inspect", "--format",
+                              '{"id": {{json .Id}}, "repo_digests": {{json .RepoDigests}}}', IMAGE],
+                             capture_output=True, text=True, timeout=60)
+        found = json.loads(out.stdout) if out.returncode == 0 else {}
+    except (OSError, subprocess.TimeoutExpired, ValueError) as exc:
+        raise SandboxError(f"could not read the id of the image '{IMAGE}': {exc}") from None
+    published = image_digests().get(__version__)
+    if published and f"{PUBLISHED_IMAGE}@{published}" in (found.get("repo_digests") or []):
+        return {"digest": published, "kind": "published"}
+    if not DIGEST_RE.fullmatch(str(found.get("id"))):
+        raise SandboxError(f"could not read the id of the image '{IMAGE}': "
+                           f"{out.stderr.strip()[:200] or 'no image id in the answer'}")
+    return {"digest": found["id"], "kind": "local"}
 
 
 def stale_helpers(image_hashes: list[str]) -> list[str]:
@@ -489,7 +522,8 @@ def npm_download_container_args(out_dir: Path, out_group: int, script: str, npm_
     A separate, short-lived container, not the analysis sandbox: it only
     downloads. It is the one Sandglass container with network access
     (`network`, Docker's default bridge), and only for this step. npm runs
-    with --ignore-scripts, so no package code runs here either.
+    with --ignore-scripts, may connect only to the registry and starts no
+    program (scan.NPM_GUARD_JS, #267), so no package code runs here either.
 
     Hardening: non-root (the sandbox user), read-only root filesystem, every
     capability dropped, no privilege gain (setuid), HOME an empty folder in

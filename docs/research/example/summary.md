@@ -1,10 +1,13 @@
 # Dataset summary
 
-- dataset: `dataset.jsonl`, sha256 `b1910dea8340ed5d83382d5cda21dc018e044585dcbc2d98652849cb5d6d8040`
+- dataset: `dataset.jsonl`, sha256 `e6e90916ab1eb9413e4f381ba3ff4e0844d704805d6614293fd5b3f2fc35c44d`
 - rows in the file: 20; latest row per key: 20
-- schemas: 2: 20
+- build (Sandglass version and image): `0.8.0@sha256:de8d4c1fdf7bd5f7bbf7e637373aee30f16d9abcf18c2aabb55b02f9f575901c`; its rows: 20; rows of other builds left out: 0
+- schemas: 3: 20
 - verdicts: CLEAN 12, VIOLATIONS 6, INCOMPLETE 2
-- quick/deep pairs: 6; pairs whose verdict differs: 0
+- INCOMPLETE rows: 2, left out of every behaviour count and listed in incomplete.csv; with violations seen anyway: 0
+- rows retried at least once: 0
+- quick/deep pairs: 6; pairs whose verdict differs: 0; pairs left out because a side is INCOMPLETE: 0
 - rows with a score: 18
 - outliers (row and flag): 6, in 3 rows; MIN_GROUP 4, RARE_SHARE 0.25
 
