@@ -674,9 +674,14 @@ def _lock_tarballs(folder: Path) -> tuple[list[Path], dict[Path, str], dict]:
     return files, labels, packages
 
 
+# One hash as npm writes it, "sha512-<base64>", and nothing else.
+ONE_HASH_RE = re.compile(r"sha(1|256|384|512)-[A-Za-z0-9+/]+=*")
+
+
 def _check_lock_entry(key: str, info: dict) -> None:
-    """(#267) Every package in the lockfile comes from the registry, with a hash:
-    that hash is how its file is found, checked and listed. ScanError otherwise.
+    """(#267) Every package in the lockfile comes from the registry, with exactly
+    one hash: that hash is how its file is found, checked and listed. ScanError
+    otherwise.
 
     Only the host name is compared: an older npm-shrinkwrap.json may say
     http://registry.npmjs.org/..., which npm fetches from the registry's real
@@ -697,6 +702,10 @@ def _check_lock_entry(key: str, info: dict) -> None:
     if "integrity" not in info and not bundled:
         raise ScanError(f"refused dependency in the npm lockfile: {key[:NPM_REFUSED_CHARS]!r} has no "
                         "integrity (hash) to check its file with; not installed")
+    # fullmatch, not split(): JavaScript and Python don't split on the same whitespace.
+    if "integrity" in info and not ONE_HASH_RE.fullmatch(str(info["integrity"])):
+        raise ScanError(f"refused dependency in the npm lockfile: {key[:NPM_REFUSED_CHARS]!r} has an "
+                        "integrity that is not exactly one hash; not installed")
 
 
 def _plain_file_inside(path: Path, folder: Path) -> bool:

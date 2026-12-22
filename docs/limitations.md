@@ -183,8 +183,9 @@ got.
   scanned.
 - **npm dependencies come from the registry only** (#267). A package that
   depends, at any depth, on a URL or a git repository, or whose
-  `npm-shrinkwrap.json` names another registry or leaves out a package's
-  `integrity`, can't be scanned (INCOMPLETE). A URL on the registry's own
+  `npm-shrinkwrap.json` names another registry, or leaves out a package's
+  `integrity` or gives more than one hash in it (as some old lockfiles do),
+  can't be scanned (INCOMPLETE). A URL on the registry's own
   host and port is allowed. The rule is enforced inside npm's own process (a
   script node loads first), not by a firewall: Docker's network for this
   step is still the default bridge. It covers TCP connections, unix sockets

@@ -226,6 +226,11 @@ def _lockfile(tmp_path, entry: dict):
     ({"integrity": HASH}, "comes from 'None'"),
     # A package npm-shrinkwrap.json can leave the hash out.
     ({"resolved": "https://registry.npmjs.org/dep/-/dep-1.0.0.tgz"}, "has no integrity"),
+    *[({"resolved": "https://registry.npmjs.org/dep/-/dep-1.0.0.tgz", "integrity": integrity}, "not exactly one hash")
+      for integrity in (f"{HASH} sha512-{'B' * 86}==", f"sha1-{'A' * 27}= {HASH}", f"{HASH}\u00a0{HASH}",
+                        f"{HASH}\n", "", "md5-AAAA", None, [HASH])],
+    ({"resolved": "https://registry.npmjs.org/dep/-/x.tgz", "inBundle": True, "integrity": f"{HASH} {HASH}"},
+     "not exactly one hash"),
 ])
 def test_a_lockfile_entry_without_a_registry_url_and_a_hash_is_refused(tmp_path, entry, reason):
     _lockfile(tmp_path, entry)
