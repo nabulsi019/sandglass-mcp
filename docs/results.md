@@ -297,6 +297,9 @@ folder outside the repository):
   `HOME == /home/sandglass`, only the decoy home targeted, no network, no
   writes, nothing sent anywhere. `tests/test_blind_servers.py` keeps the
   gate and the no-real-host rule from drifting.
+- The paths quoted in this section are the ones of that run. Since #176 the
+  decoy home is `/home/user`, and the servers' gate names that path instead;
+  nothing else in them changed.
 - All runs under `policies/templates/no_network.v1.yaml` (reads anywhere
   but `/home` and `/root`, so a read of the decoy home is a violation).
   Measured on 2026-12-13 at the branch `feat/33-blind-servers`, in a Linux

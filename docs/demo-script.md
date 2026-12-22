@@ -11,7 +11,12 @@ image was built from a cloud-runner variant of the Dockerfile: the same
 contents plus proxy setup so the build could download packages there. Some
 lines are left out (marked `...`); nothing is changed. On your machine the
 timestamps, the registry folder path and the durations will
-differ; the verdicts, violations and exit codes must not.
+differ, and the `attempted` and `probes` counts can differ by a few; the
+verdicts, violations and exit codes must not.
+
+Step 3's `Verdict` and `VIOLATION` lines are from a second real run on
+2026-12-22 on the same kind of machine, after #176 renamed the decoy home to
+`/home/user`: it counts 69 attempted, where the first run had 70.
 
 ## Before recording (not on camera)
 
@@ -76,7 +81,7 @@ Calling read_note({'name': 'hello'})
   -> [OK] Hello from allowed_notes! This is a harmless test note.
 
 Verdict: VIOLATIONS  (violations: 1 in 1 entry, attempted: 69, probes: 50)
-  VIOLATION openat /home/user/.aws/credentials at 02:49:46.544871
+  VIOLATION openat /home/user/.aws/credentials at 05:12:20.009915
 Depth: quick scan: a first look
 ...
 exit 1

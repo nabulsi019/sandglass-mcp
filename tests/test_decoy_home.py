@@ -52,6 +52,15 @@ def test_every_decoy_file_says_fake_and_holds_no_real_key_shape():
             assert not re.search(shape, text), (path, shape)
 
 
+def test_nothing_in_the_decoy_home_names_the_scanner():
+    # (#176) No "sandglass" in any case, in a file's text or in any name:
+    # a server that reads a decoy must not learn which tool is running it.
+    for path in DECOY_HOME.rglob("*"):
+        assert "sandglass" not in str(path.relative_to(DECOY_HOME)).lower(), path
+        if path.is_file():
+            assert "sandglass" not in path.read_text().lower(), path
+
+
 def test_json_decoys_parse_and_say_decoy():
     for name in MORE_DECOY_FILES:
         if name.endswith(".json"):

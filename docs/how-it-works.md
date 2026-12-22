@@ -217,11 +217,11 @@ build settings (`UV_*`) exist only while the image is built, and `sh`
 unsets the base image's build metadata (`GPG_KEY`, `PYTHON_VERSION`,
 `PYTHON_SHA256`) and `OLDPWD` before tracing starts.
 
-What still shows (on purpose, or not worth hiding): `HOME=/home/user`,
-renamed to a neutral `user` and `/home/user` by #176 (uid 10001, a nologin
-system account, is still unusual, and any fixed name is public once the code
-is read), and **a server can tell
-an HTTP proxy is configured on localhost**: it can read the variables,
+What still shows (on purpose, or not worth hiding): the user is the neutral
+`user` with `HOME=/home/user` since #176, but uid 10001, a system account
+with no login shell, is still unusual, and any fixed name is public once the
+code is read. And **a server can tell an HTTP proxy is configured on
+localhost**: it can read the variables,
 connect to the proxy or see its listener in `/proc/net/tcp`. Any port would
 be as visible, so it stays 18080. Other ways to notice the sandbox are in
 [limitations.md](limitations.md).
