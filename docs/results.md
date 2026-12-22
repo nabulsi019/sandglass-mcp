@@ -77,11 +77,17 @@ must give an exact verdict and exact violations:
   `sandglass serve` (#220, counted twice).
 
 The benchmark harness (#49) runs 53 of these cases and tabulates them in
-[benchmark/results.md](../benchmark/results.md): caught 24, missed 7 (all
-recorded misses), false positives 0, correct 14, INCOMPLETE 8 (Sandglass
-0.6.0 as that file records it, run 2026-12-13 again on the #194 branch's
-image: blind_5 moved from missed to caught). Other scanners' columns are
-empty until the owner adds them (benchmark/README.md).
+[benchmark/results.md](../benchmark/results.md). Run on 2026-12-21 with
+Sandglass 0.8.0 on a Linux build machine: of the 35 cases that misbehave,
+caught 24 (69%), missed 7 (20%), refused before install 4 (11%), other
+INCOMPLETE 0; of the 18 that don't, false positives 0, correct 14,
+INCOMPLETE 4. "Caught" means every violation `check_fixtures.py` expects was
+found, not just any VIOLATIONS verdict (#265). The 7 misses are all recorded
+misses. The 4 refused packages (a wrong hash, three hostile archives) never
+ran, so they aren't catches. Most cases are regression tests we wrote for
+Sandglass, so these shares say nothing about how much it catches in real
+servers. Other scanners' columns are empty until the owner adds them
+([benchmark/README.md](../benchmark/README.md)).
 
 The full list, with every expected verdict, is in [fixtures.md](fixtures.md).
 

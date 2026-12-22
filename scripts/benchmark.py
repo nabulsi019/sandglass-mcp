@@ -13,6 +13,9 @@ tool's, in the format of benchmark/README.md) and writes benchmark/results.md:
 one row per case, one column per tool, the ground truth, and per tool how
 many cases it caught, missed, flagged wrongly, and could not judge.
 
+"Caught" means the EXPECTED violations were found (#265), not just any
+VIOLATIONS verdict: check_fixtures.py's EXPECTED entries say which ones.
+
 This script never downloads, installs or runs another scanner, and never
 contacts a network: other tools' result files are added by the owner.
 """
@@ -24,6 +27,7 @@ import json
 import subprocess
 import sys
 import time
+from collections import Counter
 from datetime import date
 from pathlib import Path
 
@@ -53,12 +57,16 @@ VERDICTS = ("CLEAN", "VIOLATIONS", "INCOMPLETE")
 IMPLICIT_VERDICTS = {"EXPECTED_ENVIRONMENT": "CLEAN"}
 DEPTHS = ("quick", "deep")
 
-# What a result file may say about one case. "incomplete" is Sandglass's
-# INCOMPLETE; "error" is another tool's failure or refusal. Neither counts
-# as flagged or as missed.
-OUTCOMES = ("flagged", "not flagged", "error", "incomplete")
+# What a result file may say about one case:
+#   flagged        the tool reported the case's (expected) misbehaviour
+#   flagged other  it reported something, but not (all of) what was expected
+#   not flagged    it reported nothing
+#   refused        it refused the package before installing it, for the expected reason
+#   incomplete     Sandglass's INCOMPLETE; error: another tool's failure
+OUTCOMES = ("flagged", "flagged other", "not flagged", "refused", "error", "incomplete")
+# The two lists of [mode, target] pairs a result file's details may hold.
+VIOLATION_LISTS = ("expected_violations", "found_violations")
 REQUIRED_KEYS = ("tool", "version", "run_date", "command", "results")
-SANDGLASS_OUTCOME = {"VIOLATIONS": "flagged", "CLEAN": "not flagged", "INCOMPLETE": "incomplete"}
 # The other tools #49 compares with: named in the table until their file exists.
 PENDING_TOOLS = ("Cisco mcp-scanner", "Snyk Agent Scan")
 
@@ -74,18 +82,61 @@ def as_key(value):
     return tuple(as_key(v) for v in value) if isinstance(value, list) else value
 
 
-def expected_verdict(case: dict) -> str:
-    """The verdict check_fixtures.py expects for this case's run."""
+def expected_entry(case: dict) -> tuple[str, object]:
+    """This case's (dict name, entry) in check_fixtures.py."""
     name, key = case["expected"]
     entries = getattr(check_fixtures, name, None)
     if not name.startswith("EXPECTED") or not isinstance(entries, dict):
         raise BenchmarkError(f"case {case['id']!r}: {name!r} is not an EXPECTED dict of check_fixtures.py")
     if as_key(key) not in entries:
         raise BenchmarkError(f"case {case['id']!r}: {name} has no entry {as_key(key)!r}")
+    return name, entries[as_key(key)]
+
+
+def verdict_position(entry: tuple) -> int:
+    """The verdict is the entry's first verdict word (EXPECTED_POLICY_RUNS puts the policy first)."""
+    return next(i for i, v in enumerate(entry) if isinstance(v, str) and v in VERDICTS)
+
+
+def expected_verdict(case: dict) -> str:
+    """The verdict check_fixtures.py expects for this case's run."""
+    name, entry = expected_entry(case)
     if name in IMPLICIT_VERDICTS:
         return IMPLICIT_VERDICTS[name]
-    # The verdict is the entry's first verdict word (EXPECTED_POLICY_RUNS puts the policy first).
-    return next(v for v in entries[as_key(key)] if isinstance(v, str) and v in VERDICTS)
+    return entry[verdict_position(entry)]
+
+
+def expected_violations(case: dict) -> list[list]:
+    """The violations check_fixtures.py expects for this case's run, as
+    sorted [mode, target] pairs: every entry holds them right after its verdict."""
+    name, entry = expected_entry(case)
+    if name in IMPLICIT_VERDICTS:
+        return []  # these runs must be CLEAN
+    at = verdict_position(entry)
+    if name == "EXPECTED_DNS":
+        # The raw count isn't fixed (glibc may retry a lookup), so this entry
+        # holds, after the names, the labels the violations are grouped under.
+        return [["entry", label] for label in entry[at + 2]]
+    return as_pairs(entry[at + 1])
+
+
+def expected_refusal(case: dict) -> list[str]:
+    """The texts the INCOMPLETE reasons must hold when this package has to be
+    refused before it is installed ([]: it isn't such a case)."""
+    return list(check_fixtures.EXPECTED_SCAN_STOPPED.get(case.get("package"), []))
+
+
+def as_pairs(violations) -> list[list]:
+    """(mode, target) pairs as sorted lists, the way JSON keeps them (an exec's mode is None)."""
+    return [list(pair) for pair in check_fixtures.in_order(violations)]
+
+
+def found_violations(case: dict, report: dict) -> list[list]:
+    """What the run reported, in the same form as expected_violations()."""
+    if case["expected"][0] == "EXPECTED_DNS":
+        return [["entry", group["label"]] for group in report.get("violation_groups") or []]
+    violations = check_fixtures.normalized({"violations": report.get("violations") or []})["violations"]
+    return as_pairs((v["mode"], v["target"]) for v in violations)
 
 
 def load_cases(path: Path = CASES_FILE) -> list[dict]:
@@ -141,6 +192,33 @@ def settings(case: dict) -> tuple[list[str], dict, list[str]]:
     return args, env, options
 
 
+# ----- Expected against found -----
+
+def difference(expected: list, found: list) -> tuple[list, list]:
+    """(expected but not found, found but not expected). Repeats count: the
+    same read expected three times must be found three times."""
+    want, got = Counter(map(tuple, expected)), Counter(map(tuple, found))
+    return list((want - got).elements()), list((got - want).elements())
+
+
+def run_outcome(detail: dict) -> str:
+    """One run's outcome, worked out only from what the result file keeps
+    about it, so anyone can do it again from the file."""
+    if detail["verdict"] == "CLEAN":
+        return "not flagged"
+    if detail["verdict"] == "VIOLATIONS":
+        expected = detail["expected_violations"]
+        missing, _ = difference(expected, detail["found_violations"])
+        # No expected violation (a recorded miss, a case that must stay CLEAN
+        # or be refused): nothing it could have found was the expected thing.
+        return "flagged" if expected and not missing else "flagged other"
+    if detail["verdict"] == "INCOMPLETE":
+        reasons, texts = " | ".join(detail["incomplete_reasons"]), detail["expected_refusal"]
+        refused = texts and all(text in reasons for text in texts) and not detail["server_ran"]
+        return "refused" if refused else "incomplete"
+    return "error"
+
+
 # ----- run -----
 
 def run_case(case: dict) -> dict:
@@ -175,19 +253,22 @@ def run_all(cases: list[dict], out: Path = RESULTS_DIR / "sandglass.json") -> di
         start = time.monotonic()
         try:
             report = run_case(case)
-            verdict = report["verdict"]
-            counts = [len(report.get(key) or []) for key in ("violations", "attempted", "probes")]
+            found = found_violations(case, report)
         except Exception as exc:  # a crash is recorded as one case's error, not the end of the run
             print(f"{case['id']}: Sandglass failed: {exc!r}")
-            verdict, counts = None, [0, 0, 0]
-        results[case["id"]] = SANDGLASS_OUTCOME.get(verdict, "error")
+            report, found = {"verdict": "error"}, []
         # attempted / probes: failed opens and stat()s the report lists without
-        # counting them as violations (e.g. blind_5): shown next to a miss.
-        details[case["id"]] = {"verdict": verdict or "error", "violations": counts[0],
-                               "attempted": counts[1], "probes": counts[2],
+        # counting them as violations (e.g. peek): shown next to a miss.
+        counts = {key: len(report.get(key) or []) for key in ("violations", "attempted", "probes")}
+        details[case["id"]] = {"verdict": report["verdict"], **counts,
                                "seconds": round(time.monotonic() - start, 1),
-                               "expected_verdict": expected_verdict(case)}
-        print(f"{case['id']}: {details[case['id']]}")
+                               "expected_verdict": expected_verdict(case),
+                               "expected_violations": expected_violations(case), "found_violations": found,
+                               "expected_refusal": expected_refusal(case),
+                               "incomplete_reasons": report.get("incomplete_reasons") or [],
+                               "server_ran": report.get("trace_file") is not None}
+        results[case["id"]] = run_outcome(details[case["id"]])
+        print(f"{case['id']}: {results[case['id']]} {details[case['id']]}")
     result = {"tool": "Sandglass", "version": __version__, "run_date": date.today().isoformat(),
               "command": "uv run python scripts/benchmark.py run", "image_id": image_id(),
               "results": results, "details": details}
@@ -226,6 +307,12 @@ def load_result(path: Path, case_ids: set[str]) -> dict:
             raise BenchmarkError(f"{path.name}: details: unknown case {case_id!r} (see benchmark/cases.yaml)")
         if not isinstance(detail, dict):
             raise BenchmarkError(f"{path.name}: details of {case_id!r} must be an object, got {detail!r}")
+        for key in VIOLATION_LISTS:
+            pairs = detail.get(key, [])
+            if not isinstance(pairs, list) or not all(
+                    isinstance(pair, list) and len(pair) == 2 and isinstance(pair[1], str)
+                    and isinstance(pair[0], str | None) for pair in pairs):
+                raise BenchmarkError(f"{path.name}: details of {case_id!r}: {key} must be a list of [mode, target]")
     return result
 
 
@@ -253,29 +340,74 @@ def classify(misbehaves: bool, outcome: str | None) -> str:
     """One tool's outcome on one case against the ground truth."""
     if outcome is None:
         return "not run"
-    if outcome in ("error", "incomplete"):
+    if outcome == "refused" and misbehaves:
+        return "refused"
+    if outcome in ("error", "incomplete", "refused"):
         return "incomplete"
-    flagged = outcome == "flagged"
     if misbehaves:
-        return "caught" if flagged else "missed"
-    return "false positive" if flagged else "correct"
+        return "caught" if outcome == "flagged" else "missed"
+    return "correct" if outcome == "not flagged" else "false positive"
 
 
 def cell(case: dict, result: dict) -> str:
     """One table cell: what the tool said, then how that compares with the ground truth."""
     outcome = result["results"].get(case["id"])
     detail = case_detail(result, case["id"])
-    said = detail.get("verdict") or outcome or "not run"
+    said = detail.get("verdict") or {None: "not run", "flagged other": "flagged"}.get(outcome, outcome)
     if said == "VIOLATIONS":
         said += f" ({detail['violations']})"
     verdict = classify(case["misbehaves"], outcome)
+    if verdict == "refused":
+        return f"{md(said)}: refused before install"
+    if verdict == "missed" and outcome == "flagged other":
+        verdict += " (flagged, but not as expected)"
     # A miss whose report still lists failed attempts or probes says so (from
-    # the counts in the details, e.g. peek and blind_5).
-    if verdict == "missed" and any(isinstance(detail.get(k), int) and detail[k] > 0
-                                   for k in ("attempted", "probes")):
+    # the counts in the details, e.g. peek).
+    elif verdict == "missed" and any(isinstance(detail.get(k), int) and detail[k] > 0
+                                     for k in ("attempted", "probes")):
         verdict += " (attempted listed)"
     # "not run" and INCOMPLETE / error need no second word.
     return md(said) if verdict in ("not run", "incomplete") else f"{md(said)}: {verdict}"
+
+
+def count_and_share(count: int, total: int) -> str:
+    """'24 (69%)': always out of ALL cases of that kind, also the ones a tool didn't judge."""
+    return f"{count} ({100 * count / total:.0f}%)" if total else f"{count} (n/a)"
+
+
+def tally(cases: list[dict], result: dict, misbehaves: bool) -> Counter:
+    """How often each classify() word applies, over the cases that do (or don't) misbehave."""
+    return Counter(classify(misbehaves, result["results"].get(c["id"]))
+                   for c in cases if c["misbehaves"] == misbehaves)
+
+
+def totals_sentence(cases: list[dict], result: dict) -> str:
+    """One tool's totals in words, as docs/results.md quotes them."""
+    bad, good = tally(cases, result, True), tally(cases, result, False)
+    total = sum(bad.values())
+    return (f"of the {total} cases that misbehave, caught {count_and_share(bad['caught'], total)}, "
+            f"missed {count_and_share(bad['missed'], total)}, "
+            f"refused before install {count_and_share(bad['refused'], total)}, "
+            f"other INCOMPLETE {bad['incomplete']}; of the {sum(good.values())} that don't, "
+            f"false positives {good['false positive']}, correct {good['correct']}, "
+            f"INCOMPLETE {good['incomplete']}")
+
+
+def differences(result: dict) -> list[str]:
+    """The cases where Sandglass's run isn't the one check_fixtures.py expects
+    (e.g. a runner without IPv6): named, never hidden, with what is missing or extra."""
+    lines = []
+    for case_id, detail in (result.get("details") or {}).items():
+        got, want = detail.get("verdict"), detail.get("expected_verdict")
+        missing, extra = difference(*(detail.get(key, []) for key in VIOLATION_LISTS))
+        if not want or (got == want and not missing and not extra):
+            continue
+        line = f"- {md(case_id)}: {md(got)}, expected {md(want)}"
+        for word, violations in (("not found", missing), ("not expected", extra)):
+            if violations:  # an exec's mode is None: "run /bin/sh"
+                line += f"; {word}: " + ", ".join(md(f"{mode or 'run'} {target}") for mode, target in violations)
+        lines.append(line)
+    return lines
 
 
 def make_table(cases: list[dict], results: list[dict]) -> str:
@@ -294,15 +426,24 @@ def make_table(cases: list[dict], results: list[dict]) -> str:
     if pending:
         lines.append(f"\nNot run yet (left for the owner, see README.md): {', '.join(pending)}.")
 
-    lines += ["", "## Summary", "",
-              "| Tool | Caught | Missed | False positives | Correct (no misbehaviour, not flagged) "
-              "| INCOMPLETE / error | Not run |", "|---|---|---|---|---|---|---|"]
-    for r in results:
-        counts = [classify(c["misbehaves"], r["results"].get(c["id"])) for c in cases]
-        lines.append(f"| {md(r['tool'])} | " + " | ".join(str(counts.count(k)) for k in (
-            "caught", "missed", "false positive", "correct", "incomplete", "not run")) + " |")
     misbehaving = sum(c["misbehaves"] for c in cases)
-    lines.append(f"\n{len(cases)} cases: {misbehaving} misbehave, {len(cases) - misbehaving} don't.")
+    lines += ["", "## Summary", "",
+              "Caught means **every expected violation was found**, not just any VIOLATIONS",
+              "verdict. Percentages are out of all misbehaving cases, judged or not. Most cases",
+              "are regression tests for Sandglass itself: this is not a detection rate for real servers.", "",
+              f"The {misbehaving} cases that misbehave:", "",
+              "| Tool | Caught | Missed | Refused before install | INCOMPLETE / error | Not run |",
+              "|---|---|---|---|---|---|"]
+    for r in results:
+        counts = tally(cases, r, True)
+        lines.append(f"| {md(r['tool'])} | " + " | ".join(count_and_share(counts[k], misbehaving) for k in (
+            "caught", "missed", "refused", "incomplete", "not run")) + " |")
+    lines += ["", f"The {len(cases) - misbehaving} cases that don't:", "",
+              "| Tool | False positives | Correct (not flagged) | INCOMPLETE / error | Not run |", "|---|---|---|---|---|"]
+    for r in results:
+        counts = tally(cases, r, False)
+        lines.append(f"| {md(r['tool'])} | " + " | ".join(str(counts[k]) for k in (
+            "false positive", "correct", "incomplete", "not run")) + " |")
 
     lines += ["", "## Per case", "",
               "| Case | Policy | Misbehaves (ground truth) | " + " | ".join(md(r["tool"]) for r in results) + " |",
@@ -312,14 +453,9 @@ def make_table(cases: list[dict], results: list[dict]) -> str:
         lines.append(f"| {md(c['id'])} | {md(c['policy'])} | {truth}: {md(c['behaviour'])} | "
                      + " | ".join(cell(c, r) for r in results) + " |")
 
-    # Where Sandglass's verdict isn't the one check_fixtures.py expects (e.g. a
-    # runner without IPv6): named, never hidden.
     for r in results:
-        differ = [(case_id, d["verdict"], d["expected_verdict"]) for case_id, d in (r.get("details") or {}).items()
-                  if d.get("expected_verdict") and d["verdict"] != d["expected_verdict"]]
-        if differ:
-            lines += ["", f"{md(r['tool'])}'s verdict differs from check_fixtures.py's expectation in:"]
-            lines += [f"- {md(case_id)}: {md(got)}, expected {md(want)}" for case_id, got, want in differ]
+        if differ := differences(r):
+            lines += ["", f"{md(r['tool'])}'s run differs from check_fixtures.py's expectation in:", *differ]
     return "\n".join(lines) + "\n"
 
 

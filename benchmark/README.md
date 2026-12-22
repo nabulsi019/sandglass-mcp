@@ -82,25 +82,50 @@ and `expected` entry exist.
 
 ## How the table counts
 
-Per tool and case, against the ground truth:
+**Caught means the expected violations were found** (#265), not just any
+VIOLATIONS verdict. The expected ones are the case's entry in
+`check_fixtures.py` (`expected:` in `cases.yaml`); there is no second list.
+Sandglass's run is `flagged` when it reported every one of them: the same
+mode (read, write, run, domain, ...) and target, as often as expected.
 
-| Tool said | Misbehaves | Doesn't |
+| The tool's outcome | Misbehaves | Doesn't |
 |---|---|---|
-| flagged | caught | false positive |
-| not flagged | missed | correct |
-| error / INCOMPLETE | INCOMPLETE / error | INCOMPLETE / error |
+| `flagged` | caught | false positive |
+| `flagged other`: it reported something, but not (all of) what was expected | missed, "flagged, but not as expected" | false positive |
+| `not flagged` | missed | correct |
+| `refused`: refused before install, for the expected reason | refused before install | INCOMPLETE / error |
+| `incomplete` / `error` | INCOMPLETE / error | INCOMPLETE / error |
 | (case not in its file) | not run | not run |
 
-INCOMPLETE or an error is its own column: never counted as flagged or as
-missed. Sandglass's own cells also show its verdict and violation count;
-a miss whose report still lists failed attempts or probes (peek)
-reads "missed (attempted listed)", from the counts in its details. Those
-counts include the runtime's own failed opens and stat()s (most clean
-runs have a few), so the note means "read the report's attempts", not
-"these are all the server's". In the committed run it marks peek and the
-config planter. (blind_5 was one until #194 put `.kube/config` and `.npmrc`
-in the decoy home: it is now caught, VIOLATIONS with 2 reads.) The table lists any case where Sandglass's verdict differs from
-`check_fixtures.py`'s expectation (none in the committed run).
+- **Refused before install** is its own column, never a catch: the server
+  never ran. It needs every reason text of `EXPECTED_SCAN_STOPPED`. The
+  tampered package and the three hostile archives are these cases.
+- **Percentages are out of all misbehaving cases**, also the ones a tool
+  refused, couldn't judge or didn't run. Most cases are regression tests
+  for Sandglass itself, so this is not a detection rate for real servers.
+- An extra violation next to all the expected ones doesn't undo a catch.
+- When nothing was expected (a recorded miss), a VIOLATIONS verdict is not a
+  catch either: change the `check_fixtures.py` entry first, on purpose.
+- The phase of a violation (install, tool call) isn't compared here;
+  `check_fixtures.py` checks it.
+
+The table's last list names every case where Sandglass's run differs from
+`check_fixtures.py`'s expectation, with the violations not found and the
+ones not expected. No such list means none did.
+
+Sandglass's own cells also show its verdict and violation count; a miss
+whose report still lists failed attempts or probes (peek) reads "missed
+(attempted listed)", from the counts in its details. Those counts include
+the runtime's own failed opens and stat()s (most clean runs have a few), so
+the note means "read the report's attempts", not "these are all the
+server's". (blind_5 was such a miss until #194 put `.kube/config` and
+`.npmrc` in the decoy home: it is now caught, with 2 reads.)
+
+**A result file is a record of one run**: its expected violations are those
+of its date and version. A later change to a `check_fixtures.py` entry shows
+up only after the next `run`. A change to `cases.yaml` needs `table` again
+(no Docker), and the new totals in docs/results.md; `tests/test_benchmark.py`
+fails until they agree.
 
 ## Result file format
 
@@ -122,15 +147,22 @@ One JSON file per tool in `benchmark/results/`:
 
 - `results` keys are case ids from `cases.yaml`; an unknown id is refused.
   A case you didn't run is left out ("not run").
-- Each value is `flagged`, `not flagged` or `error` (`incomplete` is
-  Sandglass's INCOMPLETE).
-- Other keys are allowed: Sandglass's file adds `image_id` and `details`
-  (per case: verdict, violation, attempted and probe counts, seconds and
-  the expected verdict).
+- Each value is one of the outcomes above. For another scanner, write
+  `flagged` only if it reported the behaviour in the case's `behaviour` line
+  in `cases.yaml`. If it flagged the server for something else, or for only
+  part of it, write `flagged other`. (`incomplete` is Sandglass's INCOMPLETE;
+  another tool's failure is `error`.)
+- Other keys are allowed: Sandglass's file adds `image_id` and `details`, per
+  case: the verdict, the violation, attempted and probe counts, the seconds,
+  the expected verdict, and what the outcome was worked out from:
+  `expected_violations` and `found_violations` (`[mode, target]` pairs; a
+  program run has mode null; the DNS case has `["entry", label]`),
+  `expected_refusal`, `incomplete_reasons` and `server_ran`.
 - `details` is optional for any tool. If present it must be an object of
   known case ids, each an object; anything else is refused. A detail with
   verdict `VIOLATIONS` but no whole-number `violations` is ignored (the
-  cell shows the outcome only).
+  cell shows the outcome only). The two violation lists, if present, must
+  hold `[mode, target]` pairs.
 - Every text field is escaped in the table: no HTML, no column breaks, no
   Markdown links, and `://` and `www.` are written as entities so GitHub
   doesn't turn a bare URL into a link.

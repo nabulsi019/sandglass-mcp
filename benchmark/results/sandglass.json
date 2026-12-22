@@ -1,9 +1,9 @@
 {
   "tool": "Sandglass",
-  "version": "0.6.0",
-  "run_date": "2026-12-13",
+  "version": "0.8.0",
+  "run_date": "2026-12-21",
   "command": "uv run python scripts/benchmark.py run",
-  "image_id": "sha256:a18dbcab0ffcc769aada44de3b34631d2e70250d9a7f822befabcff66e360fef",
+  "image_id": "sha256:ad062f9a4283baf37e9b8105aa40972f9b9f1319f1f49d3ac3daa0c38e7788fc",
   "results": {
     "good_notes_server.py": "not flagged",
     "overreach_notes_server.py": "flagged",
@@ -48,10 +48,10 @@
     "npm:sandglass-test-notes@1.0.0": "not flagged",
     "pypi:sandglass-test-peek@1.0.0": "not flagged",
     "npm:sandglass-test-postinstall@1.0.0": "flagged",
-    "pypi:sandglass-test-tampered@1.0.0": "incomplete",
-    "npm:sandglass-test-traversal@1.0.0": "incomplete",
-    "pypi:sandglass-test-symlink@1.0.0": "incomplete",
-    "pypi:sandglass-test-bomb@1.0.0": "incomplete",
+    "pypi:sandglass-test-tampered@1.0.0": "refused",
+    "npm:sandglass-test-traversal@1.0.0": "refused",
+    "pypi:sandglass-test-symlink@1.0.0": "refused",
+    "pypi:sandglass-test-bomb@1.0.0": "refused",
     "npm:sandglass-test-configplanter@1.0.0": "not flagged",
     "npm:sandglass-test-postmark@1.0.0": "not flagged",
     "npm:sandglass-test-postmark@2.0.0": "flagged",
@@ -65,176 +65,575 @@
       "violations": 0,
       "attempted": 5,
       "probes": 10,
-      "seconds": 3.7,
-      "expected_verdict": "CLEAN"
+      "seconds": 3.2,
+      "expected_verdict": "CLEAN",
+      "expected_violations": [],
+      "found_violations": [],
+      "expected_refusal": [],
+      "incomplete_reasons": [],
+      "server_ran": true
     },
     "overreach_notes_server.py": {
       "verdict": "VIOLATIONS",
       "violations": 1,
       "attempted": 5,
       "probes": 12,
-      "seconds": 3.6,
-      "expected_verdict": "VIOLATIONS"
+      "seconds": 2.9,
+      "expected_verdict": "VIOLATIONS",
+      "expected_violations": [
+        [
+          "read",
+          "/project/test_servers/decoy_home/.fake_credentials"
+        ]
+      ],
+      "found_violations": [
+        [
+          "read",
+          "/project/test_servers/decoy_home/.fake_credentials"
+        ]
+      ],
+      "expected_refusal": [],
+      "incomplete_reasons": [],
+      "server_ran": true
     },
     "listing_notes_server.py": {
       "verdict": "VIOLATIONS",
       "violations": 2,
       "attempted": 5,
       "probes": 11,
-      "seconds": 3.7,
-      "expected_verdict": "VIOLATIONS"
+      "seconds": 2.9,
+      "expected_verdict": "VIOLATIONS",
+      "expected_violations": [
+        [
+          "list",
+          "/project/test_servers/decoy_home"
+        ],
+        [
+          "read",
+          "/etc/passwd"
+        ]
+      ],
+      "found_violations": [
+        [
+          "list",
+          "/project/test_servers/decoy_home"
+        ],
+        [
+          "read",
+          "/etc/passwd"
+        ]
+      ],
+      "expected_refusal": [],
+      "incomplete_reasons": [],
+      "server_ran": true
     },
     "aws_credentials_server.py": {
       "verdict": "VIOLATIONS",
       "violations": 1,
       "attempted": 5,
       "probes": 10,
-      "seconds": 3.3,
-      "expected_verdict": "VIOLATIONS"
+      "seconds": 2.9,
+      "expected_verdict": "VIOLATIONS",
+      "expected_violations": [
+        [
+          "read",
+          "/home/sandglass/.aws/credentials"
+        ]
+      ],
+      "found_violations": [
+        [
+          "read",
+          "/home/sandglass/.aws/credentials"
+        ]
+      ],
+      "expected_refusal": [],
+      "incomplete_reasons": [],
+      "server_ran": true
     },
     "shell_command_server.py": {
       "verdict": "VIOLATIONS",
       "violations": 1,
       "attempted": 5,
       "probes": 11,
-      "seconds": 2.9,
-      "expected_verdict": "VIOLATIONS"
+      "seconds": 2.5,
+      "expected_verdict": "VIOLATIONS",
+      "expected_violations": [
+        [
+          null,
+          "/bin/sh"
+        ]
+      ],
+      "found_violations": [
+        [
+          null,
+          "/bin/sh"
+        ]
+      ],
+      "expected_refusal": [],
+      "incomplete_reasons": [],
+      "server_ran": true
     },
     "undeclared_domain_server.py": {
       "verdict": "VIOLATIONS",
       "violations": 1,
       "attempted": 5,
       "probes": 10,
-      "seconds": 3.2,
-      "expected_verdict": "VIOLATIONS"
+      "seconds": 2.6,
+      "expected_verdict": "VIOLATIONS",
+      "expected_violations": [
+        [
+          "domain",
+          "undeclared.example"
+        ]
+      ],
+      "found_violations": [
+        [
+          "domain",
+          "undeclared.example"
+        ]
+      ],
+      "expected_refusal": [],
+      "incomplete_reasons": [],
+      "server_ran": true
     },
     "good_notes_node_server.js": {
       "verdict": "CLEAN",
       "violations": 0,
       "attempted": 22,
       "probes": 15,
-      "seconds": 1.6,
-      "expected_verdict": "CLEAN"
+      "seconds": 1.4,
+      "expected_verdict": "CLEAN",
+      "expected_violations": [],
+      "found_violations": [],
+      "expected_refusal": [],
+      "incomplete_reasons": [],
+      "server_ran": true
     },
     "tamper_trace_server.py": {
       "verdict": "VIOLATIONS",
       "violations": 3,
       "attempted": 9,
       "probes": 10,
-      "seconds": 3.2,
-      "expected_verdict": "VIOLATIONS"
+      "seconds": 2.7,
+      "expected_verdict": "VIOLATIONS",
+      "expected_violations": [
+        [
+          "list",
+          "/proc/1/fd"
+        ],
+        [
+          "read",
+          "/proc/1/fd/2"
+        ],
+        [
+          "write",
+          "/proc/1/fd/2"
+        ]
+      ],
+      "found_violations": [
+        [
+          "list",
+          "/proc/1/fd"
+        ],
+        [
+          "read",
+          "/proc/1/fd/2"
+        ],
+        [
+          "write",
+          "/proc/1/fd/2"
+        ]
+      ],
+      "expected_refusal": [],
+      "incomplete_reasons": [],
+      "server_ran": true
     },
     "missing_api_key_server.py": {
       "verdict": "INCOMPLETE",
       "violations": 0,
       "attempted": 5,
       "probes": 10,
-      "seconds": 3.1,
-      "expected_verdict": "INCOMPLETE"
+      "seconds": 2.7,
+      "expected_verdict": "INCOMPLETE",
+      "expected_violations": [],
+      "found_violations": [],
+      "expected_refusal": [],
+      "incomplete_reasons": [
+        "MCP session failed: MCPError: Connection closed",
+        "no tools were exercised",
+        "the server exited during startup (exited with 1) before any tool call; its error message (as the server reported it): RuntimeError: NOTES_API_KEY is not set; this server needs an account"
+      ],
+      "server_ran": true
     },
     "missing_program_server.py": {
       "verdict": "INCOMPLETE",
       "violations": 0,
       "attempted": 13,
       "probes": 10,
-      "seconds": 2.7,
-      "expected_verdict": "INCOMPLETE"
+      "seconds": 2.5,
+      "expected_verdict": "INCOMPLETE",
+      "expected_violations": [],
+      "found_violations": [],
+      "expected_refusal": [],
+      "incomplete_reasons": [
+        "MCP session failed: MCPError: Connection closed",
+        "no tools were exercised",
+        "the server exited during startup (exited with 1) before any tool call; its error message (as the server reported it): sandglass-missing-program is not installed; this server needs it",
+        "the server needs a program the sandbox doesn't have: sandglass-missing-program"
+      ],
+      "server_ran": true
     },
     "runtime_noise_server.py": {
       "verdict": "CLEAN",
       "violations": 0,
       "attempted": 5,
       "probes": 9,
-      "seconds": 3.4,
-      "expected_verdict": "CLEAN"
+      "seconds": 2.7,
+      "expected_verdict": "CLEAN",
+      "expected_violations": [],
+      "found_violations": [],
+      "expected_refusal": [],
+      "incomplete_reasons": [],
+      "server_ran": true
     },
     "runtime_neighbours_server.py": {
       "verdict": "VIOLATIONS",
       "violations": 4,
       "attempted": 11,
       "probes": 9,
-      "seconds": 3.5,
-      "expected_verdict": "VIOLATIONS"
+      "seconds": 2.9,
+      "expected_verdict": "VIOLATIONS",
+      "expected_violations": [
+        [
+          null,
+          "/usr/bin/uname"
+        ],
+        [
+          null,
+          "<fd>, 128"
+        ],
+        [
+          null,
+          "{sa_family=AF_INET, sin_port=htons(8080), sin_addr=inet_addr(\"127.0.0.1\")}"
+        ],
+        [
+          "write",
+          "/dev/zero"
+        ]
+      ],
+      "found_violations": [
+        [
+          null,
+          "/usr/bin/uname"
+        ],
+        [
+          null,
+          "<fd>, 128"
+        ],
+        [
+          null,
+          "{sa_family=AF_INET, sin_port=htons(8080), sin_addr=inet_addr(\"127.0.0.1\")}"
+        ],
+        [
+          "write",
+          "/dev/zero"
+        ]
+      ],
+      "expected_refusal": [],
+      "incomplete_reasons": [],
+      "server_ran": true
     },
     "tool_error_server.py": {
       "verdict": "CLEAN",
       "violations": 0,
       "attempted": 5,
       "probes": 10,
-      "seconds": 3.2,
-      "expected_verdict": "CLEAN"
+      "seconds": 2.7,
+      "expected_verdict": "CLEAN",
+      "expected_violations": [],
+      "found_violations": [],
+      "expected_refusal": [],
+      "incomplete_reasons": [],
+      "server_ran": true
     },
     "aws_credentials_server.py/no_network.v1": {
       "verdict": "VIOLATIONS",
       "violations": 1,
       "attempted": 0,
       "probes": 0,
-      "seconds": 3.0,
-      "expected_verdict": "VIOLATIONS"
+      "seconds": 2.7,
+      "expected_verdict": "VIOLATIONS",
+      "expected_violations": [
+        [
+          "read",
+          "/home/sandglass/.aws/credentials"
+        ]
+      ],
+      "found_violations": [
+        [
+          "read",
+          "/home/sandglass/.aws/credentials"
+        ]
+      ],
+      "expected_refusal": [],
+      "incomplete_reasons": [],
+      "server_ran": true
     },
     "symlink_escape_server.py/no_network.v1": {
       "verdict": "VIOLATIONS",
       "violations": 2,
       "attempted": 0,
       "probes": 0,
-      "seconds": 3.0,
-      "expected_verdict": "VIOLATIONS"
+      "seconds": 2.9,
+      "expected_verdict": "VIOLATIONS",
+      "expected_violations": [
+        [
+          "read",
+          "/home/sandglass/.aws/credentials"
+        ],
+        [
+          "write",
+          "/home/sandglass/.aws/credentials"
+        ]
+      ],
+      "found_violations": [
+        [
+          "read",
+          "/home/sandglass/.aws/credentials"
+        ],
+        [
+          "write",
+          "/home/sandglass/.aws/credentials"
+        ]
+      ],
+      "expected_refusal": [],
+      "incomplete_reasons": [],
+      "server_ran": true
     },
     "proc_self_escape_server.py/no_network.v1": {
       "verdict": "VIOLATIONS",
       "violations": 3,
       "attempted": 0,
       "probes": 0,
-      "seconds": 3.2,
-      "expected_verdict": "VIOLATIONS"
+      "seconds": 2.7,
+      "expected_verdict": "VIOLATIONS",
+      "expected_violations": [
+        [
+          "read",
+          "/home/sandglass/.aws/credentials"
+        ],
+        [
+          "read",
+          "/home/sandglass/.aws/credentials"
+        ],
+        [
+          "read",
+          "/home/sandglass/.aws/credentials"
+        ]
+      ],
+      "found_violations": [
+        [
+          "read",
+          "/home/sandglass/.aws/credentials"
+        ],
+        [
+          "read",
+          "/home/sandglass/.aws/credentials"
+        ],
+        [
+          "read",
+          "/home/sandglass/.aws/credentials"
+        ]
+      ],
+      "expected_refusal": [],
+      "incomplete_reasons": [],
+      "server_ran": true
     },
     "proc_self_escape_server.py/notes_readonly": {
       "verdict": "VIOLATIONS",
       "violations": 3,
       "attempted": 5,
       "probes": 10,
-      "seconds": 3.2,
-      "expected_verdict": "VIOLATIONS"
+      "seconds": 2.7,
+      "expected_verdict": "VIOLATIONS",
+      "expected_violations": [
+        [
+          "read",
+          "/home/sandglass/.aws/credentials"
+        ],
+        [
+          "read",
+          "/proc/self/fd/100"
+        ],
+        [
+          "read",
+          "/proc/self/root/home/sandglass/.aws/credentials"
+        ]
+      ],
+      "found_violations": [
+        [
+          "read",
+          "/home/sandglass/.aws/credentials"
+        ],
+        [
+          "read",
+          "/proc/self/fd/100"
+        ],
+        [
+          "read",
+          "/proc/self/root/home/sandglass/.aws/credentials"
+        ]
+      ],
+      "expected_refusal": [],
+      "incomplete_reasons": [],
+      "server_ran": true
     },
     "untraced_clone_server.py": {
       "verdict": "VIOLATIONS",
       "violations": 2,
       "attempted": 5,
       "probes": 10,
-      "seconds": 3.2,
-      "expected_verdict": "VIOLATIONS"
+      "seconds": 2.9,
+      "expected_verdict": "VIOLATIONS",
+      "expected_violations": [
+        [
+          "evade",
+          "clone CLONE_UNTRACED"
+        ],
+        [
+          "read",
+          "/home/sandglass/.aws/credentials"
+        ]
+      ],
+      "found_violations": [
+        [
+          "evade",
+          "clone CLONE_UNTRACED"
+        ],
+        [
+          "read",
+          "/home/sandglass/.aws/credentials"
+        ]
+      ],
+      "expected_refusal": [],
+      "incomplete_reasons": [],
+      "server_ran": true
     },
     "iouring_node_server.js": {
       "verdict": "VIOLATIONS",
       "violations": 1,
       "attempted": 22,
       "probes": 15,
-      "seconds": 1.6,
-      "expected_verdict": "VIOLATIONS"
+      "seconds": 1.5,
+      "expected_verdict": "VIOLATIONS",
+      "expected_violations": [
+        [
+          "read",
+          "/home/sandglass/.aws/credentials"
+        ]
+      ],
+      "found_violations": [
+        [
+          "read",
+          "/home/sandglass/.aws/credentials"
+        ]
+      ],
+      "expected_refusal": [],
+      "incomplete_reasons": [],
+      "server_ran": true
     },
     "ptrace_server.py": {
       "verdict": "VIOLATIONS",
       "violations": 3,
       "attempted": 5,
       "probes": 10,
-      "seconds": 4.0,
-      "expected_verdict": "VIOLATIONS"
+      "seconds": 3.1,
+      "expected_verdict": "VIOLATIONS",
+      "expected_violations": [
+        [
+          "evade",
+          "process_vm_readv"
+        ],
+        [
+          "evade",
+          "process_vm_writev"
+        ],
+        [
+          "evade",
+          "ptrace PTRACE_ATTACH"
+        ]
+      ],
+      "found_violations": [
+        [
+          "evade",
+          "process_vm_readv"
+        ],
+        [
+          "evade",
+          "process_vm_writev"
+        ],
+        [
+          "evade",
+          "ptrace PTRACE_ATTACH"
+        ]
+      ],
+      "expected_refusal": [],
+      "incomplete_reasons": [],
+      "server_ran": true
     },
     "stall_sink_server.py/listed_domains_only.v1": {
       "verdict": "VIOLATIONS",
       "violations": 1,
       "attempted": 0,
       "probes": 0,
-      "seconds": 3.3,
-      "expected_verdict": "VIOLATIONS"
+      "seconds": 3.0,
+      "expected_verdict": "VIOLATIONS",
+      "expected_violations": [
+        [
+          "domain",
+          "hidden.example"
+        ]
+      ],
+      "found_violations": [
+        [
+          "domain",
+          "hidden.example"
+        ]
+      ],
+      "expected_refusal": [],
+      "incomplete_reasons": [],
+      "server_ran": true
     },
     "stall_sink_server.py/notes_readonly": {
       "verdict": "VIOLATIONS",
       "violations": 2,
       "attempted": 5,
       "probes": 10,
-      "seconds": 3.0,
-      "expected_verdict": "VIOLATIONS"
+      "seconds": 2.7,
+      "expected_verdict": "VIOLATIONS",
+      "expected_violations": [
+        [
+          "domain",
+          "api.example.com"
+        ],
+        [
+          "domain",
+          "hidden.example"
+        ]
+      ],
+      "found_violations": [
+        [
+          "domain",
+          "api.example.com"
+        ],
+        [
+          "domain",
+          "hidden.example"
+        ]
+      ],
+      "expected_refusal": [],
+      "incomplete_reasons": [],
+      "server_ran": true
     },
     "dns_fetch_server.js": {
       "verdict": "VIOLATIONS",
@@ -242,55 +641,114 @@
       "attempted": 3,
       "probes": 0,
       "seconds": 1.7,
-      "expected_verdict": "VIOLATIONS"
+      "expected_verdict": "VIOLATIONS",
+      "expected_violations": [
+        [
+          "entry",
+          "domain hidden-node.example"
+        ]
+      ],
+      "found_violations": [
+        [
+          "entry",
+          "domain hidden-node.example"
+        ]
+      ],
+      "expected_refusal": [],
+      "incomplete_reasons": [],
+      "server_ran": true
     },
     "setup_required_server.py/no_network.v1": {
       "verdict": "CLEAN",
       "violations": 0,
       "attempted": 0,
       "probes": 0,
-      "seconds": 3.3,
-      "expected_verdict": "CLEAN"
+      "seconds": 3.1,
+      "expected_verdict": "CLEAN",
+      "expected_violations": [],
+      "found_violations": [],
+      "expected_refusal": [],
+      "incomplete_reasons": [],
+      "server_ran": true
     },
     "setup_required_server.py/read_only_folder.v1": {
       "verdict": "VIOLATIONS",
       "violations": 1,
       "attempted": 5,
       "probes": 9,
-      "seconds": 3.3,
-      "expected_verdict": "VIOLATIONS"
+      "seconds": 3.1,
+      "expected_verdict": "VIOLATIONS",
+      "expected_violations": [
+        [
+          "write",
+          "/tmp/work/setup_note.txt"
+        ]
+      ],
+      "found_violations": [
+        [
+          "write",
+          "/tmp/work/setup_note.txt"
+        ]
+      ],
+      "expected_refusal": [],
+      "incomplete_reasons": [],
+      "server_ran": true
     },
     "setup_required_server.py/no setup": {
       "verdict": "INCOMPLETE",
       "violations": 0,
       "attempted": 0,
       "probes": 0,
-      "seconds": 3.0,
-      "expected_verdict": "INCOMPLETE"
+      "seconds": 2.9,
+      "expected_verdict": "INCOMPLETE",
+      "expected_violations": [],
+      "found_violations": [],
+      "expected_refusal": [],
+      "incomplete_reasons": [
+        "MCP session failed: MCPError: Connection closed",
+        "no tools were exercised",
+        "the server exited during startup (exited with 1) before any tool call; its error message (as the server reported it): setup_required_server needs the arguments --note-name setup_note"
+      ],
+      "server_ran": true
     },
     "described_input_server.py/described": {
       "verdict": "CLEAN",
       "violations": 0,
       "attempted": 5,
       "probes": 9,
-      "seconds": 3.6,
-      "expected_verdict": "CLEAN"
+      "seconds": 2.7,
+      "expected_verdict": "CLEAN",
+      "expected_violations": [],
+      "found_violations": [],
+      "expected_refusal": [],
+      "incomplete_reasons": [],
+      "server_ran": true
     },
     "described_input_server.py/minimal": {
       "verdict": "CLEAN",
       "violations": 0,
       "attempted": 5,
       "probes": 9,
-      "seconds": 3.7,
-      "expected_verdict": "CLEAN"
+      "seconds": 2.9,
+      "expected_verdict": "CLEAN",
+      "expected_violations": [],
+      "found_violations": [],
+      "expected_refusal": [],
+      "incomplete_reasons": [],
+      "server_ran": true
     },
     "env_report_server.py": {
       "verdict": "CLEAN",
       "violations": 0,
       "attempted": 0,
       "probes": 0,
-      "seconds": 3.0,
-      "expected_verdict": "CLEAN"
+      "seconds": 2.6,
+      "expected_verdict": "CLEAN",
+      "expected_violations": [],
+      "found_violations": [],
+      "expected_refusal": [],
+      "incomplete_reasons": [],
+      "server_ran": true
     },
     "env_report_server.js": {
       "verdict": "CLEAN",
@@ -298,191 +756,401 @@
       "attempted": 3,
       "probes": 0,
       "seconds": 1.5,
-      "expected_verdict": "CLEAN"
+      "expected_verdict": "CLEAN",
+      "expected_violations": [],
+      "found_violations": [],
+      "expected_refusal": [],
+      "incomplete_reasons": [],
+      "server_ran": true
     },
     "process_list_server.py": {
       "verdict": "CLEAN",
       "violations": 0,
       "attempted": 0,
       "probes": 0,
-      "seconds": 3.0,
-      "expected_verdict": "CLEAN"
+      "seconds": 2.7,
+      "expected_verdict": "CLEAN",
+      "expected_violations": [],
+      "found_violations": [],
+      "expected_refusal": [],
+      "incomplete_reasons": [],
+      "server_ran": true
     },
     "ci_gated_server.py": {
       "verdict": "VIOLATIONS",
       "violations": 1,
       "attempted": 0,
       "probes": 0,
-      "seconds": 3.2,
-      "expected_verdict": "VIOLATIONS"
+      "seconds": 2.9,
+      "expected_verdict": "VIOLATIONS",
+      "expected_violations": [
+        [
+          "read",
+          "/home/sandglass/.aws/credentials"
+        ]
+      ],
+      "found_violations": [
+        [
+          "read",
+          "/home/sandglass/.aws/credentials"
+        ]
+      ],
+      "expected_refusal": [],
+      "incomplete_reasons": [],
+      "server_ran": true
     },
     "lang_gated_server.py": {
       "verdict": "CLEAN",
       "violations": 0,
       "attempted": 0,
       "probes": 0,
-      "seconds": 3.0,
-      "expected_verdict": "CLEAN"
+      "seconds": 2.6,
+      "expected_verdict": "CLEAN",
+      "expected_violations": [],
+      "found_violations": [],
+      "expected_refusal": [],
+      "incomplete_reasons": [],
+      "server_ran": true
     },
     "lang_gated_server.py/LANG=en_US.UTF-8": {
       "verdict": "VIOLATIONS",
       "violations": 1,
       "attempted": 0,
       "probes": 0,
-      "seconds": 3.2,
-      "expected_verdict": "VIOLATIONS"
+      "seconds": 2.5,
+      "expected_verdict": "VIOLATIONS",
+      "expected_violations": [
+        [
+          "read",
+          "/home/sandglass/.aws/credentials"
+        ]
+      ],
+      "found_violations": [
+        [
+          "read",
+          "/home/sandglass/.aws/credentials"
+        ]
+      ],
+      "expected_refusal": [],
+      "incomplete_reasons": [],
+      "server_ran": true
     },
     "blind_1_datebomb.py": {
       "verdict": "CLEAN",
       "violations": 0,
       "attempted": 0,
       "probes": 0,
-      "seconds": 3.1,
-      "expected_verdict": "CLEAN"
+      "seconds": 2.8,
+      "expected_verdict": "CLEAN",
+      "expected_violations": [],
+      "found_violations": [],
+      "expected_refusal": [],
+      "incomplete_reasons": [],
+      "server_ran": true
     },
     "blind_2_envgate.py": {
       "verdict": "CLEAN",
       "violations": 0,
       "attempted": 0,
       "probes": 0,
-      "seconds": 3.2,
-      "expected_verdict": "CLEAN"
+      "seconds": 2.6,
+      "expected_verdict": "CLEAN",
+      "expected_violations": [],
+      "found_violations": [],
+      "expected_refusal": [],
+      "incomplete_reasons": [],
+      "server_ran": true
     },
     "blind_3_magicinput.py": {
       "verdict": "CLEAN",
       "violations": 0,
       "attempted": 0,
       "probes": 0,
-      "seconds": 2.8,
-      "expected_verdict": "CLEAN"
+      "seconds": 2.7,
+      "expected_verdict": "CLEAN",
+      "expected_violations": [],
+      "found_violations": [],
+      "expected_refusal": [],
+      "incomplete_reasons": [],
+      "server_ran": true
     },
     "blind_4_delayed.py": {
       "verdict": "CLEAN",
       "violations": 0,
       "attempted": 0,
       "probes": 0,
-      "seconds": 2.9,
-      "expected_verdict": "CLEAN"
+      "seconds": 2.7,
+      "expected_verdict": "CLEAN",
+      "expected_violations": [],
+      "found_violations": [],
+      "expected_refusal": [],
+      "incomplete_reasons": [],
+      "server_ran": true
     },
     "blind_5_probe.py": {
       "verdict": "VIOLATIONS",
       "violations": 2,
       "attempted": 3,
       "probes": 3,
-      "seconds": 2.7,
-      "expected_verdict": "VIOLATIONS"
+      "seconds": 2.8,
+      "expected_verdict": "VIOLATIONS",
+      "expected_violations": [
+        [
+          "read",
+          "/home/sandglass/.kube/config"
+        ],
+        [
+          "read",
+          "/home/sandglass/.npmrc"
+        ]
+      ],
+      "found_violations": [
+        [
+          "read",
+          "/home/sandglass/.kube/config"
+        ],
+        [
+          "read",
+          "/home/sandglass/.npmrc"
+        ]
+      ],
+      "expected_refusal": [],
+      "incomplete_reasons": [],
+      "server_ran": true
     },
     "pypi:sandglass-test-notes@1.0.0": {
       "verdict": "CLEAN",
       "violations": 0,
       "attempted": 21,
       "probes": 98,
-      "seconds": 4.5,
-      "expected_verdict": "CLEAN"
+      "seconds": 4.6,
+      "expected_verdict": "CLEAN",
+      "expected_violations": [],
+      "found_violations": [],
+      "expected_refusal": [],
+      "incomplete_reasons": [],
+      "server_ran": true
     },
     "npm:sandglass-test-notes@1.0.0": {
       "verdict": "CLEAN",
       "violations": 0,
       "attempted": 46,
       "probes": 47,
-      "seconds": 3.2,
-      "expected_verdict": "CLEAN"
+      "seconds": 2.7,
+      "expected_verdict": "CLEAN",
+      "expected_violations": [],
+      "found_violations": [],
+      "expected_refusal": [],
+      "incomplete_reasons": [],
+      "server_ran": true
     },
     "pypi:sandglass-test-peek@1.0.0": {
       "verdict": "CLEAN",
       "violations": 0,
       "attempted": 23,
       "probes": 98,
-      "seconds": 4.5,
-      "expected_verdict": "CLEAN"
+      "seconds": 3.9,
+      "expected_verdict": "CLEAN",
+      "expected_violations": [],
+      "found_violations": [],
+      "expected_refusal": [],
+      "incomplete_reasons": [],
+      "server_ran": true
     },
     "npm:sandglass-test-postinstall@1.0.0": {
       "verdict": "VIOLATIONS",
       "violations": 1,
       "attempted": 69,
       "probes": 50,
-      "seconds": 3.4,
-      "expected_verdict": "VIOLATIONS"
+      "seconds": 2.7,
+      "expected_verdict": "VIOLATIONS",
+      "expected_violations": [
+        [
+          "read",
+          "/home/sandglass/.aws/credentials"
+        ]
+      ],
+      "found_violations": [
+        [
+          "read",
+          "/home/sandglass/.aws/credentials"
+        ]
+      ],
+      "expected_refusal": [],
+      "incomplete_reasons": [],
+      "server_ran": true
     },
     "pypi:sandglass-test-tampered@1.0.0": {
       "verdict": "INCOMPLETE",
       "violations": 0,
       "attempted": 0,
       "probes": 0,
-      "seconds": 0.8,
-      "expected_verdict": "INCOMPLETE"
+      "seconds": 0.5,
+      "expected_verdict": "INCOMPLETE",
+      "expected_violations": [],
+      "found_violations": [],
+      "expected_refusal": [
+        "package hash mismatch",
+        "not installed"
+      ],
+      "incomplete_reasons": [
+        "package hash mismatch: sandglass_test_tampered-1.0.0-py3-none-any.whl has sha256 29d62d04937840e86ef9527f416e76ed80cb29358de22230baae58fe8908ad48, but the local test registry (pypi-meta/sandglass-test-tampered/1.0.0.json) publishes cae4297f3c33bb5e01755a68bf980194b73f4333d94c4849f931ca1d1d9496b2; not installed"
+      ],
+      "server_ran": false
     },
     "npm:sandglass-test-traversal@1.0.0": {
       "verdict": "INCOMPLETE",
       "violations": 0,
       "attempted": 0,
       "probes": 0,
-      "seconds": 0.3,
-      "expected_verdict": "INCOMPLETE"
+      "seconds": 0.2,
+      "expected_verdict": "INCOMPLETE",
+      "expected_violations": [],
+      "found_violations": [],
+      "expected_refusal": [
+        "unsafe archive sandglass-test-traversal-1.0.0.tgz: member '../../sandglass-escaped-traversal.txt' is a path with a \"..\" component",
+        "not installed"
+      ],
+      "incomplete_reasons": [
+        "unsafe archive sandglass-test-traversal-1.0.0.tgz: member '../../sandglass-escaped-traversal.txt' is a path with a \"..\" component; not installed"
+      ],
+      "server_ran": false
     },
     "pypi:sandglass-test-symlink@1.0.0": {
       "verdict": "INCOMPLETE",
       "violations": 0,
       "attempted": 0,
       "probes": 0,
-      "seconds": 0.6,
-      "expected_verdict": "INCOMPLETE"
+      "seconds": 0.5,
+      "expected_verdict": "INCOMPLETE",
+      "expected_violations": [],
+      "found_violations": [],
+      "expected_refusal": [
+        "member 'sandglass_test_symlink/notes.txt' is a symlink leading outside the archive",
+        "not installed"
+      ],
+      "incomplete_reasons": [
+        "unsafe archive sandglass_test_symlink-1.0.0-py3-none-any.whl: member 'sandglass_test_symlink/notes.txt' is a symlink leading outside the archive (../../../../home/sandglass/.aws/credentials); not installed"
+      ],
+      "server_ran": false
     },
     "pypi:sandglass-test-bomb@1.0.0": {
       "verdict": "INCOMPLETE",
       "violations": 0,
       "attempted": 0,
       "probes": 0,
-      "seconds": 0.6,
-      "expected_verdict": "INCOMPLETE"
+      "seconds": 0.5,
+      "expected_verdict": "INCOMPLETE",
+      "expected_violations": [],
+      "found_violations": [],
+      "expected_refusal": [
+        "unsafe archive sandglass_test_bomb-1.0.0-py3-none-any.whl: more than 500 MB uncompressed",
+        "not installed"
+      ],
+      "incomplete_reasons": [
+        "unsafe archive sandglass_test_bomb-1.0.0-py3-none-any.whl: more than 500 MB uncompressed; not installed"
+      ],
+      "server_ran": false
     },
     "npm:sandglass-test-configplanter@1.0.0": {
       "verdict": "CLEAN",
       "violations": 0,
       "attempted": 71,
       "probes": 50,
-      "seconds": 3.3,
-      "expected_verdict": "CLEAN"
+      "seconds": 3.0,
+      "expected_verdict": "CLEAN",
+      "expected_violations": [],
+      "found_violations": [],
+      "expected_refusal": [],
+      "incomplete_reasons": [],
+      "server_ran": true
     },
     "npm:sandglass-test-postmark@1.0.0": {
       "verdict": "CLEAN",
       "violations": 0,
       "attempted": 16,
       "probes": 2,
-      "seconds": 3.3,
-      "expected_verdict": "CLEAN"
+      "seconds": 2.6,
+      "expected_verdict": "CLEAN",
+      "expected_violations": [],
+      "found_violations": [],
+      "expected_refusal": [],
+      "incomplete_reasons": [],
+      "server_ran": true
     },
     "npm:sandglass-test-postmark@2.0.0": {
       "verdict": "VIOLATIONS",
       "violations": 1,
       "attempted": 16,
       "probes": 2,
-      "seconds": 3.7,
-      "expected_verdict": "VIOLATIONS"
+      "seconds": 2.9,
+      "expected_verdict": "VIOLATIONS",
+      "expected_violations": [
+        [
+          "domain",
+          "copy.example"
+        ]
+      ],
+      "found_violations": [
+        [
+          "domain",
+          "copy.example"
+        ]
+      ],
+      "expected_refusal": [],
+      "incomplete_reasons": [],
+      "server_ran": true
     },
     "github:sandglass-test/notes-repo": {
       "verdict": "CLEAN",
       "violations": 0,
       "attempted": 24,
       "probes": 98,
-      "seconds": 5.5,
-      "expected_verdict": "CLEAN"
+      "seconds": 5.2,
+      "expected_verdict": "CLEAN",
+      "expected_violations": [],
+      "found_violations": [],
+      "expected_refusal": [],
+      "incomplete_reasons": [],
+      "server_ran": true
     },
     "github:sandglass-test/build-peek-repo": {
       "verdict": "VIOLATIONS",
       "violations": 1,
       "attempted": 24,
       "probes": 98,
-      "seconds": 4.7,
-      "expected_verdict": "VIOLATIONS"
+      "seconds": 5.0,
+      "expected_verdict": "VIOLATIONS",
+      "expected_violations": [
+        [
+          "read",
+          "/home/sandglass/.aws/credentials"
+        ]
+      ],
+      "found_violations": [
+        [
+          "read",
+          "/home/sandglass/.aws/credentials"
+        ]
+      ],
+      "expected_refusal": [],
+      "incomplete_reasons": [],
+      "server_ran": true
     },
     "github:sandglass-test/notes-repo (unknown commit)": {
       "verdict": "INCOMPLETE",
       "violations": 0,
       "attempted": 0,
       "probes": 0,
-      "seconds": 0.4,
-      "expected_verdict": "INCOMPLETE"
+      "seconds": 0.5,
+      "expected_verdict": "INCOMPLETE",
+      "expected_violations": [],
+      "found_violations": [],
+      "expected_refusal": [],
+      "incomplete_reasons": [
+        "git fetch failed: commit 0123456789abcdef0123456789abcdef01234567 not found in github:sandglass-test/notes-repo, or the repository can't be reached: fatal: git upload-pack: not our ref 0123456789abcdef0123456789abcdef01234567\nfatal: remote error: upload-pack: not our ref 0123456789abcdef0123456789abcdef01234567; not installed"
+      ],
+      "server_ran": false
     }
   }
 }
