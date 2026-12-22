@@ -228,6 +228,31 @@ got.
   (`stat`) are still judged by the requested path only: strace can't show
   where they would have led.
 
+## The sandbox's limits
+
+(#266) What the [container limits](how-it-works.md#container-limits) don't do:
+
+- **A memory kill is inferred, not read from the kernel.** A SIGKILL that
+  nothing in the trace explains makes the run INCOMPLETE. It can be missed:
+  a kill of a process group, a thread (`tkill`) or a pidfd doesn't name the
+  process, so one anywhere in the run explains every death; and a killed
+  *child* leaves no line if the server ignores or blocks SIGCHLD, and only
+  one line if several die together. Such a run can still read CLEAN. It can
+  also be mistaken: a server that sets its own CPU-time limit
+  (`RLIMIT_CPU`), or a child tied to a thread that ends
+  (`PR_SET_PDEATHSIG`), looks the same.
+- **`EAGAIN` can be the server's own doing**, if it lowers its own process
+  limit (`RLIMIT_NPROC`). The report says "may have been reached".
+- **A full `/tmp` is only an error for the server** (`ENOSPC`). A run where
+  that made a tool fail can read CLEAN with "N of M tools returned errors".
+- **A very large install can now fail with "no space left"** where Docker
+  has more than 8 GB: `/tmp` was half of its memory before, and is 4 GB now.
+- **Disk isn't limited.** The volume an install writes to (`/package`) and
+  the temp folder of a download have no size: Docker's volumes have no
+  portable limit. Only the 600 s timeouts bound them.
+- **A limit above the machine's own memory can't protect that machine**, e.g.
+  Docker with 4 GB in all.
+
 ## Packages and downloads
 
 - **PyPI scans are wheels only**: a package published only as an sdist gives

@@ -70,7 +70,7 @@ def test_only_the_output_folder_is_writable(tmp_path):
     assert _value(args, "-v") == [f"{tmp_path}:/out"]
     assert "--mount" not in args and "--volume" not in args
     # Plus the container's own scratch /tmp, in memory, where nothing can be run.
-    assert _value(args, "--tmpfs") == ["/tmp:rw,noexec,nosuid"]
+    assert _value(args, "--tmpfs") == ["/tmp:rw,noexec,nosuid,size=4g"]
 
 
 def test_the_project_is_not_mounted_and_home_is_empty(tmp_path):

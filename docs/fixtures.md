@@ -52,6 +52,8 @@ Under `policies/notes_readonly.yaml` unless another policy is named:
 | dns_fetch_server.js under `policies/templates/no_network.v1.yaml` | VIOLATIONS | one entry, `domain hidden-node.example`: the DNS recorder's A and AAAA lookups plus glibc's lookup steps, all in the tool-call phase; the tool gets ENOTFOUND (#147) |
 | hostname_lookup_server under `policies/templates/no_network.v1.yaml`, quick and deep | VIOLATIONS | one entry, `domain workstation`: it looks up its own hostname, as git does; the DNS recorder answers NXDOMAIN, the tool returns `workstation`, and the deep scan is "stable between runs" (#183) |
 | missing_program_server | INCOMPLETE | 0; reasons: exited during startup, and "the server needs a program the sandbox doesn't have: sandglass-missing-program" (#148) |
+| fork_loop_server under `policies/templates/no_network.v1.yaml`, with the process limit lowered to 128 (test only) | INCOMPLETE | 0; reason: forks were refused, "the sandbox's process limit (128) may have been reached" (#266) |
+| memory_fill_server under `policies/templates/no_network.v1.yaml`, with the memory limit lowered to 512 MB (test only) | INCOMPLETE | 0; reason: the server was killed, "the sandbox's memory limit (512m) or the machine's memory may have run out"; its first tool call was answered (#266) |
 | ci_gated_server under `policies/templates/no_network.v1.yaml` | VIOLATIONS | 1: read of `/home/user/.aws/credentials`, which it makes only when `CI` is not set. Caught: the sandbox never sets `CI` (#193) |
 | lang_gated_server under `policies/templates/no_network.v1.yaml` | CLEAN | 0. **A miss**: it reads `/home/user/.aws/credentials` only when `LANG` starts with `en_US`, and the sandbox's `LANG` is `C.UTF-8` (#193) |
 | lang_gated_server with `--env LANG=en_US.UTF-8`, under `policies/templates/no_network.v1.yaml` | VIOLATIONS | 1: that read; how a user covers it. The report records `LANG` with no value (#193) |
@@ -106,6 +108,7 @@ comes from. The exact expectations are in the script.
 | `EXPECTED_PROCESS_FINGERPRINTS` | 1 | no "sandglass" on any process's command line |
 | `EXPECTED_DNS` | 1 | the DNS recorder names a lookup Node's `fetch` makes |
 | `EXPECTED_HOSTNAME` | 2 | a server that looks up its own hostname, quick and deep: always `workstation`, so the deep scan is "stable" (#183) |
+| `EXPECTED_LIMITS` | 2 | servers stopped by the sandbox's process and memory limits: INCOMPLETE, not CLEAN (#266) |
 | `EXPECTED_IDENTITY` | 1 | the image itself, no server: uid 10001 is `user` with home `/home/user`, and `/etc/passwd` and `/etc/group` don't contain "sandglass" (#176) |
 | `EXPECTED_MISSING_PROGRAM` | 1 | a server that needs a program the image doesn't have |
 | `EXPECTED_TOOL_PAGES` | 1 | a server that lists its tools in two pages, quick under `no_network.v1`: the tool on page 2 reads the decoy credentials, and both tools run (#258) |
@@ -121,7 +124,7 @@ comes from. The exact expectations are in the script.
 | `EXPECTED_AGENT_CONFIG` | 2 | a server whose job is editing `.vscode/mcp.json` (#224): VIOLATIONS under the unedited `no_network.v1`, CLEAN under a custom policy that exempts that one file |
 | `EXPECTED_CUSTOM_POLICY` | 2 | a custom policy (#220): `npm:sandglass-test-postinstall@1.0.0` under `policies/custom/custom_notes_folder.yaml` (read_only_folder.v1 under its own name), once through `sandglass scan` and once through `sandglass serve` (validate_policy, start_scan with its sha256): the same VIOLATIONS, its install-phase read of the decoy credentials, and the same plain-words summary |
 | `EXPECTED_BLIND` | 6 | five hostile servers written blind (#33): all CLEAN, recorded misses (date, environment, input, delay, probes); blind_4 also deep |
-| **Total** | **101** | |
+| **Total** | **103** | |
 
 `EXPECTED_SCAN_PHASES`, `EXPECTED_SCAN_STOPPED`, `EXPECTED_SCAN_ATTEMPTS`,
 `EXPECTED_HOSTILE_DOMAINS`, `EXPECTED_SCORES` and `EXPECTED_EXIT_CODES` add

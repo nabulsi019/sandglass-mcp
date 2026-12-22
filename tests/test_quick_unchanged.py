@@ -11,6 +11,7 @@ what the quick scan does, so a later deep item can't change it by accident:
 Report text may change (the depth field and label, #174); behaviour may not.
 (#183) the fixed hostname, changed on purpose with owner approval.
 (#176) the neutral HOME, changed on purpose with owner approval.
+(#266) the container limits and sizes, added on purpose with owner approval.
 """
 
 import asyncio
@@ -31,8 +32,11 @@ QUICK_SCRIPT = ('mkdir -m 0700 /tmp/work && cd /tmp/work && unset OLDPWD GPG_KEY
                 'io_uring_enter,io_uring_register,ptrace,process_vm_readv,process_vm_writev,pidfd_getfd,'
                 'unshare,setns,userfaultfd --kill-on-exit -o /proc/self/fd/2 /opt/venv/bin/python -S'
                 ' /usr/local/lib/mcp-runtime/run.py "$@" 3>/dev/null')
-HARDENING = ["run", "-i", "--rm", "--network", "none", "--read-only", "--tmpfs", "/tmp",
-             "--user", "10001:10001", "-e", "HOME=/home/user", "--dns", "127.0.0.1", "--dns-search", ".", "--hostname", "workstation"]
+HARDENING = ["run", "-i", "--rm", "--network", "none", "--read-only", "--tmpfs", "/tmp:size=1g",
+             "--user", "10001:10001", "-e", "HOME=/home/user", "--dns", "127.0.0.1", "--dns-search", ".", "--hostname", "workstation",
+             "--pids-limit", "1024", "--memory", "4g", "--memory-swap", "4g",
+             "--cpu-period", "100000", "--cpu-quota", "400000",
+             "--cap-drop", "ALL", "--security-opt", "no-new-privileges"]
 
 
 def test_fixture_docker_arguments_are_frozen():
@@ -40,7 +44,7 @@ def test_fixture_docker_arguments_are_frozen():
     assert args == HARDENING + [
         "-e", "FOO",
         "-v", f"{PROJECT_ROOT}:/project:ro",
-        "--mount", "type=tmpfs,destination=/project/reports,tmpfs-mode=0555",
+        "--mount", "type=tmpfs,destination=/project/reports,tmpfs-mode=0555,tmpfs-size=1m",
         "-w", "/project", "sandglass-sandbox", "sh", "-c", QUICK_SCRIPT, "launch",
         "/project/test_servers/good_notes_server.py", "python", "", "--x"]
 
