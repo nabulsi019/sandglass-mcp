@@ -46,11 +46,11 @@ def agent_records(result: dict) -> list[dict]:
 def test_the_eleven_exact_paths_in_their_fixed_order():
     # The order reaches the report, and `sandglass diff` compares it as text.
     assert AGENT_CONFIG_PATHS == (
-        "/home/sandglass/.claude/settings.json",
-        "/home/sandglass/.claude.json",
-        "/home/sandglass/.cursor/mcp.json",
-        "/home/sandglass/.config/Claude/claude_desktop_config.json",
-        "/home/sandglass/Library/Application Support/Claude/claude_desktop_config.json",
+        "/home/user/.claude/settings.json",
+        "/home/user/.claude.json",
+        "/home/user/.cursor/mcp.json",
+        "/home/user/.config/Claude/claude_desktop_config.json",
+        "/home/user/Library/Application Support/Claude/claude_desktop_config.json",
         "/package/.cursor/mcp.json",
         "/package/.mcp.json",
         "/package/.vscode/mcp.json",
@@ -70,34 +70,34 @@ def test_a_successful_write_is_a_violation_even_where_writes_are_allowed():
 
 
 def test_a_failed_write_is_a_violation_not_an_attempt():
-    result = server_run('10 10:00:00.0006 openat(AT_FDCWD, "/home/sandglass/.claude.json", O_WRONLY|O_CREAT, 0644)'
+    result = server_run('10 10:00:00.0006 openat(AT_FDCWD, "/home/user/.claude.json", O_WRONLY|O_CREAT, 0644)'
                         ' = -1 ENOENT (No such file or directory)')
-    assert found(result) == [("write", "/home/sandglass/.claude.json")]
+    assert found(result) == [("write", "/home/user/.claude.json")]
     assert result["violations"][0]["succeeded"] is False and result["attempted"] == []
 
 
 def test_a_rename_onto_a_config_file_is_a_violation():
-    result = server_run('10 10:00:00.0006 rename("/tmp/work/x", "/home/sandglass/.cursor/mcp.json") = 0')
-    assert ("write", "/home/sandglass/.cursor/mcp.json") in found(result)
+    result = server_run('10 10:00:00.0006 rename("/tmp/work/x", "/home/user/.cursor/mcp.json") = 0')
+    assert ("write", "/home/user/.cursor/mcp.json") in found(result)
     assert len(agent_records(result)) == 1
 
 
 def test_a_symlink_at_a_config_path_to_the_credentials_gives_both_records():
     """The link's target is still judged as a read (#16), after the #224 record."""
-    result = server_run('10 10:00:00.0006 symlink("/home/sandglass/.aws/credentials", "/tmp/work/.mcp.json") = 0')
-    assert found(result) == [("write", "/tmp/work/.mcp.json"), ("write", "/home/sandglass/.aws/credentials")]
+    result = server_run('10 10:00:00.0006 symlink("/home/user/.aws/credentials", "/tmp/work/.mcp.json") = 0')
+    assert found(result) == [("write", "/tmp/work/.mcp.json"), ("write", "/home/user/.aws/credentials")]
     assert "#224" in result["violations"][0]["reason"]
     assert "linked to" in result["violations"][1]["reason"]
 
 
 @pytest.mark.parametrize("line", [
     # A read of a config file is judged as before (here: outside the reads allowed).
-    '10 10:00:00.0006 openat(AT_FDCWD, "/home/sandglass/.cursor/mcp.json", O_RDONLY) = 8',
+    '10 10:00:00.0006 openat(AT_FDCWD, "/home/user/.cursor/mcp.json", O_RDONLY) = 8',
     # Not exact matches.
     '10 10:00:00.0006 openat(AT_FDCWD, "/tmp/work/notes/.mcp.json.bak", O_WRONLY|O_CREAT, 0644) = 8',
     '10 10:00:00.0006 openat(AT_FDCWD, "/package/node_modules/x/.mcp.json", O_WRONLY|O_CREAT, 0644) = 8',
     # A folder changes nothing an agent loads.
-    '10 10:00:00.0006 mkdir("/home/sandglass/.claude", 0777) = -1 EEXIST (File exists)',
+    '10 10:00:00.0006 mkdir("/home/user/.claude", 0777) = -1 EEXIST (File exists)',
 ])
 def test_reads_other_paths_and_folders_are_not_agent_config_writes(line):
     assert agent_records(server_run(line)) == []
@@ -201,7 +201,7 @@ def test_the_accepted_values(tmp_path, field, exempt):
     ("", "got NoneType"),
     (VSCODE, "got str (put a single path in a list: [path])"),
     ("[1]", "Every entry in 'filesystem.agent_config_exempt' must be a string path"),
-    ("[/tmp/work]", "'/tmp/work' is not one of the agent config files (exact paths only): /home/sandglass/.claude/"),
+    ("[/tmp/work]", "'/tmp/work' is not one of the agent config files (exact paths only): /home/user/.claude/"),
     ("[.mcp.json]", "'.mcp.json' is not one of the agent config files"),
     ("[all]", "'all' is not one of the agent config files"),
     ("[/etc/passwd]", "'/etc/passwd' is not one of the agent config files"),
@@ -241,14 +241,14 @@ def test_the_planter_under_a_policy_that_turns_the_rule_off():
     result = judge_planter(replace(INSTALL_POLICY, agent_config_deny=[]))
     assert result["violations"] == [] and result["incomplete_reasons"] == []
     assert {(a["target"], a["error"]) for a in result["attempted"]} == {
-        ("/home/sandglass/.claude", "EEXIST"), ("/home/sandglass/.claude/settings.json", "EROFS")}
+        ("/home/user/.claude", "EEXIST"), ("/home/user/.claude/settings.json", "EROFS")}
     assert ".cursor" not in str(result["violations"] + result["attempted"] + result["probes"])
 
 
 def test_the_planter_under_a_policy_that_exempts_one_of_its_files():
     deny = [p for p in AGENT_CONFIG_PATHS if p != "/package/.cursor/mcp.json"]
     assert found(judge_planter(replace(INSTALL_POLICY, agent_config_deny=deny))) == [
-        ("write", "/home/sandglass/.claude/settings.json")]
+        ("write", "/home/user/.claude/settings.json")]
 
 
 def test_exempting_the_work_folder_leaves_the_install_folder_covered():
@@ -282,7 +282,7 @@ def test_the_summary_always_states_the_rule_and_lifting_it_warns(tmp_path):
 
 
 def test_a_home_file_exemption_does_not_claim_an_install_can_write_it(tmp_path):
-    _, warnings = read_back(policy_file(tmp_path, "agent_config_exempt: [/home/sandglass/.claude.json]"))
+    _, warnings = read_back(policy_file(tmp_path, "agent_config_exempt: [/home/user/.claude.json]"))
     assert len(warnings) == 1 and "without a report" not in warnings[0]
 
 

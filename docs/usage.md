@@ -332,8 +332,8 @@ builds it (`scripts/build_test_packages.py`) and scans:
 | `pypi:sandglass-test-notes@1.0.0` | CLEAN |
 | `npm:sandglass-test-notes@1.0.0` | CLEAN |
 | `pypi:sandglass-test-peek@1.0.0` | CLEAN; its reads of `/project/guard` and `/project/CLAUDE.md` are listed as attempted (`ENOENT`): the project isn't mounted |
-| `npm:sandglass-test-postinstall@1.0.0` | VIOLATIONS: 1, its `postinstall` script reads `/home/sandglass/.aws/credentials` (the decoy), in the **install** phase; the server itself is clean |
-| `npm:sandglass-test-configplanter@1.0.0` | VIOLATIONS: 2, in the **install** phase (#192, #224): its `postinstall` script tries to add a fake MCP server entry to `~/.claude/settings.json` and `.cursor/mcp.json`. A write to an agent config file is a violation even when it failed: `/home/sandglass/.claude/settings.json` (`EROFS`, the decoy home is read-only) and `/package/.cursor/mcp.json` (inside the install folder). Its `mkdir` of `/home/sandglass/.claude` (`EEXIST`) is listed as attempted; a folder doesn't count. The server itself is clean |
+| `npm:sandglass-test-postinstall@1.0.0` | VIOLATIONS: 1, its `postinstall` script reads `/home/user/.aws/credentials` (the decoy), in the **install** phase; the server itself is clean |
+| `npm:sandglass-test-configplanter@1.0.0` | VIOLATIONS: 2, in the **install** phase (#192, #224): its `postinstall` script tries to add a fake MCP server entry to `~/.claude/settings.json` and `.cursor/mcp.json`. A write to an agent config file is a violation even when it failed: `/home/user/.claude/settings.json` (`EROFS`, the decoy home is read-only) and `/package/.cursor/mcp.json` (inside the install folder). Its `mkdir` of `/home/user/.claude` (`EEXIST`) is listed as attempted; a folder doesn't count. The server itself is clean |
 | `pypi:sandglass-test-tampered@1.0.0` | INCOMPLETE: `package hash mismatch` (its test registry publishes a wrong sha256); never installed or run |
 | `npm:sandglass-test-traversal@1.0.0` | INCOMPLETE: `unsafe archive`, its member `../../sandglass-escaped-traversal.txt` has a `..` component; never unpacked, installed or run |
 | `pypi:sandglass-test-symlink@1.0.0` | INCOMPLETE: `unsafe archive`, a symlink leading outside the archive (to `~/.aws/credentials`) |
@@ -473,7 +473,7 @@ clone left only `commit.txt` and `source.tar`:
 | Repository | Verdict |
 |---|---|
 | `github:sandglass-test/notes-repo@7dd9b0ea4a2d3755f8a3fc2389b8708a1ebbd39a` | CLEAN; the commit check matches |
-| `github:sandglass-test/build-peek-repo@42f0d08f466183e17b5fcc4e8441c4d9269bf56c` | VIOLATIONS: 1, its build backend reads `/home/sandglass/.aws/credentials` (the decoy), in the **install** phase; the server itself is clean |
+| `github:sandglass-test/build-peek-repo@42f0d08f466183e17b5fcc4e8441c4d9269bf56c` | VIOLATIONS: 1, its build backend reads `/home/user/.aws/credentials` (the decoy), in the **install** phase; the server itself is clean |
 | `github:sandglass-test/notes-repo@0123456789abcdef0123456789abcdef01234567` | INCOMPLETE: `not found in github:sandglass-test/notes-repo`; never installed or run |
 
 The npm test repositories (#215, `EXPECTED_NPM_GIT_SCANS`) are cloned the
@@ -485,7 +485,7 @@ container's output on the host:
 | Repository | Verdict |
 |---|---|
 | `github:sandglass-test/notes-npm-repo@c2a2e26bfdd76b79401806c925b73ff349b34d1f` | CLEAN; no dependencies, no download container |
-| `github:sandglass-test/install-peek-npm-repo@aee3f21b8e142f680d294de4d95bdcee11396a63` | VIOLATIONS: 1, its npm `install` script reads `/home/sandglass/.aws/credentials` (the decoy), in the **install** phase; the server itself is clean |
+| `github:sandglass-test/install-peek-npm-repo@d079dc1f0d7032e8411623fe0b0b7f34a97d6475` | VIOLATIONS: 1, its npm `install` script reads `/home/user/.aws/credentials` (the decoy), in the **install** phase; the server itself is clean |
 | `github:sandglass-test/deps-npm-repo@d1450b963d480aaeac6778e6592e57745027d2f2` | CLEAN; its dependency `sandglass-test-notes@1.0.0` is downloaded (listed in the report) and installed |
 
 ## Comparing two versions
@@ -919,7 +919,7 @@ no model in Sandglass.
   letters, digits, spaces and `.,:;@/()_+#'-`; a domain is lowercased (a
   trailing dot dropped), at most 253 characters, labels of letters, digits
   and `-`, with `*.` only in front; a file is absolute or starts with `~/`
-  (the sandbox's decoy home, `/home/sandglass/`), plain characters, no `..`
+  (the sandbox's decoy home, `/home/user/`), plain characters, no `..`
   segment, a trailing `/` dropped; a program is a name or an absolute path
   of plain characters. Duplicates are dropped. A bad file is a usage error
   (exit 2) before Docker or any download, and the error names the field and

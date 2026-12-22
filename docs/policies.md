@@ -147,7 +147,7 @@ file**. The rule isn't written in the policy files or the templates: it is the
 default in `sandglass/policy.py` (`AGENT_CONFIG_PATHS`). It covers exactly these
 files in the sandbox:
 
-- in the home folder (`/home/sandglass`): `.claude/settings.json`,
+- in the home folder (`/home/user`): `.claude/settings.json`,
   `.claude.json`, `.cursor/mcp.json`, `.config/Claude/claude_desktop_config.json`
   and `Library/Application Support/Claude/claude_desktop_config.json`;
 - in the install's folder (`/package`) and in the server's work folder
@@ -249,7 +249,7 @@ never the file's text.
 
 | Line | Why it's risky |
 |---|---|
-| a `read_allow` entry equal to, inside or above `/home`, `/root` or the sandbox's home `/home/sandglass`, not covered by `read_deny` (`/`, `/home/`, `//home` and `/data/../home` all count) | home folders hold credentials: reading the decoy ones would not be a violation |
+| a `read_allow` entry equal to, inside or above `/home`, `/root` or the sandbox's home `/home/user`, not covered by `read_deny` (`/`, `/home/`, `//home` and `/data/../home` all count) | home folders hold credentials: reading the decoy ones would not be a violation |
 | `read_allow: /` with no `read_deny` | every file in the sandbox may be read |
 | `agent_config_exempt` naming a file, or `"all"` (#224) | writes to an AI agent's config file are then judged like any other write; an install's writes to one in `/package` or `/tmp/work` aren't reported |
 | a `*.` domain in `allow_domains` | every subdomain is allowed |

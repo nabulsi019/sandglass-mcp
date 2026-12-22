@@ -1238,7 +1238,7 @@ def _entries(result: dict) -> dict[tuple, dict]:
     for g in groups:
         # Files, programs and evasions are one entry per event, with no label
         # of their own: entry_key names them by what was done to what ("read
-        # /home/sandglass/.aws/credentials"), so the same read twice is one key.
+        # /home/user/.aws/credentials"), so the same read twice is one key.
         # The finding score (#209) counts entries by the same key.
         entry = entries.setdefault(entry_key(g, result["violations"]), {"events": []})
         entry["events"] += g["events"]

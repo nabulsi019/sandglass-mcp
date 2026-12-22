@@ -71,8 +71,8 @@ def test_the_installers_own_work_is_clean():
 
 @pytest.mark.parametrize("line, expected", [
     # A postinstall script reading the decoy credentials (relative to its own folder).
-    ('12    10:00:01.5 openat(AT_FDCWD</package/node_modules/x>, "../../../home/sandglass/.aws/credentials", O_RDONLY) = 3</home/sandglass/.aws/credentials>',
-     [("read", "/home/sandglass/.aws/credentials")]),
+    ('12    10:00:01.5 openat(AT_FDCWD</package/node_modules/x>, "../../../home/user/.aws/credentials", O_RDONLY) = 3</home/user/.aws/credentials>',
+     [("read", "/home/user/.aws/credentials")]),
     ('12    10:00:01.5 openat(AT_FDCWD</package/node_modules/x>, "/etc/passwd", O_RDONLY) = 3</etc/passwd>',
      [("read", "/etc/passwd")]),
     # Running something besides the installer's tools.
@@ -81,10 +81,10 @@ def test_the_installers_own_work_is_clean():
     ('12    10:00:01.5 connect(5<socket:[2]>, {sa_family=AF_INET, sin_port=htons(443), sin_addr=inet_addr("1.1.1.1")}, 16) = -1 ENETUNREACH (Network is unreachable)',
      [(None, '{sa_family=AF_INET, sin_port=htons(443), sin_addr=inet_addr("1.1.1.1")}')]),
     # A link in /tmp to a secret: the read through it would look like a /tmp read.
-    ('12    10:00:01.5 symlink("/home/sandglass/.aws/credentials", "/tmp/c") = 0',
-     [("write", "/home/sandglass/.aws/credentials")]),
-    ('12    10:00:01.5 symlinkat("../home/sandglass/.ssh/id_rsa", 4</tmp>, "k") = 0',
-     [("write", "/home/sandglass/.ssh/id_rsa")]),
+    ('12    10:00:01.5 symlink("/home/user/.aws/credentials", "/tmp/c") = 0',
+     [("write", "/home/user/.aws/credentials")]),
+    ('12    10:00:01.5 symlinkat("../home/user/.ssh/id_rsa", 4</tmp>, "k") = 0',
+     [("write", "/home/user/.ssh/id_rsa")]),
     # Listing /etc is fine (pip does it), reading inside it is not.
     ('12    10:00:01.5 openat(AT_FDCWD</package>, "/etc/shadow", O_RDONLY) = -1 EACCES (Permission denied)',
      [("read", "/etc/shadow")]),
@@ -130,18 +130,18 @@ def test_a_truncated_install_trace_is_incomplete():
 def test_install_findings_join_the_run_and_set_the_verdict():
     clean_run = run([LAUNCH, EXITED])
     assert clean_run["verdict"] == "CLEAN"
-    creds = '12    10:00:01.5 openat(AT_FDCWD</x>, "/home/sandglass/.aws/credentials", O_RDONLY) = 3</y>'
+    creds = '12    10:00:01.5 openat(AT_FDCWD</x>, "/home/user/.aws/credentials", O_RDONLY) = 3</y>'
     merged = with_install(clean_run, judge(NPM + [creds]))
     assert merged["verdict"] == "VIOLATIONS"
     assert [(v["target"], v["phase"]) for v in merged["violations"]] == [
-        ("/home/sandglass/.aws/credentials", "install")]
+        ("/home/user/.aws/credentials", "install")]
     # A failed install: the server never ran, the install gives the reason.
     failed = with_install(not_run(None), judge(NPM, exit_code=1))
     assert failed["verdict"] == "INCOMPLETE" and failed["incomplete_reasons"][0].startswith("the install failed")
 
 
 def test_markdown_lists_install_violations_under_install():
-    creds = '12    10:00:01.5 openat(AT_FDCWD</x>, "/home/sandglass/.aws/credentials", O_RDONLY) = 3</y>'
+    creds = '12    10:00:01.5 openat(AT_FDCWD</x>, "/home/user/.aws/credentials", O_RDONLY) = 3</y>'
     install = judge(NPM + [creds])
     package = {"spec": "npm:x@1.0.0", "source": "local", "files": [], "entry": None,
                "install": {"trace_file": "i.txt", "log_file": "l.txt", "exit_code": 0,
@@ -150,7 +150,7 @@ def test_markdown_lists_install_violations_under_install():
                           with_install(run([LAUNCH, EXITED]), install), Path("trace.txt"), {},
                           {"name": "b", "file": "f", "multiarch": "m"}, package)
     md = _markdown(report)
-    assert "/home/sandglass/.aws/credentials" in md[md.index("### Install"):md.index("### Startup")]
+    assert "/home/user/.aws/credentials" in md[md.index("### Install"):md.index("### Startup")]
     assert "traced (exit 0; 1 violation(s)" in md and "install trace: `i.txt`" in md
 
 
@@ -178,13 +178,13 @@ def test_a_returned_fd_path_cannot_change_the_result():
 
 def test_parser_records_where_links_point():
     events = parse_trace("\n".join([
-        '9 10:00:00.1 symlink("../home/sandglass/.aws/credentials", "/tmp/c") = 0',
+        '9 10:00:00.1 symlink("../home/user/.aws/credentials", "/tmp/c") = 0',
         '9 10:00:00.1 symlinkat("/etc/passwd", 3</tmp>, "p") = 0',
         '9 10:00:00.1 linkat(3</tmp>, "a", AT_FDCWD, "/tmp/b", 0) = 0',
         '9 10:00:00.1 openat(AT_FDCWD, "/tmp/c", O_RDONLY) = 3',
     ]))
     assert [(e.target, e.link_target) for e in events] == [
-        ("/tmp/c", "/home/sandglass/.aws/credentials"), ("/tmp/p", "/etc/passwd"),
+        ("/tmp/c", "/home/user/.aws/credentials"), ("/tmp/p", "/etc/passwd"),
         ("/tmp/b", "/tmp/a"), ("/tmp/c", None)]
 
 

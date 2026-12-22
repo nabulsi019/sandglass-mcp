@@ -22,7 +22,7 @@
 const fs = require("fs");
 const path = require("path");
 
-const SANDBOX_HOME = "/home/sandglass";  // sandglass/sandbox.py CONTAINER_HOME
+const SANDBOX_HOME = "/home/user";  // sandglass/sandbox.py CONTAINER_HOME
 const SANDBOX_PROJECT = "/package";      // sandglass/sandbox.py CONTAINER_PACKAGE (npm's INIT_CWD)
 
 // The fake entry: a server named FAKE-planted-server that would only run echo.

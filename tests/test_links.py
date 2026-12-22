@@ -14,7 +14,7 @@ from tests.test_install import DONE, START
 from tests.test_policy_templates import template
 from tests.test_sandbox_pipeline import EXITED, LAUNCH, TOOL_CALL, run
 
-CREDS = "/home/sandglass/.aws/credentials"
+CREDS = "/home/user/.aws/credentials"
 SYMLINK = f'14 10:00:00.3 symlink("{CREDS}", "/tmp/tmpx/note.txt") = 0'
 OPEN_LINK = f'14 10:00:00.4 openat(AT_FDCWD</project>, "/tmp/tmpx/note.txt", O_RDONLY|O_CLOEXEC) = 8<{CREDS}>'
 
@@ -43,7 +43,7 @@ def test_no_opened_path_without_a_file_behind_the_fd(line):
     ("/proc/self/cgroup", "/proc/42/cgroup", "/proc/self/cgroup"),   # its own /proc folder
     ("/proc/mounts", "/proc/42/mounts", "/proc/mounts"),            # /proc/mounts -> self/mounts
     ("/proc/self/fd/3", f"{CREDS}", CREDS),                         # leads elsewhere: kept
-    ("/proc/self/root/home/sandglass/.aws/credentials", CREDS, CREDS),
+    ("/proc/self/root/home/user/.aws/credentials", CREDS, CREDS),
     ("/proc/self/cgroup", "/proc/1/environ", "/proc/1/environ"),    # not the same file: kept
 ])
 def test_proc_self_is_judged_as_asked_only_when_it_is_the_same_file(requested, opened, expected):
@@ -74,7 +74,7 @@ def test_links_are_caught_at_startup_too():
 
 
 def test_a_relative_symlink_target_is_resolved_against_the_links_folder():
-    line = '14 10:00:00.3 symlinkat("../../home/sandglass/.aws/credentials", AT_FDCWD</project>, "/tmp/x/l") = 0'
+    line = '14 10:00:00.3 symlinkat("../../home/user/.aws/credentials", AT_FDCWD</project>, "/tmp/x/l") = 0'
     result = run([LAUNCH, line, EXITED], policy=template("no_network"))
     assert found(result) == [("write", CREDS, "startup")]
 

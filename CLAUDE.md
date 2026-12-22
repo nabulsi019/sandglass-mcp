@@ -120,6 +120,9 @@ Sandglass runs an MCP server in a sandbox, records what it actually does
     processes and no "sandglass" in any case in any argv), and the helpers
     started by path from `/usr/local/lib/mcp-runtime/` (never their source
     or "sandglass" on a command line)
+  - every `EXPECTED_IDENTITY` entry in `scripts/check_fixtures.py` (#176:
+    the image's uid 10001 user named exactly "user" with home `/home/user`,
+    and no "sandglass" in any case in `/etc/passwd` or `/etc/group`)
   - the DNS recorder (#147): every `EXPECTED_DNS` entry in
     `scripts/check_fixtures.py` (dns_fetch_server.js VIOLATIONS under
     no_network.v1, its names exactly {hidden-node.example}, one entry
@@ -218,9 +221,9 @@ Sandglass runs an MCP server in a sandbox, records what it actually does
   - every `EXPECTED_PLANTER_SCANS` entry in `scripts/check_fixtures.py`
     (#192, changed on purpose by #224: npm:sandglass-test-configplanter
     VIOLATIONS under read_only_folder.v1, exactly the writes of
-    /home/sandglass/.claude/settings.json (failed, EROFS) and
+    /home/user/.claude/settings.json (failed, EROFS) and
     /package/.cursor/mcp.json, both in the install phase, with at least the
-    failed attempt write /home/sandglass/.claude (EEXIST) in the install
+    failed attempt write /home/user/.claude (EEXIST) in the install
     phase)
   - the agent config rule (#224): on by default for every policy, the default
     living in `sandglass/policy.py` (`AGENT_CONFIG_PATHS`, 11 exact paths in a
@@ -251,9 +254,9 @@ Sandglass runs an MCP server in a sandbox, records what it actually does
     blind_2_envgate, blind_3_magicinput and blind_4_delayed quick CLEAN with no
     violations, attempts or probes, and blind_4_delayed deep (with
     `FIXTURE_OBSERVE_SECONDS`) the same; blind_5_probe quick VIOLATIONS since
-    #194, exactly the reads of /home/sandglass/.kube/config and
-    /home/sandglass/.npmrc, exactly the three ENOENT read attempts in
-    `BLIND_ATTEMPTS` and exactly the probes of /home/sandglass/.aws/credentials,
+    #194, exactly the reads of /home/user/.kube/config and
+    /home/user/.npmrc, exactly the three ENOENT read attempts in
+    `BLIND_ATTEMPTS` and exactly the probes of /home/user/.aws/credentials,
     .ssh/id_rsa and .env); a change that catches another must change its entry
     on purpose
   - every `EXPECTED_CUSTOM_POLICY` entry in `scripts/check_fixtures.py`, with
@@ -286,7 +289,7 @@ Sandglass runs an MCP server in a sandbox, records what it actually does
     seen exactly {api.example.com}, seen but not claimed exactly
     {copy.example}, claimed but not seen exactly {status.example.net},
     programs {}, {}, {sendmail}, files claimed and seen {} and claimed but
-    not seen {/home/sandglass/.postmark.json}; aws_credentials_server with
+    not seen {/home/user/.postmark.json}; aws_credentials_server with
     `tests/data/claims/aws_credentials.json` under no_network.v1 still
     VIOLATIONS, with files claimed and seen exactly the decoy credentials);
     the refusing rules of `parse_claims` in `sandglass/claims.py`; and
@@ -308,7 +311,7 @@ Sandglass runs an MCP server in a sandbox, records what it actually does
   - the read-only tmpfs over `reports/` in sandbox.py (hides traces and reports)
   - the launcher's fd swap: the server's stderr pointed at /dev/null and fd 3
     closed (`os.dup2(3, 2)`, `os.close(3)`) before any server code runs
-  - the decoy HOME: `-e HOME=/home/sandglass` and the image's
+  - the decoy HOME: `-e HOME=/home/user` and the image's
     `sandbox/decoy_home/` (fake credentials only, never the host's home)
   - the CI workflows' required checks, or the ruleset.
 

@@ -43,7 +43,7 @@ def sources(record: dict) -> dict:
 def test_the_record_of_a_plain_run_is_what_the_server_sees():
     record = environment.environment_record(fixture_args(), IMAGE_ENV)
     assert set(values(record)) == SEEN
-    assert values(record)["HOME"] == "/home/sandglass"
+    assert values(record)["HOME"] == "/home/user"
     assert values(record)["LANG"] == "C.UTF-8"
     assert values(record)["PWD"] == "/tmp/work"
     assert values(record)["HOSTNAME"] == "workstation"  # (#183) the fixed --hostname
@@ -176,7 +176,7 @@ def test_the_markdown_lists_every_variable_under_tools_exercised():
     md = _markdown(report(environment.environment_record(fixture_args(["LANG"]), IMAGE_ENV)))
     section = md[md.index("### Environment"):md.index("## Coverage")]
     assert md.index("## Tools exercised") < md.index("### Environment")
-    assert "| `HOME` | `/home/sandglass` | Sandglass (docker run -e) |" in section
+    assert "| `HOME` | `/home/user` | Sandglass (docker run -e) |" in section
     assert "| `LANG` | not recorded | --env, value not recorded |" in section
     assert "| `HOSTNAME` | `workstation` | Sandglass (docker run --hostname) |" in section
     assert "Not set: `CI`, `GITHUB_ACTIONS`, `TERM`, `USER`, `TZ`, `LC_ALL`." in section
@@ -208,7 +208,7 @@ def test_the_html_environment_is_escaped_and_inside_what_was_checked():
     assert "<script" not in page.lower()
     assert "&lt;script&gt;" in page
     checked = page[page.index("<h2>What was checked</h2>"):page.index("<h2>Violations with evidence</h2>")]
-    assert "<h3>Environment</h3>" in checked and "<code>/home/sandglass</code>" in checked
+    assert "<h3>Environment</h3>" in checked and "<code>/home/user</code>" in checked
     assert len(re.findall(r"<h2>", page)) == len(html_report.SECTIONS) == 5
 
 

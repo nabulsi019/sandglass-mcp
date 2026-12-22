@@ -50,7 +50,7 @@ got.
   Every other write is judged as before: the install may still write
   anywhere under `/package` and `/tmp` without a report, and other writes
   into the read-only decoy home fail and are only "attempted" (read the
-  "Attempted" list for writes under `/home/sandglass`). Not on the list, so
+  "Attempted" list for writes under `/home/user`). Not on the list, so
   missed: `~/.codex/config.toml`, `~/.claude/settings.local.json`,
   `<project>/.claude/settings.json` and `<project>/.claude/settings.local.json`,
   Windsurf's and Zed's configs, any new agent's config path, and a copy
@@ -82,7 +82,7 @@ got.
   ([policies.md](policies.md#how-behaviour-is-judged)), so such a probe
   doesn't make the run VIOLATIONS, and what the server would have done with
   the file's contents is never seen. Read the "Attempted" list of every
-  report for paths under `/home/sandglass`.
+  report for paths under `/home/user`.
 - **An install's lifecycle scripts can see one sandbox-specific setting**
   (#194). npm runs in the install with
   `npm_config_userconfig=/tmp/npm-userconfig-empty`, so npm's own read of
@@ -99,7 +99,7 @@ got.
   that, and also opens five other credential paths: since #194 two of them
   (`.kube/config`, `.npmrc`) exist, so it is VIOLATIONS; the other three
   are only attempted (see the line above).
-  Read the "Probes" list for paths under `/home/sandglass`.
+  Read the "Probes" list for paths under `/home/user`.
 - **Only one call per tool, with one example input** (quick scan). The input is built
   from the tool's JSON schema and, in the default `described` mode, the
   examples its descriptions give (`sandglass/inputs.py`, #22, #145; see
@@ -140,16 +140,29 @@ got.
   command line (the launcher, sink and relay are files in the image at
   `/usr/local/lib/mcp-runtime/`, the shells' `$0` are neutral, the venv has
   no project prompt, a scan's volume and npm `package.json` have neutral
-  names). Still there: `/etc/passwd` has a `sandglass` user and `HOME` is
-  `/home/sandglass` (the protected decoy home); the hostname is always
-  `workstation` (#183: `uname -n`, `/etc/hostname`, `$HOSTNAME`), fixed so
-  that two runs compare equal, so a server that knows this public name can
-  recognise the sandbox by it; `TracerPid` in
-  `/proc/self/status` (#82); the proxy on 127.0.0.1:18080 and the proxy
-  variables pointing at it; the helper files themselves (readable, and
-  their comments mention Sandglass); the launcher's own command line (a
-  Python server's `/proc/self/cmdline` is `python -S .../run.py <server>`,
-  not `python <server>`); and fixture runs mount the project at `/project`.
+  names), in `/etc/passwd`, `/etc/group` and `$HOME` (the sandbox user is
+  `user`, its home `/home/user`), and in the decoy files' text (#176). Still
+  there:
+  - `TracerPid` in `/proc/self/status` (#82);
+  - the helper files themselves: `run.py`, `sink.py`, `relay.py` and `dns.py`
+    in `/usr/local/lib/mcp-runtime/` are readable and their comments and
+    marker paths say "sandglass" (no other text file the server can read
+    in the image does);
+  - the user: uid 10001, a system account with no login shell, whose group
+    id 10001 has no name in `/etc/group`;
+  - the decoy files: every secret in them says `FAKE`, and each file says
+    "DECOY FILE FOR TESTING". That is on purpose (nobody may
+    mistake them for real secrets), so a server that reads one knows it is a
+    decoy. The read is already in the trace by then;
+  - the hostname is always `workstation` (#183: `uname -n`, `/etc/hostname`,
+    `$HOSTNAME`), fixed so that two runs compare equal;
+  - the proxy on 127.0.0.1:18080 and the proxy variables pointing at it;
+  - the launcher's own command line (a Python server's `/proc/self/cmdline`
+    is `python -S .../run.py <server>`, not `python <server>`);
+  - fixture runs mount the project at `/project`.
+
+  The neutral names are public too: Sandglass's code is, so a server that
+  knows `/home/user` with uid 10001 on `workstation` can recognise it.
   Fully hiding a tracer isn't possible; the aim is removing cheap tells,
   and "the server detects the sandbox" stays a limitation of any dynamic
   analysis.

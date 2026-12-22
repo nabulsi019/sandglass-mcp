@@ -211,7 +211,7 @@ for a merged PR, or in the PR that completes it (#255's first line).
 **Owner decisions** (protected, prepared as PRs and left open; never merged by the run):
 - [x] #246 (#183): a fixed, neutral container hostname, so deep scans don't call a server unstable for reading the hostname. The owner approved merging it in run 3.
 - [ ] #248 (#224): writes to agent config files are violations in every phase (the config planter becomes VIOLATIONS). Reworked in run 3 as the owner decided: on by default, and a policy can lift it with `agent_config_exempt`.
-- [ ] #254 (#176): the neutral sandbox user and home (`user`, `/home/user`).
+- [x] #254 (#176): the neutral sandbox user and home (`user`, `/home/user`). The owner approved merging it in run 3 if a fixture comparison shows nothing but the path rename.
 
 Follow-up issues filed in run 2: #240 (check npm bin names in plain npm
 package scans), #245 (`parse_spec` accepts a trailing newline).

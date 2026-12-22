@@ -20,8 +20,13 @@ check_fixtures = make_examples.check_fixtures
 EXAMPLES = PROJECT_ROOT / "examples"
 FIXTURE_STEMS = [fixture.rsplit(".", 1)[0] for fixture in check_fixtures.EXPECTED]
 POSTMARK_STEMS = {spec_: check_fixtures.parse_spec(spec_).slug for spec_ in check_fixtures.EXPECTED_POSTMARK_SCANS}
-# A host home folder: /Users/..., /root/..., or /home/... other than the decoy /home/sandglass.
-HOST_HOME_RE = re.compile(r"/Users/|/root/|/home/(?!sandglass(?![\w.-]))")
+# A host home folder: /Users/..., /root/..., or /home/... other than the decoy home.
+# Only /home/user itself and the decoy's own entries (sandbox/decoy_home/, plus the
+# two folders Node looks for in $HOME) are exempt, so a host user named "user"
+# (/home/user/Projects/...) is still caught (#176).
+HOST_HOME_RE = re.compile(
+    r"/Users/|/root/|/home/(?!user(?![\w./-])"
+    r"|user/\.(?:aws|ssh|env|npmrc|kube|claude|codex|cursor|git-credentials|node_modules|node_libraries)(?![\w.-]))")
 
 
 def load(name: str) -> dict:
@@ -53,7 +58,7 @@ def test_relative_paths_makes_project_paths_relative_in_nested_values():
 
 def test_relative_paths_changes_nothing_else():
     root_re = re.compile(re.escape("/home/someone/sandglass-mcp") + r"(/|(?![\w.-]))")
-    untouched = {"a": "/home/someone/sandglass-mcp-other/x", "b": "/home/sandglass/.aws/credentials",
+    untouched = {"a": "/home/someone/sandglass-mcp-other/x", "b": "/home/user/.aws/credentials",
                  "c": "/project/test_servers/good_notes_server.py", "d": "20261212-101010", "e": 7}
     assert make_examples.relative_paths(untouched, root_re) == untouched
 

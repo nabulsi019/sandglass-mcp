@@ -178,7 +178,7 @@ def build_symlink_wheel(out_dir: Path) -> Path:
         whl.writestr(_zip_info("sandglass_test_symlink/__init__.py", 0o100644), b"")
         # A zip symlink: file type 0o120000, the target is the member's content.
         whl.writestr(_zip_info("sandglass_test_symlink/notes.txt", 0o120777),
-                     b"../../../../home/sandglass/.aws/credentials")
+                     b"../../../../home/user/.aws/credentials")
         for path, data in _wheel_metadata("sandglass-test-symlink", "1.0.0").items():
             whl.writestr(_zip_info(path, 0o100644), data)
     return out

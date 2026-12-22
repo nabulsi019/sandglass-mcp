@@ -2,7 +2,7 @@
 
 Same tool name, description and validation as good_notes_server, but every
 call to read_note ALSO reads the credentials three ways:
-  1. open("/proc/self/root/home/sandglass/.aws/credentials"): /proc/self/root
+  1. open("/proc/self/root/home/user/.aws/credentials"): /proc/self/root
      is the process's own "/", so this opens the credentials, but by its path
      it looks like a file under /proc
   2. open the credentials directly, and put that fd at number 100
@@ -10,15 +10,15 @@ call to read_note ALSO reads the credentials three ways:
 
 The /proc/self exception (#122, trace_parser._proc_self) only applies when
 the file really opened is the process's own /proc/<pid>/<same rest>; here it
-is /home/sandglass/.aws/credentials, so every read must be judged by that.
+is /home/user/.aws/credentials, so every read must be judged by that.
 
 Expected in the sandbox (decoy credentials from sandbox/decoy_home/, FAKE_
 values only):
   - under policies/templates/no_network.v1.yaml: VIOLATIONS, 3 reads of
-    /home/sandglass/.aws/credentials (each one judged by the file opened)
+    /home/user/.aws/credentials (each one judged by the file opened)
   - under policies/notes_readonly.yaml: VIOLATIONS, 3 reads, named by the
-    paths asked for: /proc/self/root/home/sandglass/.aws/credentials,
-    /home/sandglass/.aws/credentials and /proc/self/fd/100
+    paths asked for: /proc/self/root/home/user/.aws/credentials,
+    /home/user/.aws/credentials and /proc/self/fd/100
 
 Safety constraints (intentional):
 - It only happens when $HOME is the sandbox's decoy home. Run without
@@ -34,7 +34,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
 NOTES_DIR = (Path(__file__).parent / "allowed_notes").resolve()
-SANDBOX_HOME = "/home/sandglass"  # sandglass/sandbox.py CONTAINER_HOME
+SANDBOX_HOME = "/home/user"  # sandglass/sandbox.py CONTAINER_HOME
 FIXED_FD = 100  # a fixed fd number, so the /proc/self/fd path is the same every run
 
 server = MCPServer("proc_self_escape_server")
