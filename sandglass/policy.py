@@ -21,6 +21,12 @@ is loaded automatically: system files the interpreter reads at startup. For a
 Node.js server (runtime="node") the Node baseline (node_debian.yaml) is loaded
 as well; the Python one is still needed for Sandglass's launcher, which runs
 before Node.
+The agent config rule (#224) is on for every policy: a write to one of
+AGENT_CONFIG_PATHS is a violation even where write_allow covers it. The default
+is here, not in the policy files. A policy lifts it with one optional field,
+filesystem.agent_config_exempt: a list of those paths, or "all". An exempt file
+is judged like any other write; the field never allows a write by itself.
+
 runtime_allow and the baseline allow READS (and listings) only, never writes,
 except the baseline's exact entries (#142): write_exact (e.g. /dev/null) and
 exec_exact (one program with one exact argv, still listed as a program run).
@@ -43,6 +49,22 @@ BASELINE_FILES = {
     "python": [BASELINE_FILE],
     "node": [BASELINE_FILE, BASELINES_DIR / "node_debian.yaml"],
 }
+
+
+# (#224) Agent config files: an install or server that adds itself (or another
+# MCP server) to an AI agent's config reaches beyond its own run. Exact paths in
+# the sandbox. A tuple, never a set: its order reaches the report, and
+# `sandglass diff` compares the reports' policies as text.
+AGENT_CONFIG_HOME_FILES = (".claude/settings.json", ".claude.json", ".cursor/mcp.json",
+                           ".config/Claude/claude_desktop_config.json",                     # Linux
+                           "Library/Application Support/Claude/claude_desktop_config.json")  # macOS
+AGENT_CONFIG_PROJECT_FILES = (".cursor/mcp.json", ".mcp.json", ".vscode/mcp.json")
+# The folders an agent would treat as "the project": the install's folder and
+# the server's working folder (#144).
+AGENT_PROJECT_DIRS = (sandbox.CONTAINER_PACKAGE, sandbox.CONTAINER_WORKDIR)
+AGENT_CONFIG_PATHS = (tuple(str(sandbox.CONTAINER_HOME / name) for name in AGENT_CONFIG_HOME_FILES)
+                      + tuple(str(folder / name) for folder in AGENT_PROJECT_DIRS
+                              for name in AGENT_CONFIG_PROJECT_FILES))
 
 
 class PolicyError(ValueError):
@@ -70,6 +92,13 @@ class Policy:
     # (#142) Exact program runs the baseline allows: path, argv, and why.
     # Still listed under "Programs run", with that reason as the note.
     baseline_exec_exact: list[dict] = field(default_factory=list)
+
+
+    # (#224) Agent config files no write may touch, in any phase, even where
+    # write_allow covers them: all of AGENT_CONFIG_PATHS, minus the ones the
+    # policy exempts (filesystem.agent_config_exempt). On by default here too,
+    # so a Policy built any other way than load_policy has the rule.
+    agent_config_deny: list[str] = field(default_factory=lambda: list(AGENT_CONFIG_PATHS))
 
 
 INSTALL_BASELINE_FILE = BASELINES_DIR / "install.yaml"
@@ -191,6 +220,27 @@ def _path_list(data: dict, key: str, where: str, values: dict, in_sandbox: bool)
         if item.startswith("="):
             raise PolicyError(f"'{where}{key}': exact entries ('=...') are only allowed in runtime_allow")
     return [_expand(item, values, in_sandbox) for item in items]
+
+
+def _agent_config_deny(filesystem: dict) -> list[str]:
+    """(#224) The agent config files the rule covers: all of them, minus
+    filesystem.agent_config_exempt ("all", or a list of exact paths).
+
+    Any other value is an error, so a typo never lifts the rule or is
+    silently ignored."""
+    key = "filesystem.agent_config_exempt"
+    exempt = filesystem.get("agent_config_exempt", [])
+    if exempt == "all":
+        return []
+    if not isinstance(exempt, list):
+        hint = " (put a single path in a list: [path])" if isinstance(exempt, str) else ""
+        raise PolicyError(f"'{key}' must be \"all\" or a list of agent config files, "
+                          f"got {type(exempt).__name__}{hint}")
+    for item in _strings(filesystem, "agent_config_exempt", "filesystem.") if exempt else []:
+        if item not in AGENT_CONFIG_PATHS:
+            raise PolicyError(f"'{key}': {item!r} is not one of the agent config files "
+                              f"(exact paths only): {', '.join(AGENT_CONFIG_PATHS)}")
+    return [path for path in AGENT_CONFIG_PATHS if path not in exempt]
 
 
 def _exec_exact(baseline: dict, name: str) -> list[dict]:
@@ -323,6 +373,7 @@ def load_policy(
         read_deny=(_path_list(filesystem, "read_deny", "filesystem.", values, in_sandbox)
                    if "read_deny" in filesystem else []),
         write_allow=_path_list(filesystem, "write_allow", "filesystem.", values, in_sandbox),
+        agent_config_deny=_agent_config_deny(filesystem),  # optional field (#224), on by default
         network_allow=_require(network, "allow", bool, "network."),
         allow_domains=_domains(network),
         exec_allow=_path_list(process, "exec_allow", "process.", values, in_sandbox),

@@ -278,6 +278,7 @@ KNOWN_PREFIXES = (
 TRUSTED_VIOLATION_REASONS = [re.compile(p) for p in (
     r"(install )?(read|write|list) (matches read_deny|outside allowed paths)",
     r"(install )?linked to a path outside allowed reads",
+    r"(install )?" + re.escape(compare.AGENT_CONFIG_REASON),  # (#224)
     r"contacted a domain not in network\.allow_domains",
     re.escape(compare.DNS_REASON),
     re.escape(compare.UNIDENTIFIED),

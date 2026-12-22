@@ -265,7 +265,7 @@ def test_source_tar_must_be_a_plain_file(monkeypatch, tmp_path):
 
 
 @pytest.mark.parametrize("members, message", [
-    ({"src/pyproject.toml": PYPROJECT, "src/link": ("symlink", "../../../home/sandglass/.aws/credentials")},
+    ({"src/pyproject.toml": PYPROJECT, "src/link": ("symlink", "../../../home/user/.aws/credentials")},
      "symlink leading outside the archive"),
     ({"src/pyproject.toml": PYPROJECT, "src/../../escaped.txt": b"x"}, 'a ".." component'),
     ({"/etc/x": b"x", "src/pyproject.toml": PYPROJECT}, "an absolute path"),
@@ -466,7 +466,7 @@ def test_a_python_repository_says_so(monkeypatch, tmp_path):
 
 
 @pytest.mark.parametrize("members, message", [
-    ({"src/package.json": _package_json(), "src/link": ("symlink", "../../../home/sandglass/.aws/credentials")},
+    ({"src/package.json": _package_json(), "src/link": ("symlink", "../../../home/user/.aws/credentials")},
      "symlink leading outside the archive"),
     ({"src/package.json": _package_json(), "src/../../escaped.txt": b"x"}, 'a ".." component'),
 ])

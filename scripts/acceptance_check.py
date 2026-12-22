@@ -33,7 +33,7 @@ BATCH_VERDICTS = {
     "pypi:sandglass-test-notes@1.0.0": "CLEAN",
     "npm:sandglass-test-postinstall@1.0.0": "VIOLATIONS",
 }
-BATCH_SCHEMA = 2  # the dataset row format since #209 (docs/usage.md, "The row")
+BATCH_SCHEMA = 3  # the dataset row format since #264 (docs/usage.md, "The row")
 
 
 def fail(message: str) -> None:
@@ -111,7 +111,7 @@ def inside(path: Path, folder: Path) -> None:
 
 
 def batch(dataset: Path, csv_path: Path) -> None:
-    """(#255) The batch step's dataset: exactly one schema-2 row per package
+    """(#255) The batch step's dataset: exactly one schema-3 row per package
     of BATCH_VERDICTS, with its verdict; and its CSV export: a header and
     one line per row."""
     rows = [json.loads(line) for line in dataset.read_text(encoding="utf-8").splitlines() if line.strip()]

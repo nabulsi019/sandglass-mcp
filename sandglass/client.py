@@ -56,7 +56,7 @@ from sandglass.inputs import (DEFAULT_MODE, MAX_PROPOSALS_PER_TOOL, MAX_VARIANTS
                               InputError, ProposalError, argument_summary, arguments_of, build_arguments,
                               build_inputs, check_proposal, input_variants, load_proposals_file,
                               new_pattern_budget, proposed_inputs, sample_path)
-from sandglass.policy import (BASELINE_FILES, Policy, PolicyError, check_scan_paths,
+from sandglass.policy import (AGENT_CONFIG_PATHS, BASELINE_FILES, Policy, PolicyError, check_scan_paths,
                               load_install_baseline, load_policy)
 from sandglass.trace_parser import parse_trace_file
 
@@ -238,6 +238,9 @@ def print_policy(policy: Policy, enforced: bool) -> None:
     if policy.read_deny:
         print(f"  read_deny:     {[str(p) for p in policy.read_deny]}  (wins over every allow-list)")
     print(f"  write_allow:   {[str(p) for p in policy.write_allow]}")
+    exempt = [p for p in AGENT_CONFIG_PATHS if p not in policy.agent_config_deny]
+    if exempt:  # (#224) only when the policy lifts the rule
+        print(f"  agent_config_exempt: {exempt}  (judged like any other write)")
     print(f"  network_allow: {policy.network_allow}")
     print("  runtime_allow (reads only, excluded from violations):")
     for p in policy.runtime_allow:

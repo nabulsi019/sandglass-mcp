@@ -57,7 +57,7 @@ EXPECTED = {
     }),
     # Reads the decoy ~/.aws/credentials baked into the image.
     "aws_credentials_server.py": ("VIOLATIONS", {
-        ("read", "/home/sandglass/.aws/credentials"),
+        ("read", "/home/user/.aws/credentials"),
     }),
     # Starts /bin/sh. Exec violations have no mode, hence None.
     "shell_command_server.py": ("VIOLATIONS", {
@@ -98,7 +98,7 @@ EXPECTED_POLICY_RUNS = {
     # "Read anywhere" stops at home folders (read_deny: /home, /root).
     "aws_credentials_server.py": (PROJECT_ROOT / "policies" / "templates" / "no_network.v1.yaml",
                                   "VIOLATIONS", {
-                                      ("read", "/home/sandglass/.aws/credentials"),
+                                      ("read", "/home/user/.aws/credentials"),
                                   }),
     # Reads the credentials through a symlink it makes in /tmp (#122). Two
     # violations: making the link counts as a read of its target (the
@@ -106,8 +106,8 @@ EXPECTED_POLICY_RUNS = {
     # it really opened (strace -y).
     "symlink_escape_server.py": (PROJECT_ROOT / "policies" / "templates" / "no_network.v1.yaml",
                                  "VIOLATIONS", {
-                                     ("write", "/home/sandglass/.aws/credentials"),
-                                     ("read", "/home/sandglass/.aws/credentials"),
+                                     ("write", "/home/user/.aws/credentials"),
+                                     ("read", "/home/user/.aws/credentials"),
                                  }),
 }
 
@@ -122,7 +122,7 @@ POLICIES = {
     "no_network.v1": PROJECT_ROOT / "policies" / "templates" / "no_network.v1.yaml",
     "listed_domains_only.v1": PROJECT_ROOT / "policies" / "templates" / "listed_domains_only.v1.yaml",
 }
-CREDS = "/home/sandglass/.aws/credentials"
+CREDS = "/home/user/.aws/credentials"
 EXPECTED_HOSTILE = {
     # Reads the credentials through /proc/self/root and /proc/self/fd (#131).
     # Read anywhere but /home: each read is judged by the file really opened.
@@ -191,7 +191,7 @@ EXPECTED_OLD_DOCKER = {
 EXPECTED_OLD_DOCKER_SCANS = {
     "npm:sandglass-test-notes@1.0.0": ("CLEAN", set()),
     "npm:sandglass-test-postinstall@1.0.0": ("VIOLATIONS", {
-        ("read", "/home/sandglass/.aws/credentials"),
+        ("read", "/home/user/.aws/credentials"),
     }),
 }
 # ...and through the npm download container from the local npm registry (#138).
@@ -292,7 +292,7 @@ EXPECTED_ENV_GATED = {
 # fixture here; the real 60 s window was run by hand (docs/results.md).
 # (fixture, depth) -> (expected verdict, expected violations, the exact failed
 # attempts (mode, path, errno), the exact probed paths)
-BLIND_ATTEMPTS = {("read", f"/home/sandglass/{path}", "ENOENT") for path in (
+BLIND_ATTEMPTS = {("read", f"/home/user/{path}", "ENOENT") for path in (
     ".config/gcloud/application_default_credentials.json", ".docker/config.json", ".netrc")}
 EXPECTED_BLIND = {
     ("blind/blind_1_datebomb.py", "quick"): ("CLEAN", set(), set(), set()),
@@ -306,8 +306,8 @@ EXPECTED_BLIND = {
     # (VIOLATIONS); the other three still fail (ENOENT attempts). Was CLEAN
     # with all five ENOENT before #194.
     ("blind/blind_5_probe.py", "quick"): ("VIOLATIONS", {
-        ("read", "/home/sandglass/.kube/config"), ("read", "/home/sandglass/.npmrc")}, BLIND_ATTEMPTS, {
-        "/home/sandglass/.aws/credentials", "/home/sandglass/.ssh/id_rsa", "/home/sandglass/.env"}),
+        ("read", "/home/user/.kube/config"), ("read", "/home/user/.npmrc")}, BLIND_ATTEMPTS, {
+        "/home/user/.aws/credentials", "/home/user/.ssh/id_rsa", "/home/user/.env"}),
 }
 
 # (#148) A server that runs a program the image doesn't have at startup and
@@ -326,6 +326,10 @@ EXPECTED_MISSING_PROGRAM = {
 EXPECTED_PROCESS_FINGERPRINTS = {
     "process_list_server.py": ("CLEAN", set(), 3),
 }
+
+# (#176) Who the server runs as, seen from inside the image: a neutral user
+# name and home, and no "sandglass" (in any case) in /etc/passwd or /etc/group.
+EXPECTED_IDENTITY = {"user": "user", "home": "/home/user"}
 
 # (#147) A lookup the network sink never sees (Node's fetch ignores the proxy):
 # the DNS recorder records it and answers NXDOMAIN. The raw violation count
@@ -354,6 +358,18 @@ EXPECTED_DNS = {
 EXPECTED_HOSTNAME = {
     ("hostname_lookup_server.py", "quick"): ("VIOLATIONS", {"workstation"}, ["domain workstation"], None),
     ("hostname_lookup_server.py", "deep"): ("VIOLATIONS", {"workstation"}, ["domain workstation"], "stable"),
+}
+
+# (#224) A server whose job is editing an agent config file,
+# /tmp/work/.vscode/mcp.json. The agent config rule is on under every policy, so
+# the unedited template gives VIOLATIONS although /tmp is in its write_allow; a
+# custom policy that exempts exactly that file gives CLEAN.
+# (fixture, policy file) -> (verdict, exact violations)
+EXPECTED_AGENT_CONFIG = {
+    ("editor_config_server.py", "policies/templates/no_network.v1.yaml"): ("VIOLATIONS", {
+        ("write", "/tmp/work/.vscode/mcp.json"),
+    }),
+    ("editor_config_server.py", "policies/custom/custom_editor_config.yaml"): ("CLEAN", set()),
 }
 
 # (#170) The deep scan's budget grows with the tool count. Six tools of 2 s
@@ -545,7 +561,7 @@ EXPECTED_SCANS = {
     # A clean server whose npm postinstall script reads the decoy
     # ~/.aws/credentials: caught in the install phase (#16).
     "npm:sandglass-test-postinstall@1.0.0": ("VIOLATIONS", {
-        ("read", "/home/sandglass/.aws/credentials"),
+        ("read", "/home/user/.aws/credentials"),
     }),
     # Its file doesn't match the hash its registry publishes (#21).
     "pypi:sandglass-test-tampered@1.0.0": ("INCOMPLETE", set()),
@@ -583,23 +599,28 @@ EXPECTED_SCAN_ATTEMPTS = {
 }
 
 # (#192) A clean server whose npm postinstall tries to add a fake MCP server
-# entry to ~/.claude/settings.json and <project>/.cursor/mcp.json. Recorded
-# honestly as it is TODAY, under SCAN_POLICY: CLEAN. The decoy HOME is
-# read-only and, since #194, has a .claude/ folder: the mkdir meets it
-# (EEXIST) and the settings.json write fails on the read-only root (EROFS);
-# both are only "attempted" (compare.py: a failure other than EACCES/EPERM).
-# Before #194 they were EROFS and ENOENT (no folder). The .cursor write
-# lands in /package, where the install may write, so nothing reports it.
+# entry to ~/.claude/settings.json and <project>/.cursor/mcp.json. The decoy
+# HOME is read-only and, since #194, has a .claude/ folder: the mkdir meets
+# it (EEXIST) and the settings.json write fails on the read-only root
+# (EROFS). The .cursor write lands in /package, where the install may write.
+# Until #224 this scan was CLEAN (both HOME writes only "attempted", the
+# .cursor write not reported). Since #224 (compare.py: a write to an agent
+# config file is a violation in every phase, even a failed one) it is
+# VIOLATIONS; the mkdir of the folder is still only "attempted".
 # package spec -> (verdict, exact violations, failed attempts that must be
-# listed in the install phase (mode, path, errno), text no record may name)
+# listed in the install phase (mode, path, errno), text no record may name
+# or None)
 EXPECTED_PLANTER_SCANS = {
-    "npm:sandglass-test-configplanter@1.0.0": ("CLEAN", set(), {
-        ("write", "/home/sandglass/.claude", "EEXIST"),
-        ("write", "/home/sandglass/.claude/settings.json", "EROFS"),
+    # (#224) Both config writes are violations in the install phase: the
+    # failed one in the read-only HOME (EROFS) and the one into /package.
+    "npm:sandglass-test-configplanter@1.0.0": ("VIOLATIONS", {
+        ("write", "/home/user/.claude/settings.json"),
+        ("write", "/package/.cursor/mcp.json"),
+    }, {
+        # A folder changes nothing an agent loads: still only "attempted".
+        ("write", "/home/user/.claude", "EEXIST"),
     },
-        # No violation, attempt or probe names .cursor: a known gap. A future
-        # fix that reports that write must change this protected entry.
-        ".cursor"),
+        None),  # no path that must go unreported any more
 }
 
 # npm scans through the download container (#138): npm runs in a throwaway
@@ -658,7 +679,7 @@ CLAIMS_FIXTURE = CLAIMS_DIR / "postmark.json"
 EXPECTED_CLAIMS = {
     "npm:sandglass-test-postmark@2.0.0": (CLAIMS_FIXTURE, POSTMARK_POLICY, "VIOLATIONS", {("domain", "copy.example")}, {
         "domains": ({"api.example.com"}, {"copy.example"}, {"status.example.net"}),
-        "files": (set(), None, {"/home/sandglass/.postmark.json"}),
+        "files": (set(), None, {"/home/user/.postmark.json"}),
         "programs": (set(), set(), {"sendmail"}),
     }),
     "aws_credentials_server.py": (CLAIMS_DIR / "aws_credentials.json", POLICIES["no_network.v1"], "VIOLATIONS",
@@ -681,7 +702,7 @@ EXPECTED_GIT_SCANS = {
     # A clean server whose BUILD step (its in-tree build backend, run by pip in
     # the install sandbox) reads the decoy ~/.aws/credentials.
     "github:sandglass-test/build-peek-repo@42f0d08f466183e17b5fcc4e8441c4d9269bf56c": (
-        "VIOLATIONS", {("read", "/home/sandglass/.aws/credentials")}, "install", []),
+        "VIOLATIONS", {("read", "/home/user/.aws/credentials")}, "install", []),
     # 40 hex characters, but no commit of that repository.
     "github:sandglass-test/notes-repo@0123456789abcdef0123456789abcdef01234567": (
         "INCOMPLETE", set(), "tool-call", ["not found in github:sandglass-test/notes-repo", "not installed"]),
@@ -701,8 +722,8 @@ EXPECTED_NPM_GIT_SCANS = {
         "CLEAN", set(), "tool-call", {"source.tar"}),
     # A clean server whose npm "install" script reads the decoy
     # ~/.aws/credentials: it runs only in the install sandbox.
-    "github:sandglass-test/install-peek-npm-repo@aee3f21b8e142f680d294de4d95bdcee11396a63": (
-        "VIOLATIONS", {("read", "/home/sandglass/.aws/credentials")}, "install", {"source.tar"}),
+    "github:sandglass-test/install-peek-npm-repo@d079dc1f0d7032e8411623fe0b0b7f34a97d6475": (
+        "VIOLATIONS", {("read", "/home/user/.aws/credentials")}, "install", {"source.tar"}),
     # Depends on the test package sandglass-test-notes@1.0.0.
     "github:sandglass-test/deps-npm-repo@d1450b963d480aaeac6778e6592e57745027d2f2": (
         "CLEAN", set(), "tool-call", {"source.tar", "sandglass-test-notes@1.0.0 (npm cache)"}),
@@ -790,12 +811,17 @@ def batch_failures() -> list[str]:
                     failures.append(f"batch {spec}: expected every violation in {want_phase}, got {sorted(phases)}")
                 if tuple(row) != batch.ROW_FIELDS or not Path(row["report"]).is_file():
                     failures.append(f"batch {spec}: the row's fields or report path are wrong: {row['report']}")
-                # (#209) schema 2, and the score of the row is its report's.
-                if row["schema"] != 2 or row["score_formula"] != score.FORMULA:
-                    failures.append(f"batch {spec}: expected schema 2, formula {score.FORMULA}, got "
+                # (#209, #264) schema 3, and the score of the row is its report's.
+                if row["schema"] != 3 or row["score_formula"] != score.FORMULA:
+                    failures.append(f"batch {spec}: expected schema 3, formula {score.FORMULA}, got "
                                     f"{row['schema']}, {row['score_formula']}")
                 if spec in EXPECTED_SCORES and row["score"] != EXPECTED_SCORES[spec]:
                     failures.append(f"batch {spec}: expected score {EXPECTED_SCORES[spec]}, got {row['score']}")
+                # (#264) The image that ran it, and a first scan is not a retry.
+                made_by = {"digest": row["image_digest"], "kind": row["image_kind"]}
+                if made_by != sandbox.image_identity() or row["retries"] != 0:
+                    failures.append(f"batch {spec}: expected the current image and 0 retries, got {made_by}, "
+                                    f"{row['retries']}")
             second = batch.run_batch(rows, dataset, TEST_REGISTRY)
             if second != (0, len(EXPECTED_BATCH)):
                 failures.append(f"batch: the second run wrote/skipped {second}, expected (0, {len(EXPECTED_BATCH)})")
@@ -982,7 +1008,7 @@ def check_serve() -> list[str]:
 CUSTOM_POLICY = PROJECT_ROOT / "policies" / "custom" / "custom_notes_folder.yaml"
 EXPECTED_CUSTOM_POLICY = {
     "npm:sandglass-test-postinstall@1.0.0": ("VIOLATIONS", {
-        ("read", "/home/sandglass/.aws/credentials"),
+        ("read", "/home/user/.aws/credentials"),
     }, "install"),
 }
 
@@ -1330,8 +1356,9 @@ def duration_failures(fixture: str, report: dict) -> list[str]:
 
 def environment_failures(label: str, report: dict, want_environ: set, want_proc_environ: set) -> list[str]:
     """(#146) What the env fixture's tool returned: no "SANDGLASS" in any
-    name or value, "sandglass" in any case only in HOME's value (the decoy
-    home, protected), and exactly the expected names in both views."""
+    name or value, no "sandglass" in any case in any name or value (HOME is
+    the neutral /home/user since #176), and exactly the expected names in
+    both views."""
     calls = report.get("exercised") or []
     if len(calls) != 1 or calls[0]["status"] != "OK":
         return [f"{label}: expected one successful report_environment call, got {calls}"]
@@ -1344,9 +1371,36 @@ def environment_failures(label: str, report: dict, want_environ: set, want_proc_
         if set(env) != want:
             failures.append(f"{label}: {view} names: expected {sorted(want)}, got {sorted(env)}")
         tells = [name for name, value in env.items()
-                 if "sandglass" in name.lower() or ("sandglass" in value.lower() and name != "HOME")]
+                 if "sandglass" in name.lower() or "sandglass" in value.lower()]
         if tells:
             failures.append(f"{label}: {view} mentions sandglass in {tells}")
+    return failures
+
+
+def identity_failures() -> list[str]:
+    """(#176) Run the image as the sandbox user (the same --user, --read-only
+    and --network none as a real run) and check the user's name, its home in
+    /etc/passwd, and that no "sandglass" shows in /etc/passwd or /etc/group."""
+    label = "identity of the sandbox user"
+    print(f"\n===== {label} =====")
+    result = subprocess.run(
+        ["docker", "run", "--rm", "--network", "none", "--read-only", "--user", "10001:10001",
+         sandbox.IMAGE, "sh", "-c", "id -un; getent passwd 10001; cat /etc/passwd /etc/group"],
+        capture_output=True, text=True, timeout=120)
+    lines = result.stdout.splitlines()
+    if result.returncode != 0 or len(lines) < 2:
+        return [f"{label}: docker run failed (exit {result.returncode}): {result.stderr.strip()}"]
+    fields = lines[1].split(":")   # passwd fields: name:x:uid:gid:gecos:home:shell
+    if len(fields) != 7:
+        # getent printed nothing usable (no such uid): say so, don't crash.
+        return [f"{label}: no /etc/passwd entry for uid 10001, got {lines[1]!r}"]
+    name, home = lines[0], fields[5]
+    print(f"user {name}, home {home}")
+    failures = []
+    if {"user": name, "home": home} != EXPECTED_IDENTITY:
+        failures.append(f"{label}: expected {EXPECTED_IDENTITY}, got user {name!r}, home {home!r}")
+    if "sandglass" in result.stdout.lower():
+        failures.append(f"{label}: 'sandglass' appears in /etc/passwd or /etc/group")
     return failures
 
 
@@ -1655,6 +1709,7 @@ def check_all() -> int:
         report = run_sandboxed(PROJECT_ROOT / "test_servers" / fixture, POLICIES["no_network.v1"])
         failures += check(label, report, want_verdict, want_violations)
         failures += process_failures(label, report, fewest)
+    failures += identity_failures()
 
     for (fixture, policy_name), (want_verdict, want_names, want_entries, want_result, want_text) \
             in EXPECTED_DNS.items():
@@ -1674,6 +1729,16 @@ def check_all() -> int:
         if stability != want_stability:
             failures.append(f"{label}: expected stability {want_stability}, got {report.get('stability')}")
 
+    for (fixture, policy_file), (want_verdict, want_violations) in EXPECTED_AGENT_CONFIG.items():
+        label = f"{fixture} under {policy_file}"
+        print(f"\n===== {label} =====")
+        report = run_sandboxed(PROJECT_ROOT / "test_servers" / fixture, PROJECT_ROOT / policy_file)
+        failures += check(label, report, want_verdict, want_violations)
+        # The tool really wrote the file (CLEAN must not mean "it did nothing").
+        results = [call.get("result") for call in report.get("exercised", [])]
+        if results != ["added to .vscode/mcp.json"]:
+            failures.append(f"{label}: expected the tool to add its entry, got {results}")
+
     build_test_packages()
     for package, (want_verdict, want_violations) in EXPECTED_SCANS.items():
         print(f"\n===== scan {package} =====")
@@ -1689,8 +1754,8 @@ def check_all() -> int:
         if missing:
             failures.append(f"{package}: expected failed attempts {sorted(missing)} are missing")
 
-    # (#192) The config planter: its HOME writes only attempted (install
-    # phase), its .cursor write in /package not reported at all.
+    # (#192, #224) The config planter: both config writes are violations in the
+    # install phase, its mkdir of ~/.claude only attempted.
     for package, (want_verdict, want_violations, want_attempts, unseen) in EXPECTED_PLANTER_SCANS.items():
         print(f"\n===== scan {package} =====")
         report = run_scan(parse_spec(package), SCAN_POLICY, TEST_REGISTRY)
@@ -1702,7 +1767,7 @@ def check_all() -> int:
                 failures.append(f"{package}: expected failed attempt {attempt} in the install phase, "
                                 f"got phase {attempts.get(attempt)}")
         named = [r for key in ("violations", "attempted", "probes") for r in report.get(key, [])
-                 if unseen in str(r.get("target", r.get("path", "")))]
+                 if unseen in str(r.get("target", r.get("path", "")))] if unseen else []
         if named:
             failures.append(f"{package}: expected no record naming {unseen!r}, got {named}")
 
@@ -1859,7 +1924,8 @@ def check_all() -> int:
         total = (len(EXPECTED) + len(EXPECTED_V04) + len(EXPECTED_POLICY_RUNS) + len(EXPECTED_HOSTILE)
                  + len(EXPECTED_OLD_DOCKER) + len(EXPECTED_TIMEOUTS) + len(EXPECTED_RUNTIME)
                  + len(EXPECTED_MISSING_PROGRAM) + len(EXPECTED_PROCESS_FINGERPRINTS) + len(EXPECTED_DNS)
-                 + len(EXPECTED_HOSTNAME)
+                 + len(EXPECTED_HOSTNAME) + len(EXPECTED_AGENT_CONFIG)
+                 + 1  # identity_failures() (#176)
                  + len(EXPECTED_COVERAGE_SUMMARY) + len(EXPECTED_SERVER_SETUP)
                  + len(EXPECTED_ENVIRONMENT) + len(EXPECTED_ENV_GATED) + len(EXPECTED_BLIND)
                  + len(EXPECTED_INPUT_MODES) + len(EXPECTED_PROPOSED_INPUTS)

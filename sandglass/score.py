@@ -67,7 +67,7 @@ def violation_type(record: dict) -> str:
 def entry_key(group: dict, violations: list[dict]) -> tuple[str, str | None]:
     """(label, phase) of one violation group (#141), the key #172 compares
     runs by. Files, programs and evasions have no label of their own: they
-    are named by what was done to what ("read /home/sandglass/.aws/credentials"),
+    are named by what was done to what ("read /home/user/.aws/credentials"),
     so the same read twice is one key."""
     first = violations[group["events"][0]]
     label = group["label"] or f"{first['mode'] or first['syscall']} {first['target']}"
