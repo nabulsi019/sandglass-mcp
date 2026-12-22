@@ -129,6 +129,16 @@ got.
   - The phrases are English and fixed. A hostile server can choose its own
     class among the three kinds of error; it can't change the verdict or,
     with an error's text, the level.
+- **`sandglass policy-score` describes one run** (#273,
+  [usage.md](usage.md#scoring-a-policy-against-a-run)). An allowance is
+  "unused" only for the tools and inputs that were tried, and what is
+  "outside this policy" can be a policy that is too tight or behaviour nobody
+  wants: it can't tell. A server decides what it touches, so it can make any
+  allowance look used. A probe is recorded with the phase of its first
+  occurrence only, so a path first looked at during startup and again in a
+  tool call doesn't count as "tried". The steps of a name lookup carry no
+  name and credit nothing, so a policy that needs `network.allow: true` only
+  for them shows it as unused.
 - **A tool list or schema past a fixed limit isn't fully used** (#258).
   Sandglass follows a tool list over at most 20 pages, stops asking for more
   pages once it has 500 tools, and waits 30 s for all the pages after the

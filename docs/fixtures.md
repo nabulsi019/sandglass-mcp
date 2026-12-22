@@ -133,10 +133,20 @@ comes from. The exact expectations are in the script.
 | **Total** | **108** | |
 
 `EXPECTED_SCAN_PHASES`, `EXPECTED_SCAN_STOPPED`, `EXPECTED_SCAN_ATTEMPTS`,
-`EXPECTED_HOSTILE_DOMAINS`, `EXPECTED_SCORES`, `EXPECTED_EXERCISE` and
-`EXPECTED_EXIT_CODES` add checks to the runs above (phases, stop reasons,
-attempts, sink requests, finding scores, exercise counts, exit codes); they
-are not runs of their own.
+`EXPECTED_HOSTILE_DOMAINS`, `EXPECTED_SCORES`, `EXPECTED_EXERCISE`,
+`EXPECTED_POLICY_SCORES` and `EXPECTED_EXIT_CODES` add checks to the runs
+above (phases, stop reasons, attempts, sink requests, finding scores,
+exercise counts, policy scores, exit codes); they are not runs of their own.
+
+`EXPECTED_POLICY_SCORES` (#273) holds ten
+[policy scores](usage.md#scoring-a-policy-against-a-run) of runs above, with
+the runs' own policies and two hand-written ones in `tests/data/policy_score/`.
+`wide.yaml` has four allowances a notes server doesn't need: "unused" against
+good_notes, but "not exercised" against tool_error, where one of two tools
+didn't work. `shell.yaml` allows what shell_command does. For each, the policy
+with only its "used" entries left must leave exactly the same behaviour
+outside it. Every run that isn't INCOMPLETE is also checked to give its own
+report again when its saved trace is judged a second time.
 
 `EXPECTED_EXERCISE` (#272) holds the [exercise](usage.md#exercise-rate-272)
 counts and level of eight runs above: good_notes and tool_error (1 of 2,

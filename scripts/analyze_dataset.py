@@ -31,6 +31,7 @@ same dataset give the same bytes):
   verdict_mix.csv          verdicts per policy and depth, CLEAN split in two
   exercise.csv             complete rows by verdict and exercise level, and what the tools did
   behaviour_vs_policy.csv  violations per type and per phase, per policy and depth
+  policy_score.csv         what fell outside each row's own policy, and what became of its allowances
   quick_vs_deep.csv        every package scanned at both depths, side by side
   coverage.csv             what happened to each row's tools
   rows.csv                 one line per row: verdict, behaviour flags, score
@@ -68,6 +69,7 @@ from pathlib import Path
 from sandglass import batch
 from sandglass.compare import PHASES
 from sandglass.exercise import EXERCISED, LITTLE, TOOL_CLASSES, level
+from sandglass.policy_score import NUMBERS as SCORE_NUMBERS
 
 # The outlier rule's two constants (see the module docstring).
 MIN_GROUP = 4      # a group needs at least this many rows to have outliers
@@ -323,6 +325,25 @@ def quick_vs_deep(rows: list[dict]) -> tuple[list, list]:
     return header, lines
 
 
+def policy_score_table(rows: list[dict]) -> tuple[list, list]:
+    """(#273) Per policy and depth, over the complete rows: each row's own
+    policy against its own run, the `policy_score` numbers added up. A null
+    field is a row that could not be scored, a missing one a row from before
+    #273; neither is counted as 0, and with no scored row the sums are empty."""
+    numbers = [name for name in SCORE_NUMBERS if name != "rules"]
+    header = ["policy_name", "depth", "rows", f"rows_{EXERCISED}", "rows_scored", "rows_not_scored",
+              "rows_not_recorded", *numbers]
+    lines = []
+    for policy, depth in _policy_depths(rows):
+        group = [r for r in rows if (r.get("policy_name"), r.get("depth")) == (policy, depth)]
+        scored = [r["policy_score"] for r in group if r.get("policy_score")]
+        old = sum("policy_score" not in r for r in group)
+        lines.append([policy, depth, len(group), sum(exercise_level(r) == EXERCISED for r in group),
+                      len(scored), len(group) - len(scored) - old, old,
+                      *(sum(s.get(name) or 0 for s in scored) if scored else None for name in numbers)])
+    return header, lines
+
+
 def coverage_table(rows: list[dict]) -> tuple[list, list]:
     header = ["package", "policy_name", "depth", "inputs", *batch.COVERAGE_FIELDS, "share_ran"]
     lines = []
@@ -561,6 +582,7 @@ def analyse(dataset: Path, out: Path, categories_path: Path | None = None, chart
         "verdict_mix": verdict_mix(rows),
         "exercise": exercise_table(complete),
         "behaviour_vs_policy": behaviour_vs_policy(complete, incomplete),
+        "policy_score": policy_score_table(complete),
         "quick_vs_deep": quick_vs_deep(complete),
         "coverage": coverage_table(complete),
         "rows": rows_table(complete, categories),

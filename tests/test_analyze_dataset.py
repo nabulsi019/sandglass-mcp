@@ -14,13 +14,14 @@ import pytest
 from sandglass import PROJECT_ROOT, batch
 from sandglass.compare import PHASES
 from sandglass.exercise import ROW_NUMBERS
+from sandglass.policy_score import NUMBERS
 
 spec = importlib.util.spec_from_file_location("analyze_dataset", PROJECT_ROOT / "scripts" / "analyze_dataset.py")
 analyze = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(analyze)
 
 EXAMPLE = PROJECT_ROOT / "docs" / "research" / "example"
-TABLES = ("verdict_mix", "exercise", "behaviour_vs_policy", "quick_vs_deep", "coverage", "rows", "incomplete", "outliers")
+TABLES = ("verdict_mix", "exercise", "behaviour_vs_policy", "policy_score", "quick_vs_deep", "coverage", "rows", "incomplete", "outliers")
 # A host home folder (as in test_examples): /Users/..., /root/..., or /home/... other than the decoy
 # home /home/user and its own entries (#176).
 HOST_HOME_RE = re.compile(
@@ -295,6 +296,25 @@ def test_rows_without_the_exercise_field_are_split_but_not_recorded(tmp_path, sc
     assert {line[k] for k in line if k.startswith(("tools_", "of_those"))} == {"not recorded"}
     assert "didn't count: not recorded; CLEAN (exercised) rows where that isn't recorded: 1" in (
         out / "summary.md").read_text(encoding="utf-8")
+
+
+# (#273) Each row's own policy against its own run.
+def test_policy_scores_are_added_up_and_unscored_rows_counted_apart(tmp_path):
+    def numbers(**some):
+        return {**dict.fromkeys(NUMBERS, 0), "rules": 1, **some}
+    before_273 = make_row(package="pypi:d@1.0")
+    del before_273["policy_score"]
+    rows = [make_row(package="pypi:a@1.0", policy_score=numbers(outside_files=2, files_used=1, warnings=1)),
+            make_row(package="pypi:b@1.0", policy_score=numbers(files_unused=1, files_used=1), coverage=covered(0, 3)),
+            make_row(package="pypi:c@1.0"), before_273,
+            make_row(package="pypi:e@1.0", verdict="INCOMPLETE", policy_score=None),
+            make_row(package="pypi:f@1.0", depth="deep")]
+    _, out = run(tmp_path, rows)
+    quick, deep = read_csv(out / "policy_score.csv")
+    assert (quick["rows"], quick["rows_exercised"], quick["rows_scored"], quick["rows_not_scored"],
+            quick["rows_not_recorded"]) == ("4", "3", "2", "1", "1")
+    assert (quick["outside_files"], quick["files_used"], quick["files_unused"], quick["warnings"]) == ("2", "2", "1", "1")
+    assert (deep["rows_scored"], deep["rows_not_scored"], deep["outside_files"]) == ("0", "1", "")  # never 0
 
 
 def test_a_policy_with_only_incomplete_rows_still_has_its_line(tmp_path):
