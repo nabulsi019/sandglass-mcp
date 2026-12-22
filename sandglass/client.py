@@ -57,7 +57,7 @@ from sandglass.compare import (build_report, compare, compare_install, coverage,
 from sandglass.inputs import (DEFAULT_MODE, MAX_PROPOSALS_PER_TOOL, MAX_VARIANTS, MODES, TOOL_NOT_LISTED,
                               BuildLimits, InputError, ProposalError, argument_summary, arguments_of,
                               build_arguments, build_inputs, check_proposal, fit_tools, input_variants,
-                              load_proposals_file, new_pattern_budget, proposed_inputs, sample_path)
+                              load_proposals_file, new_check_budget, proposed_inputs, sample_path)
 from sandglass.policy import (AGENT_CONFIG_PATHS, BASELINE_FILES, Policy, PolicyError, check_scan_paths,
                               load_install_baseline, load_policy)
 from sandglass.text import terminal, terminal_lines
@@ -639,11 +639,11 @@ async def _proposed_calls(session: ClientSession, tools: list[Tool], session_rec
     listed = {tool.name: tool for tool in tools}
     record = session_record["proposed"] = {"sha256": proposed["sha256"], "accepted": {}, "refused": []}
     accepted: dict[str, list] = {}
-    pattern_budget = new_pattern_budget()  # the pattern checks this whole run may make
+    budget = new_check_budget()  # the pattern checks and seconds this whole run may use
     for name, proposals in proposed["tools"].items():
         for index, proposal in enumerate(proposals, start=1):
             tool = listed.get(name)
-            reason = TOOL_NOT_LISTED if tool is None else check_proposal(proposal, tool.input_schema, pattern_budget)
+            reason = TOOL_NOT_LISTED if tool is None else check_proposal(proposal, tool.input_schema, budget)
             if reason:
                 say(f"Proposed input {index} for {name}: refused ({reason})")
                 record["refused"].append({"tool": name, "index": index, "reason": reason})

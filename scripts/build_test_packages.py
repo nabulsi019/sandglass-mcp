@@ -265,6 +265,18 @@ GIT_ENV = {
 }
 
 
+def _small_zip() -> bytes:
+    """A zip file holding one short text file, with a fixed date."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as z:
+        z.writestr(zipfile.ZipInfo("notes.txt", FIXED_DATE), "A note in a zip file.\n")
+    return buffer.getvalue()
+
+
+# (#261) Files a repository gets besides its sources: repository name -> {path: content}.
+EXTRA_FILES = {"zip-last-repo": {"zz_notes.zip": _small_zip()}}
+
+
 def _git(*args: str) -> str:
     out = subprocess.run(["git", *args], capture_output=True, text=True, check=True,
                          env={**os.environ, **GIT_ENV})
@@ -273,13 +285,16 @@ def _git(*args: str) -> str:
 
 def build_git_repo(source: Path, dest: Path) -> str:
     """A bare repository at `dest` with one commit of every file under `source`
-    (each 0644, so the host's file modes don't change the hash). Returns the commit."""
+    and its EXTRA_FILES (each 0644, so the host's file modes don't change the
+    hash). Returns the commit."""
     with tempfile.TemporaryDirectory(prefix="sandglass-test-repo-") as tmp:
         work = Path(tmp)
-        for path in _files(source):
-            target = work / path.relative_to(source)
+        files = {path.relative_to(source): path.read_bytes() for path in _files(source)}
+        files |= {Path(name): content for name, content in EXTRA_FILES.get(source.name, {}).items()}
+        for name, content in files.items():
+            target = work / name
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(path.read_bytes())
+            target.write_bytes(content)
             target.chmod(0o644)
         # --template=: no sample hooks or other template files in the repository.
         _git("init", "-q", "--bare", "--template=", "-b", "main", str(dest))

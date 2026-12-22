@@ -158,14 +158,11 @@ got.
   with only one source may be chance (the repeated normal scans show how much a
   server varies, for `described` only). A README or tool list can steer the
   model that reads it: the prompts say it is data, and nothing enforces that.
-- **`--inputs-file` can still hang on a hostile schema.** The normal scan's
-  limits above don't cover the check of proposed inputs: a schema with
-  deeply doubled `allOf`s can keep `sandglass scan --inputs-file` busy
-  without end (pressing Ctrl-C twice stops it). In `sandglass batch`, one such row with an
-  inputs file (#275) stops the whole batch, and running it again starts with
-  that row again: take it out of the list
-  ([runbook, step 7](research/model-comparison-runbook.md#7-scan-the-proposed-inputs)).
-  Through `sandglass serve` the 2-hour limit per scan ends it. #261 is the fix.
+- **A schema can get its own proposed inputs refused** (#261). Checking the
+  inputs of `--inputs-file` against a server's schema may take 5 s per
+  proposal and 120 s for a whole run. A server whose schema needs longer never
+  gets those inputs: they are refused, with the reason "the tool's schema can't be
+  checked". The normal scan and its verdict don't change, and a batch goes on.
 - **Claims are matched literally** (#207, `--claims-file`). Sandglass
   compares the exact domains, paths and program names it is given, nothing
   more: "it sends email" or "it reads your config" can't be matched. The
@@ -233,13 +230,9 @@ got.
 - **The syscall filter covers the install too (#155), from its first
   program on.** The few lines of the untraced outer `sh` that start strace
   run before it, like in the server's run. The npm download container is
-  filtered but not traced: it only downloads, with `--ignore-scripts`.
-- **Nobody reads the filter's self-test in the npm download and git clone
-  containers** (#268). In the install and the server's run, the trace shows
-  whether the filter works, and a failed self-test makes the scan
-  INCOMPLETE. These two containers have no trace, so if the filter failed to
-  install there, the scan wouldn't notice. Docker's own seccomp profile and
-  the containers' other limits still apply.
+  filtered but not traced: it only downloads, with `--ignore-scripts`. If the
+  filter isn't active there, or in the git clone container, npm or git never
+  starts (#268).
 - **A path in most calls is read when the call starts** (#269). strace reads
   a syscall's path argument from the program's memory at entry, and the
   kernel reads it again for itself. Another thread could change the text in
@@ -326,6 +319,21 @@ got.
   Sandglass's archive checks run on the host. A package (or dependency)
   bigger than 500 MB unpacked, or with more than 20,000 files, can't be
   scanned.
+- **A tar that ends like a zip file is refused** (#261), because pip and
+  other tools could install the zip's content instead of the tar's. It is
+  about the last 64 KB of the file: a git repository is INCOMPLETE if a
+  zip-format file (`.zip`, `.docx`, `.xlsx`, `.jar`, `.whl`) ends there,
+  usually because it is one of the repository's last files by name. The same
+  file earlier in the repository is no problem. An ordinary npm `.tgz` is
+  hardly ever refused for this: it is compressed, so the zip's end isn't
+  there to be found. We don't know how many real repositories this affects.
+- **The tar checks cover the differences we know of** (#261). Programs that
+  unpack tars don't all read an unusual header the same way. The check
+  refuses the cases we know, not every one there could be. Unpacking happens
+  only in containers either way.
+- **A tar with binary extended attributes is refused** (#261): a value that
+  holds a zero byte or a line break, as a tar made on macOS can have. npm and
+  git don't write those.
 - **npm dependencies come from the registry only** (#267). A package that
   depends, at any depth, on a URL or a git repository, or whose
   `npm-shrinkwrap.json` names another registry, or leaves out a package's

@@ -14,7 +14,7 @@ import sys
 
 import pytest
 
-from sandglass import PROJECT_ROOT, launcher, sandbox
+from sandglass import PROJECT_ROOT, launcher, sandbox, scan
 from sandglass.compare import compare_install
 from sandglass.policy import load_install_baseline, load_policy
 from sandglass.trace_parser import parse_trace
@@ -82,6 +82,54 @@ for name, args in (("unshare", (0x10000000,)), ("setns", (0, 0)), ("userfaultfd"
                          capture_output=True, text=True, timeout=60)
     assert out.returncode == 0, out.stderr
     assert out.stdout.split("\n")[:-1] == ["unshare -1", "setns -1", "userfaultfd -1", "pidfd_getfd -1"]
+
+
+def test_the_install_keeps_the_mode_its_trace_is_judged_by(tmp_path):
+    # (#268) Only the containers without a trace stop by themselves.
+    _, install = sandbox.scan_install_command("vol", tmp_path, "true", [])
+    assert launcher.FILTER_THEN_EXEC in install and launcher.FILTER_OR_STOP not in install
+
+
+def _launcher_with(change: tuple[str, str], mode: str) -> subprocess.CompletedProcess:
+    """The launcher's source with one change, run as `<mode> echo started`."""
+    source = (PROJECT_ROOT / "sandglass" / "launcher.py").read_text(encoding="utf-8")
+    old, new = change
+    assert old in source
+    return subprocess.run([sys.executable, "-S", "-c", source.replace(old, new), mode, "echo", "started"],
+                          capture_output=True, text=True, timeout=60)
+
+
+@pytest.mark.skipif(platform.system() != "Linux" or platform.machine() not in launcher.SYSCALLS,
+                    reason="the filter is installed only on Linux x86_64 / aarch64 (inside the sandbox)")
+@pytest.mark.parametrize("change, works", [
+    (("", ""), True),                                                       # the launcher as it is
+    (("    install_syscall_filter()\n    refused", "    refused"), False),    # no filter at all
+    # A filter that refuses io_uring, as Docker's own profile does, but lets the clone through.
+    (("(jset, 0, 1, CLONE_UNTRACED)", "(jset, 0, 1, 0)"), False),
+    # ... and one that refuses the clone but not io_uring.
+    (('BLOCKED = ("io_uring_setup", ', "BLOCKED = ("), False),
+])
+def test_filter_or_stop_starts_nothing_without_both_refusals(change, works):
+    done = _launcher_with(change, launcher.FILTER_OR_STOP)
+    if works:
+        assert (done.returncode, done.stdout) == (0, "started\n")
+    else:
+        assert (done.returncode, done.stdout) == (launcher.FILTER_INACTIVE_EXIT, "")
+        assert done.stderr.strip() == launcher.FILTER_INACTIVE_MESSAGE
+    # The install's mode still runs its program: compare.py judges the self-test.
+    assert _launcher_with(change, launcher.FILTER_THEN_EXEC).stdout == "started\n"
+
+
+@pytest.mark.parametrize("spec, says", [
+    ("npm:sandglass-test-notes@1.0.0", "(download container) failed (exit 96)"),
+    ("github:sandglass-test/notes-repo@" + "a" * 40, "git clone container failed (exit 96)"),
+])
+def test_a_container_without_the_filter_stops_the_scan(monkeypatch, tmp_path, spec, says):
+    stopped = subprocess.CompletedProcess([], launcher.FILTER_INACTIVE_EXIT, "", launcher.FILTER_INACTIVE_MESSAGE)
+    monkeypatch.setattr(scan.subprocess, "run", lambda *args, **kwargs: stopped)
+    with pytest.raises(scan.ScanError) as error:
+        scan.download(scan.parse_spec(spec), tmp_path, "x86_64-linux-gnu", None)
+    assert says in str(error.value) and launcher.FILTER_INACTIVE_MESSAGE in str(error.value)
 
 
 def test_the_new_calls_are_evasion_events():

@@ -10,6 +10,7 @@ run with client.run and compare replaced.
 
 import asyncio
 import json
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -18,7 +19,7 @@ import pytest
 from mcp import StdioServerParameters
 
 from sandglass import PROJECT_ROOT, client, compare, html_report, inputs, outside_input, sandbox, serve
-from sandglass.inputs import (EDGE_VARIANTS, NOT_A_SAMPLE_PATH, PATTERN_TOO_SLOW, REFUSAL_REASONS,
+from sandglass.inputs import (EDGE_VARIANTS, NOT_A_SAMPLE_PATH, REFUSAL_REASONS,
                               SCHEMA_UNCHECKABLE, TOOL_NOT_LISTED, ProposalError, check_proposal,
                               load_proposals, load_proposals_file, unsafe_string_reason)
 
@@ -170,10 +171,10 @@ def test_a_pattern_is_checked_but_a_catastrophic_one_cannot_hang(monkeypatch):
     schema = {"properties": {"code": {"type": "string", "pattern": "^[A-Z]{3}$"}}}
     assert check_proposal({"code": "EUR"}, schema) is None
     assert check_proposal({"code": "eur"}, schema) == "does not match the schema's pattern"
-    monkeypatch.setattr(inputs, "PATTERN_CHECK_SECONDS", 1)
+    monkeypatch.setattr(inputs, "PROPOSAL_CHECK_SECONDS", 1)  # (#261) the whole check's limit
     redos = {"properties": {"code": {"type": "string", "pattern": "^(a+)+$"}}}
     began = time.monotonic()
-    assert check_proposal({"code": "a" * 40 + "!"}, redos) == PATTERN_TOO_SLOW
+    assert check_proposal({"code": "a" * 40 + "!"}, redos) == SCHEMA_UNCHECKABLE
     assert time.monotonic() - began < 10
 
 
@@ -184,6 +185,99 @@ def test_a_pattern_is_checked_but_a_catastrophic_one_cannot_hang(monkeypatch):
 ])
 def test_a_schema_that_cant_be_checked_refuses(schema):
     assert check_proposal({"a": "x"}, schema) == SCHEMA_UNCHECKABLE
+
+
+# (#261) Schemas that are small but slow to check, each in another step.
+SLOW = {
+    # The schema's own check: draft-04 compares the entries of a mixed enum pair by pair.
+    "checking the schema": ({"$schema": "http://json-schema.org/draft-04/schema#", "properties": {
+        "a": {"enum": [[{"n": i}] for i in range(12_000)] + [1]}}}, {"a": "x"}),
+    # Each level holds the next one twice.
+    "allOf in allOf": ({"properties": {"a": {"$ref": "#/$defs/d0"}}, "$defs": {
+        **{f"d{i}": {"allOf": [{"$ref": f"#/$defs/d{i + 1}"}] * 2} for i in range(40)},
+        "d40": {"type": "string"}}}, {"a": "x"}),
+    "a pattern": ({"properties": {"a": {"type": "string", "pattern": "^(a+)+$"}}}, {"a": "a" * 60 + "!"}),
+}
+
+
+@pytest.mark.parametrize("name", SLOW)
+def test_a_slow_schema_refuses_the_proposal_in_time(monkeypatch, name):
+    monkeypatch.setattr(inputs, "PROPOSAL_CHECK_SECONDS", 1.5)
+    schema, proposal = SLOW[name]
+    budget, began = inputs.new_check_budget(), time.monotonic()
+    assert check_proposal(proposal, schema, budget) == SCHEMA_UNCHECKABLE
+    assert 1.4 < time.monotonic() - began < 10  # it ran until it was stopped, not refused for another reason
+    assert budget["seconds"] < inputs.MAX_PROPOSAL_SECONDS_PER_RUN - 1.4
+    # Unknown how many it made before it was stopped: all it was allowed are used up.
+    assert budget["patterns"] == inputs.MAX_PATTERN_CHECKS_PER_RUN - inputs.MAX_PATTERN_CHECKS_PER_PROPOSAL
+    # The next tool's proposals are still checked.
+    assert check_proposal({"amount": 1, "currency": "EUR"}, SCHEMA, budget) is None
+
+
+def test_a_run_has_a_limit_on_checking_and_ordinary_proposals_fit_in_it(monkeypatch):
+    budget = inputs.new_check_budget()
+    for _ in range(10):
+        assert check_proposal({"amount": 1, "currency": "EUR"}, SCHEMA, budget) is None
+    each = (inputs.MAX_PROPOSAL_SECONDS_PER_RUN - budget["seconds"]) / 10
+    print(f"an ordinary proposal's check: {each:.3f} s")
+    assert 0 < each < inputs.PROPOSAL_CHECK_SECONDS / 2
+    # Out of time: refused without starting anything.
+    monkeypatch.setattr(inputs.subprocess, "run", lambda *a, **k: pytest.fail("a check was started"))
+    assert check_proposal({"amount": 1, "currency": "EUR"}, SCHEMA, {"patterns": 60, "seconds": 0}) == \
+        SCHEMA_UNCHECKABLE
+
+
+def test_the_most_proposals_a_file_can_hold_fit_the_runs_limit(monkeypatch):
+    # 600 checks at 0.15 s each (measured: about 0.1 s), on a made-up clock.
+    now = [0.0]
+    monkeypatch.setattr(inputs.time, "monotonic", lambda: now[0])
+
+    def child(*args, **kwargs):
+        now[0] += 0.15
+        assert kwargs["timeout"] > 1
+        return subprocess.CompletedProcess(args, 0, '{"reason": null, "patterns_used": 0}', "")
+    monkeypatch.setattr(inputs.subprocess, "run", child)
+    budget = inputs.new_check_budget()
+    most = inputs.MAX_PROPOSED_TOOLS * inputs.MAX_PROPOSALS_PER_TOOL
+    assert most == 600 and all(check_proposal({}, SCHEMA, budget) is None for _ in range(most))
+
+
+def test_a_check_starts_one_process_that_starts_none(monkeypatch):
+    started = []
+    real = subprocess.run
+    monkeypatch.setattr(inputs.subprocess, "run", lambda *a, **k: started.append(a[0]) or real(*a, **k))
+    schema = {"properties": {"code": {"type": "string", "allOf": [{"pattern": "^x$"}] * 5}}}
+    assert check_proposal({"code": "x"}, schema) is None
+    assert started == [[sys.executable, "-I", "-c", inputs.PROPOSAL_SCRIPT]]
+    # In the child: the rules run with every way to start a process taken away.
+    for name in ("run", "Popen"):
+        monkeypatch.setattr(inputs.subprocess, name, lambda *a, **k: pytest.fail("the child started a process"))
+    assert inputs._proposal_reason({"code": "x"}, schema, {"left": 10}) is None
+
+
+@pytest.mark.parametrize("answer", ["", "not json", "{}", '{"reason": "text of the server", "patterns_used": 0}'])
+def test_only_a_fixed_reason_is_taken_from_the_check(monkeypatch, answer):
+    monkeypatch.setattr(inputs.subprocess, "run",
+                        lambda *a, **k: subprocess.CompletedProcess(a, 0, answer, ""))
+    assert check_proposal({}, SCHEMA) == SCHEMA_UNCHECKABLE
+
+
+def test_a_very_deep_schema_refuses(monkeypatch):
+    deep = {}
+    for _ in range(100_000):
+        deep = {"not": deep}
+    assert check_proposal({"a": "x"}, deep) == SCHEMA_UNCHECKABLE
+
+
+def test_every_character_that_hides_or_moves_text_is_refused():
+    # (#261) text.py's one list (#259), which holds every character refused before.
+    before = [*range(0x20), *range(0x7F, 0xA0), *range(0x200B, 0x2010), *range(0x202A, 0x202F),
+              *range(0x2060, 0x2065), *range(0x2066, 0x206A), 0xFEFF]
+    more = [0x00AD, 0x061C, 0x180E, 0x2028, 0x2029, 0xFFF9, 0xE0001, 0xE0041, 0xD800]
+    for code in before + more:
+        assert unsafe_string_reason(f"a{chr(code)}b") == inputs.UNSAFE_REASONS["control"], hex(code)
+    for text in ("Zürich", "東京", "naïve café", "a_b-c.d:e"):
+        assert unsafe_string_reason(text) is None
 
 
 def test_every_edge_variant_string_passes_the_string_rule():
@@ -569,15 +663,17 @@ def test_a_bad_schema_on_tool_2_still_lets_tool_1_be_called():
 
 
 def test_pattern_checks_are_capped_per_proposal_and_per_run(monkeypatch):
-    checks = []
-    monkeypatch.setattr(inputs, "pattern_matches_in_time", lambda p, v: checks.append(p) or True)
     many = {"properties": {"code": {"type": "string",
                                     "allOf": [{"pattern": f"^.{{0,{i}}}$"} for i in range(1, 40)]}}}
     assert check_proposal({"code": "x"}, many) == inputs.TOO_MANY_PATTERNS
-    assert len(checks) == inputs.MAX_PATTERN_CHECKS_PER_PROPOSAL
+    enough = {"properties": {"code": {"type": "string",
+                                      "allOf": [{"pattern": "^x$"}] * inputs.MAX_PATTERN_CHECKS_PER_PROPOSAL}}}
+    budget = inputs.new_check_budget()
+    assert check_proposal({"code": "x"}, enough, budget) is None
+    assert budget["patterns"] == inputs.MAX_PATTERN_CHECKS_PER_RUN - inputs.MAX_PATTERN_CHECKS_PER_PROPOSAL
     # The run's budget is shared by every proposal in it.
     few = {"properties": {"code": {"type": "string", "allOf": [{"pattern": "^x$"}] * 5}}}
-    budget = inputs.new_pattern_budget()
+    budget = inputs.new_check_budget()
     results = [check_proposal({"code": "x"}, few, budget) for _ in range(20)]
     assert results.count(None) == inputs.MAX_PATTERN_CHECKS_PER_RUN // 5
     assert set(results) == {None, inputs.TOO_MANY_PATTERNS}

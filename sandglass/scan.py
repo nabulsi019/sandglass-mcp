@@ -49,6 +49,7 @@ Every failure is a ScanError with a plain reason; the scan is then INCOMPLETE.
 import base64
 import configparser
 import contextlib
+import gzip
 import hashlib
 import json
 import os
@@ -63,6 +64,7 @@ import tomllib
 import urllib.parse
 import urllib.request
 import zipfile
+import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -280,23 +282,57 @@ def _link_escapes(member_name: str, target: str, relative_to_member: bool) -> bo
     return resolved == ".." or resolved.startswith("../")
 
 
+# (#261) What the member headers of one tar may take: long names, PAX records
+# and global records are read into memory (and copied to every member they
+# apply to), before any file of the archive is counted. 20,000 ordinary files
+# need about 10 to 40 MB of headers.
+MAX_MEMBER_HEADER_BYTES = 1024 * 1024
+MAX_HEADER_BYTES = 50 * 1024 * 1024
+MAX_HEADER_RECORDS = 1_000_000
+# (#261) A zip file is found by its end record, which pip looks for in the
+# last 65,557 bytes of any file: the record (22 bytes) and a comment (up to
+# 65,535). Searched for directly: Python's own zipfile.is_zipfile differs
+# between versions, and the host's isn't the image's.
+ZIP_END_RECORD = b"PK\x05\x06"
+ZIP_END_BYTES = 65_535 + 22
+CHUNK_BYTES = 1024 * 1024
+
+
 def check_archive(path: Path) -> None:
     """Refuse an archive that would be unsafe to unpack; ScanError (INCOMPLETE) says why.
+
+    What the file must be decides how it is read (#261), never its content: a
+    .whl is a zip; anything else (source.tar, an npm .tgz, the npm cache's
+    content files) is a tar, plain or gzip. A tar that can also be read as a
+    zip is refused.
 
     Only the member HEADERS are read (names, types, sizes); nothing is ever
     written to disk. A member is refused if it is absolute or has a ".."
     component, is a symlink or hardlink leading outside the archive, or is a
     device or fifo; the whole archive is refused past MAX_ARCHIVE_FILES members
-    or MAX_ARCHIVE_BYTES uncompressed. Wheels and zips (.whl, .zip) and npm
-    tarballs (.tgz, and the npm cache's content files, which are tgz too).
+    or MAX_ARCHIVE_BYTES uncompressed. Tars have more rules: see _check_tar.
     """
     try:
-        if zipfile.is_zipfile(path):
+        if path.suffix == ".whl":
             _check_zip(path)
         else:
+            _check_not_a_zip(path)
             _check_tar(path)
-    except (OSError, EOFError, tarfile.TarError, zipfile.BadZipFile, ValueError) as exc:
+    except (OSError, EOFError, tarfile.TarError, zipfile.BadZipFile, zlib.error, ValueError,
+            RecursionError) as exc:  # RecursionError: too many headers in a row
         raise ScanError(f"unsafe archive {path.name}: can't be read ({exc})") from None
+
+
+def _check_not_a_zip(path: Path) -> None:
+    """(#261) A tar that ends like a zip file is refused: one program would
+    install the tar's files, another the zip's. This also refuses an honest
+    tar with a zip-format file (.zip, .docx, .jar, ...) near its end."""
+    with open(path, "rb") as f:
+        f.seek(0, os.SEEK_END)
+        f.seek(max(0, f.tell() - ZIP_END_BYTES))
+        if ZIP_END_RECORD in f.read():
+            raise ScanError(f"unsafe archive {path.name}: it can also be read as a zip file, and tools "
+                            "could install different contents; not installed")
 
 
 def _refuse(path: Path, member: str, why: str) -> ScanError:
@@ -332,30 +368,212 @@ def _check_zip(path: Path) -> None:
                                 "uncompressed; not installed")
 
 
+class _TarReader:
+    """(#261) The file tarfile reads a tar through: forward only, with limits.
+
+    tarfile reads headers with read() and skips a member's content with
+    seek(), so what goes through read() is header data. Every byte counts
+    towards MAX_ARCHIVE_BYTES, the skipped ones too. Only the headers of the
+    current member are kept (`blocks`, for _own_headers).
+    """
+
+    def __init__(self, raw, name: str):
+        self.raw, self.name = raw, name  # `raw`: the uncompressed bytes
+        self.position = 0
+        self.member_headers = self.all_headers = 0  # bytes
+        self.blocks: list[bytes] = []
+
+    def next_member(self) -> None:
+        """The headers read from here on belong to the next member."""
+        self.member_headers, self.blocks = 0, []
+
+    def tell(self) -> int:
+        return self.position
+
+    def _next(self, size: int) -> bytes:
+        data = self.raw.read(size)
+        self.position += len(data)
+        if self.position > MAX_ARCHIVE_BYTES:
+            raise ScanError(f"unsafe archive {self.name}: more than {MAX_ARCHIVE_BYTES // 2**20} MB "
+                            "uncompressed; not installed")
+        return data
+
+    def read(self, size: int) -> bytes:
+        if size < 0:
+            raise ValueError("a negative size")
+        self.member_headers += size
+        self.all_headers += size
+        # Refused before anything is read: the size is the archive's own claim.
+        if self.member_headers > MAX_MEMBER_HEADER_BYTES or self.all_headers > MAX_HEADER_BYTES:
+            raise ScanError(f"unsafe archive {self.name}: its headers are too big; not installed")
+        data = self._next(size)
+        if size != 1:  # tarfile reads 1 byte to see that a member's content is all there
+            self.blocks.append(data)
+        return data
+
+    def seek(self, position: int) -> None:
+        if position < self.position:
+            raise ValueError("a member that starts before the end of the one before it")
+        while self.position < position:
+            if not self._next(min(CHUNK_BYTES, position - self.position)):
+                raise EOFError("unexpected end of data")
+
+    def rest_is_zero(self) -> bool:
+        """Read to the end of the file: is it only padding?"""
+        while data := self._next(CHUNK_BYTES):
+            if any(data):
+                return False
+        return True
+
+
 def _check_tar(path: Path) -> None:
-    total = files = 0
-    # "r:*" opens plain or compressed tar; members are read one header at a time,
-    # so a huge (or endless) archive is stopped at the limits below.
-    with tarfile.open(path, "r:*") as archive:
-        for member in archive:
-            files += 1
-            if files > MAX_ARCHIVE_FILES:
-                raise ScanError(f"unsafe archive {path.name}: more than {MAX_ARCHIVE_FILES} files; "
-                                "not installed")
-            why = _unsafe_name(member.name)
-            if why:
-                raise _refuse(path, member.name, why)
-            if member.issym() and _link_escapes(member.name, member.linkname, relative_to_member=True):
-                raise _refuse(path, member.name, f"a symlink leading outside the archive ({member.linkname})")
-            if member.islnk() and (_unsafe_name(member.linkname)
-                                   or _link_escapes(member.name, member.linkname, relative_to_member=False)):
-                raise _refuse(path, member.name, f"a hardlink leading outside the archive ({member.linkname})")
-            if member.isdev():  # character/block device or fifo
-                raise _refuse(path, member.name, "a device or fifo")
-            total += member.size
-            if total > MAX_ARCHIVE_BYTES:
-                raise ScanError(f"unsafe archive {path.name}: more than {MAX_ARCHIVE_BYTES // 2**20} MB "
-                                "uncompressed; not installed")
+    """check_archive for a tar, plain or gzip (what npm and `git archive` make).
+
+    (#261) Besides the rules for every archive, refused are:
+      - headers past the three limits above (_TarReader, MAX_HEADER_RECORDS)
+      - a member with extra headers in another order or form than real programs
+        write (_own_headers), and a global header that names or sizes every member
+      - anything but plain files, folders and links; and a member whose
+        fields don't fit its type (a link with content, a file with a link
+        target, a file with content whose name ends in "/"): programs that
+        unpack tars don't all read these the same way, and this check must
+        see what they see
+      - anything but zero padding after the last member
+    """
+    total = files = records = 0
+    with open(path, "rb") as f:
+        packed = f.read(2) == b"\x1f\x8b"
+        f.seek(0)
+        reader = _TarReader(gzip.GzipFile(fileobj=f) if packed else f, path.name)
+        with tarfile.open(fileobj=reader, mode="r:") as archive:
+            for member in archive:
+                files += 1
+                if files > MAX_ARCHIVE_FILES:
+                    raise ScanError(f"unsafe archive {path.name}: more than {MAX_ARCHIVE_FILES} files; "
+                                    "not installed")
+                records += len(member.pax_headers)
+                if records > MAX_HEADER_RECORDS:
+                    raise ScanError(f"unsafe archive {path.name}: its headers are too big; not installed")
+                if {"path", "linkpath", "size"} & archive.pax_headers.keys():
+                    raise ScanError(f"unsafe archive {path.name}: a global header gives one name or size to "
+                                    "every member; not installed")
+                names, targets, why = _own_headers(member, reader.blocks)
+                if why:
+                    raise _refuse(path, member.name, why)
+                for name in names:
+                    why = _unsafe_name(name)
+                    if why:
+                        raise _refuse(path, name, why)
+                    for target in targets if member.issym() or member.islnk() else []:
+                        if member.issym() and _link_escapes(name, target, relative_to_member=True):
+                            raise _refuse(path, name, f"a symlink leading outside the archive ({target})")
+                        if member.islnk() and (_unsafe_name(target)
+                                               or _link_escapes(name, target, relative_to_member=False)):
+                            raise _refuse(path, name, f"a hardlink leading outside the archive ({target})")
+                if member.isdev():  # character/block device or fifo
+                    raise _refuse(path, member.name, "a device or fifo")
+                why = _unusual_member(member, targets)
+                if why:
+                    raise _refuse(path, member.name, why)
+                total += member.size
+                if total > MAX_ARCHIVE_BYTES:
+                    raise ScanError(f"unsafe archive {path.name}: more than {MAX_ARCHIVE_BYTES // 2**20} MB "
+                                    "uncompressed; not installed")
+                reader.next_member()
+            # tarfile also stops, without an error, at a header it can't read:
+            # what it read after the last member must be zeros too.
+            if any(map(any, reader.blocks)) or not reader.rest_is_zero():
+                raise ScanError(f"unsafe archive {path.name}: data after its last member; not installed")
+
+
+def _field(block: bytes, start: int, end: int) -> str:
+    """A text field of a tar header: up to its first zero byte."""
+    return block[start:end].split(b"\0", 1)[0].decode("utf-8", "surrogateescape")
+
+
+# (#261) The kinds of extra headers before a member's own one, in the orders
+# that real programs write: "x" PAX records for this member, "g" for every
+# member after it, "L" and "K" a GNU long name and link target.
+EXTRA_HEADERS = (b"", b"x", b"g", b"gx", b"L", b"K", b"LK", b"KL")
+PAX_RECORD_RE = re.compile(rb"\d+ [^=]+=.*", re.DOTALL)
+
+
+def _whole_records(header: bytes, data: bytes) -> bool:
+    """(#261) Does an extra header hold only whole records? Nothing after the
+    size it gives, and no zero byte within it; for PAX, every line is one
+    record, "<its length> key=value"; for GNU, one name that isn't empty."""
+    size = tarfile.nti(header[124:136])
+    text, rest = data[:size], data[size:]
+    if header[156:157] in (b"L", b"K"):
+        text, lines = text.rstrip(b"\0"), []  # one name, ended by a zero byte
+        if not text:
+            return False
+    else:
+        *lines, last = text.split(b"\n")
+        if last:
+            return False
+    return (b"\0" not in text and not any(rest)
+            and all(PAX_RECORD_RE.fullmatch(line) and line.split(b" ")[0] == str(len(line) + 1).encode()
+                    for line in lines))
+
+
+def _own_headers(member: tarfile.TarInfo, blocks: list[bytes]) -> tuple[list[str], list[str], str | None]:
+    """(#261) (every name, every link target, why it is refused or None) that
+    one member's headers give.
+
+    A name that doesn't fit the member's own header is in an extra one before
+    it. Programs that unpack tars don't all read unusual ones the same way, so
+    extra headers may hold only whole records, in an order that real programs
+    write, and every name that is left must be harmless. `blocks`: what
+    tarfile read for this member, a header and then its data for each extra
+    header, and last the member's own header.
+    """
+    extra = list(zip(blocks[:-1:2], blocks[1:-1:2]))  # (header, data)
+    kinds = b"".join(header[156:157] for header, _ in extra)
+    size = member.pax_headers.get("size", "0")
+    if (kinds not in EXTRA_HEADERS or not all(_whole_records(*pair) for pair in extra)
+            or not (size.isascii() and size.isdigit())):
+        return [], [], "described by extra headers that programs read differently"
+    if not member.name:
+        return [], [], "a member without a name"
+    pax_name, pax_target = member.pax_headers.get("path"), member.pax_headers.get("linkpath")
+    names, targets, own = [member.name], [member.linkname], blocks[-1]
+    if pax_name:
+        names.append(pax_name)
+    elif b"L" not in kinds:
+        # The header's name field, after its prefix field if there is one.
+        # Only the POSIX format has that field: in any other, some programs
+        # use it and some don't, so the name alone counts too.
+        own_name, prefix = _field(own, 0, 100), _field(own, 345, 500)
+        names.append(f"{prefix}/{own_name}" if prefix else own_name)
+        if own[257:265] != b"ustar\x0000":
+            names.append(own_name)
+    if pax_target:
+        targets.append(pax_target)
+    elif b"K" not in kinds:
+        targets.append(_field(own, 157, 257))
+    return names, targets, None
+
+
+def _unusual_member(member: tarfile.TarInfo, targets: list[str]) -> str | None:
+    """(#261) Why a member isn't a plain file, folder or link whose fields fit
+    its type, or None (see _check_tar)."""
+    plain = member.type in (tarfile.REGTYPE, tarfile.AREGTYPE)
+    if not (plain or member.isdir() or member.issym() or member.islnk()):
+        return "neither a file, a folder nor a link"
+    if member.issparse() or any(key.startswith("GNU.sparse") for key in member.pax_headers):
+        return "a sparse file"
+    if member.size < 0:
+        return "a member with a negative size"
+    if (member.issym() or member.islnk()) and member.size:
+        return "a link with content"
+    if (plain or member.isdir()) and any(targets):
+        return "a file or folder with a link target"
+    # tarfile drops a final "/" from a PAX path, so look at the record too.
+    if plain and member.size and (member.name.endswith("/")
+                                  or member.pax_headers.get("path", "").endswith("/")):
+        return 'a file with content whose name ends in "/"'
+    return None
 
 
 def _read_member(data, name: str) -> bytes:

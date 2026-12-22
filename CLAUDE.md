@@ -36,7 +36,17 @@ Sandglass runs an MCP server in a sandbox, records what it actually does
   - the host-side archive checks in `sandglass/scan.py` (#133): `check_archive`
     on every downloaded file before anything reads it, its limits
     (`MAX_ARCHIVE_BYTES` 500 MB, `MAX_ARCHIVE_FILES` 20,000), and
-    `--ignore-scripts` on every npm command run on the host
+    `--ignore-scripts` on every npm command run on the host; and (#261) the
+    format by file kind, never by content (a `.whl` is a zip, everything else
+    a tar), a tar that can also be read as a zip refused (`_check_not_a_zip`),
+    and the tar rules of `_check_tar`: headers at most
+    `MAX_MEMBER_HEADER_BYTES` 1 MB per member, `MAX_HEADER_BYTES` 50 MB and
+    `MAX_HEADER_RECORDS` 1,000,000 in all, the 500 MB counting every byte of
+    the tar, only plain files, folders and links whose header fits their type
+    (`_unusual_member`), extra headers only in the orders of `EXTRA_HEADERS`
+    and with whole records only (`_own_headers`, `_whole_records`), every name
+    and link target they give checked, no global name or size, only zero
+    padding after the last member
   - every `EXPECTED_POLICY_RUNS` entry in `scripts/check_fixtures.py` (the
     policy, verdict and exact violations of aws_credentials_server and
     symlink_escape_server under policies/templates/no_network.v1.yaml), and the `read_deny: [/home, /root]`
@@ -75,7 +85,10 @@ Sandglass runs an MCP server in a sandbox, records what it actually does
   - the same filter for the install phase and the npm download container
     (#155): `filter_then_exec` (`--filter-then-exec`, an argv list, never a
     shell string) as the first program strace runs in the install, and in
-    front of npm in the download container (`sandbox.filtered`); EPERM also
+    front of npm in the download container (`sandbox.filtered`); there and in
+    the clone container as `--filter-or-stop` (#268: npm or git never starts
+    unless both self-test calls were refused with EPERM; exit code
+    `FILTER_INACTIVE_EXIT` 96); EPERM also
     for pidfd_getfd, unshare, setns and userfaultfd; compare.py's install
     rules (a missing or failed install self-test is INCOMPLETE "syscall
     filter not active during install"); and every `EXPECTED_OLD_DOCKER_SCANS`
@@ -258,9 +271,15 @@ Sandglass runs an MCP server in a sandbox, records what it actually does
     the npm download container's hardening, only the scan's temp folder
     mounted, behind `filtered`; `GIT_CLONE_SCRIPT` in `sandglass/scan.py`:
     URL and commit only as "$1" "$2", no hooks, submodules or system/global
-    git config, the fetched commit must equal the requested one); the host
+    git config, the fetched commit must equal the requested one; `--ulimit
+    fsize` at `GIT_CLONE_MAX_FILE_BYTES`, 501 MB, #261); the host
     runs `check_archive` on source.tar before reading pyproject.toml and
     never passes a requirement string to pip unparsed
+  - every `EXPECTED_GIT_ARCHIVE_SCANS` entry in `scripts/check_fixtures.py`
+    (#261: github:sandglass-test/zip-last-repo INCOMPLETE "it can also be
+    read as a zip file"; github:sandglass-test/notes-repo INCOMPLETE "File too
+    large" with the clone's file size limit lowered to 8 KB, test code only;
+    no violations, nothing installed)
   - every `EXPECTED_NPM_GIT_SCANS` entry in `scripts/check_fixtures.py`, with
     `NPM_GIT_OUTPUT` (#215: github:sandglass-test/notes-npm-repo CLEAN;
     github:sandglass-test/install-peek-npm-repo VIOLATIONS, exactly its
@@ -334,8 +353,11 @@ Sandglass runs an MCP server in a sandbox, records what it actually does
     `sandglass/inputs.py` (`check_proposal`: the tool's schema, then
     `unsafe_string_reason`, then the fixed list of `allowed_sample_paths`; a
     refused proposal is never sent and its values never shown; only fixed
-    refusal reasons); and proposals never change the verdict code: the
-    normal scan alone decides the verdict and exit code
+    refusal reasons; unsafe characters by text.py's `is_unsafe`; each check in
+    one child process, `PROPOSAL_CHECK_SECONDS` 5 per proposal and
+    `MAX_PROPOSAL_SECONDS_PER_RUN` 120, past which it is refused, #261); and
+    proposals never change the verdict code: the normal scan alone decides
+    the verdict and exit code
   - every `EXPECTED_CLAIMS` entry in `scripts/check_fixtures.py`, with
     `CLAIMS_FIXTURE` (#207: npm:sandglass-test-postmark@2.0.0 with
     `tests/data/claims/postmark.json` under listed_domains_only.v1 still

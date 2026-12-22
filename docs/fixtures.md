@@ -103,6 +103,7 @@ comes from. The exact expectations are in the script.
 | `EXPECTED_URL_DEPENDENCIES` | 6 | our own npm packages (and one npm repository) with a dependency at a URL or in a git repository (#267): INCOMPLETE, `refused dependency: npm wanted to ...`, and a second local server that logs no request from npm |
 | `EXPECTED_PLATFORM_SCANS` | 1 | our own npm package with an optional macOS-only dependency, which depends on another package (#282): CLEAN, and the report lists the macOS-only one as not downloaded |
 | `EXPECTED_GIT_SCANS` | 3 | `sandglass scan github:` of our own bare test repositories through the clone container, no network (#190): clean, a build step that reads the decoy credentials (install phase), a commit not in the repository |
+| `EXPECTED_GIT_ARCHIVE_SCANS` | 2 | git repositories refused before anything is installed (#261), both INCOMPLETE: a clean server whose last file is a small zip (`also be read as a zip file`), and the clean `notes-repo` with the clone container's file size limit lowered to 8 KB (`File too large`) |
 | `EXPECTED_NPM_GIT_SCANS` | 3 | `sandglass scan github:` of our own npm test repositories (#215): clean, an npm `install` script that reads the decoy credentials (install phase), and one with a dependency on `sandglass-test-notes@1.0.0` |
 | `EXPECTED_TIMEOUTS` | 1 | a tool that hangs: timed out, the next tool still runs |
 | `EXPECTED_RUNTIME` | 2 | harmless runtime noise (CLEAN) and the step past each (VIOLATIONS) |

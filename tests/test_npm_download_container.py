@@ -55,7 +55,8 @@ def test_npm_runs_with_ignore_scripts(tmp_path):
     args = _args(tmp_path)
     command = args[args.index("download") + 1:]
     # (#155) npm runs through Sandglass's syscall filter, as an argv list.
-    assert command[:4] == sandbox.filtered([])
+    # (#268) and doesn't start if that filter isn't active.
+    assert command[:4] == sandbox.filtered([], or_stop=True)
     npm = command[4:]
     assert npm[:2] == ["npm", "install"] and "--ignore-scripts" in npm
     assert "--no-audit" in npm and "--no-fund" in npm
