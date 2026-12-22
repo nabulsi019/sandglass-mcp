@@ -148,6 +148,11 @@ Sandglass runs an MCP server in a sandbox, records what it actually does
     both depths: quick with tools "not called" in its coverage summary, deep
     with every tool run; test-only budgets), and `tests/test_quick_unchanged.py`
     (the quick scan's frozen docker arguments, MCP messages and budget)
+  - every `EXPECTED_TOOL_PAGES` entry in `scripts/check_fixtures.py` (#258:
+    second_page_server VIOLATIONS under no_network.v1, exactly the read of
+    the decoy credentials by the tool on the second `tools/list` page, both
+    tools "ran"), and compare.py's rule for it (a tool list that stopped
+    early, `tools_not_listed`, is INCOMPLETE)
   - every `EXPECTED_SAMPLE_FILES` entry in `scripts/check_fixtures.py`
     (#171: sample_reader_server quick CLEAN with "3 of 3 tools returned
     errors" and deep CLEAN under no_network.v1; deep VIOLATIONS under
