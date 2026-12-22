@@ -199,7 +199,7 @@ def test_a_lockfile_dependency_on_a_local_path_stops_the_scan(tmp_path):
                          "node_modules/evil": {"resolved": "file:../../home/me", "link": True}}}
     (tmp_path / "project" / "package-lock.json").write_text(__import__("json").dumps(lock))
     with pytest.raises(ScanError, match="points at a local path"):
-        scan._cache_tarballs(parse_spec("npm:pkg@1.0.0"), tmp_path)
+        scan._cache_tarballs(parse_spec("npm:pkg@1.0.0"), tmp_path, "x86_64-linux-gnu")
 
 
 def test_every_downloaded_wheel_is_checked(registry, tmp_path, monkeypatch):

@@ -134,6 +134,8 @@ class Prepared:
     entries: dict[str, str] = field(default_factory=dict)  # entry name -> path inside the container
     artifact: Path | None = None   # the package's own file (wheel / tarball): its hash is checked (#21)
     labels: dict[Path, str] = field(default_factory=dict)  # name to show for a file (npm cache names are hashes)
+    # (#282) optional npm dependencies for another platform: in the lockfile, but npm didn't download them
+    not_downloaded: list[str] = field(default_factory=list)
     commit: str | None = None  # (#190) github: the commit the clone container fetched (commit.txt)
     repo_type: str | None = None       # (#215) github: "python" or "npm"
     repo_type_text: str | None = None  # (#215) github: the repository type, as the report says it
@@ -194,7 +196,7 @@ def download(spec: PackageSpec, folder: Path, multiarch: str,
         return _download_pypi(spec, folder, multiarch, registry_dir)
     if spec.ecosystem == "github":
         return _download_github(spec, folder, multiarch, registry_dir)
-    return _download_npm(spec, folder, registry_dir)
+    return _download_npm(spec, folder, multiarch, registry_dir)
 
 
 def _run_host(command: list[str], what: str, cwd: Path | None = None) -> None:
@@ -571,12 +573,13 @@ def npm_tarball_name(name: str, version: str) -> str:
     return f"{name.lstrip('@').replace('/', '-')}-{version}.tgz"
 
 
-def _download_npm(spec, folder, registry_dir) -> Prepared:
+def _download_npm(spec, folder, multiarch, registry_dir) -> Prepared:
     """Fill folder/ with project/package.json (+ lockfile), npm-cache/ and, for a
     local registry, the tarball. Install scripts never run on the host."""
     project = folder / "project"
     # A neutral name (#159): this package.json ends up in /package, readable by the server.
     manifest = {"name": "mcp-scan", "version": "0.0.0", "private": True}
+    not_downloaded = []
 
     if registry_dir is not None:
         # A local test package: no registry, no npm, no download container.
@@ -601,7 +604,7 @@ def _download_npm(spec, folder, registry_dir) -> Prepared:
         # made. Other users can't write anywhere in the folder.
         folder.chmod(0o2775)
         _run_download_container(*npm_download_container_command(spec, folder))
-        files, labels, artifact = _cache_tarballs(spec, folder)
+        files, labels, artifact, not_downloaded = _cache_tarballs(spec, folder, multiarch)
         for tarball in files:  # the package and every dependency (#133)
             try:
                 check_archive(tarball)
@@ -615,7 +618,7 @@ def _download_npm(spec, folder, registry_dir) -> Prepared:
         raise ScanError(f"the downloaded package.json says {package_json.get('name')}@"
                         f"{package_json.get('version')}, not {spec.name}@{spec.version}")
     entries = _npm_entries(spec.name, _npm_bins(spec, package_json))
-    return Prepared(spec, folder, files, entries, artifact=artifact, labels=labels)
+    return Prepared(spec, folder, files, entries, artifact=artifact, labels=labels, not_downloaded=not_downloaded)
 
 
 def _npm_entries(package_name: str, bins: dict[str, str]) -> dict[str, str]:
@@ -631,22 +634,25 @@ def _npm_entries(package_name: str, bins: dict[str, str]) -> dict[str, str]:
     return entries
 
 
-def _cache_tarballs(spec: PackageSpec, folder: Path) -> tuple[list[Path], dict[Path, str], Path]:
+def _cache_tarballs(spec: PackageSpec, folder: Path,
+                    multiarch: str) -> tuple[list[Path], dict[Path, str], Path, list[str]]:
     """The tarballs npm put in the cache (_lock_tarballs), and the package's own one.
-    Returns (files, their names to show, the package's own tarball)."""
-    files, labels, packages = _lock_tarballs(folder)
+    Returns (files, their names to show, the package's own tarball, the names
+    of the packages npm didn't download)."""
+    files, labels, packages, not_downloaded = _lock_tarballs(folder, multiarch)
     info = packages.get(f"node_modules/{spec.name}")
     if not isinstance(info, dict) or "integrity" not in info:
         raise ScanError(f"the lockfile doesn't list {spec.name}")
-    return files, labels, cache_content_path(folder / "npm-cache", info["integrity"])
+    return files, labels, cache_content_path(folder / "npm-cache", info["integrity"]), not_downloaded
 
 
-def _lock_tarballs(folder: Path) -> tuple[list[Path], dict[Path, str], dict]:
+def _lock_tarballs(folder: Path, multiarch: str) -> tuple[list[Path], dict[Path, str], dict, list[str]]:
     """The tarballs npm put in the cache, found through the lockfile.
 
     npm's cache (cacache) stores each tarball under its own hash, so the
     lockfile's "integrity" of every package says where it is. Returns (files,
-    their names to show, the lockfile's "packages").
+    their names to show, the lockfile's "packages", the names of the optional
+    packages for another platform, which npm didn't download: #282).
     """
     lock_path = folder / "project" / "package-lock.json"
     # The download container wrote this folder (#138): plain files only, never
@@ -655,7 +661,7 @@ def _lock_tarballs(folder: Path) -> tuple[list[Path], dict[Path, str], dict]:
         raise ScanError("the npm download left no package-lock.json (a plain file)")
     lock = json.loads(lock_path.read_text(encoding="utf-8"))
     packages = lock.get("packages", {})
-    files, labels = [], {}
+    files, labels, not_downloaded = [], {}, []
     for key, info in sorted(packages.items()):
         if not key:
             continue  # "" is the scan's own package.json
@@ -667,11 +673,46 @@ def _lock_tarballs(folder: Path) -> tuple[list[Path], dict[Path, str], dict]:
         if "integrity" not in info:
             continue  # part of its parent's tarball (inBundle)
         path = cache_content_path(folder / "npm-cache", info["integrity"])
+        if not os.path.lexists(path) and _for_another_platform(key, info, multiarch):
+            not_downloaded.append(f"{key.removeprefix('node_modules/')}@{info.get('version')}")
+            continue
         if not _plain_file_inside(path, folder):
             raise ScanError(f"{key} is not in the downloaded npm cache (as a plain file)")
         files.append(path)
         labels[path] = f"{key.removeprefix('node_modules/')}@{info.get('version')} (npm cache)"
-    return files, labels, packages
+    return files, labels, packages, not_downloaded
+
+
+# Node's names for the sandbox's processors (process.arch), by the first part
+# of its Debian multiarch triplet (sandbox.detect_multiarch).
+NODE_CPUS = {"x86_64": "x64", "aarch64": "arm64"}
+
+
+def _for_another_platform(key: str, info: dict, multiarch: str) -> bool:
+    """(#282) Whether npm leaves this lockfile entry out of the cache: it is
+    optional, and its "os" or "cpu" isn't the sandbox's (a prebuilt binary for
+    macOS, say). npm still downloads what such a package depends on. An
+    optional package for the sandbox's own platform is required: if its
+    download failed, the scan stays INCOMPLETE."""
+    cpu = NODE_CPUS.get(multiarch.split("-", 1)[0])
+    # Its name goes in the report: only plain package names and an exact version.
+    plain = (all(map(_npm_name_ok, key.removeprefix("node_modules/").split("/node_modules/")))
+             and NPM_VERSION_RE.fullmatch(str(info.get("version"))))
+    if info.get("optional") is not True or cpu is None or not plain:
+        return False
+    return not (_platform_matches("linux", info.get("os")) and _platform_matches(cpu, info.get("cpu")))
+
+
+def _platform_matches(ours: str, wanted) -> bool:
+    """npm's rule for "os" and "cpu": a list of names, or of "!name" for all but
+    those. Nothing, "any", or something that isn't such a list matches."""
+    if isinstance(wanted, str):
+        wanted = [wanted]
+    if not isinstance(wanted, list) or not all(isinstance(w, str) for w in wanted) or wanted in ([], ["any"]):
+        return True
+    if f"!{ours}" in wanted:
+        return False
+    return ours in wanted or all(w.startswith("!") for w in wanted)
 
 
 def _check_lock_entry(key: str, info: dict) -> None:
@@ -898,7 +939,7 @@ def _download_github(spec, folder, multiarch, registry_dir) -> Prepared:
     check_archive(tar)  # before anything reads it (#133)
     repo_type, repo_type_text = _repo_type(tar)
     if repo_type == "npm":  # (#215)
-        prepared = _prepare_npm_repo(spec, folder, tar, registry_dir)
+        prepared = _prepare_npm_repo(spec, folder, tar, multiarch, registry_dir)
         prepared.commit, prepared.repo_type_text = commit, repo_type_text
         return prepared
     pyproject = _pyproject_from_tar(tar)
@@ -1101,7 +1142,8 @@ def npm_requirements(package_json: dict) -> dict[str, str]:
     return dict(dependencies)
 
 
-def _prepare_npm_repo(spec: PackageSpec, folder: Path, tar: Path, registry_dir: Path | None) -> Prepared:
+def _prepare_npm_repo(spec: PackageSpec, folder: Path, tar: Path, multiarch: str,
+                      registry_dir: Path | None) -> Prepared:
     """(#215) An npm repository, after the clone: its dependencies through the
     npm download container (as for an npm package, #138: --ignore-scripts,
     npm never runs on the host), then the scan's project/package.json,
@@ -1121,7 +1163,7 @@ def _prepare_npm_repo(spec: PackageSpec, folder: Path, tar: Path, registry_dir: 
             raise ScanError(f"refused bin name in package.json: {bin_name!r} is not a plain file name; "
                             "not installed")
     entries = _npm_entries(name, bins)
-    project, files, labels, versions = folder / "project", [tar], {}, {}
+    project, files, labels, versions, not_downloaded = folder / "project", [tar], {}, {}, []
     if requirements:
         if registry_dir is not None and NPM_DOWNLOAD_REGISTRY is None:
             # Our own test repositories: their dependencies must come from a
@@ -1137,7 +1179,7 @@ def _prepare_npm_repo(spec: PackageSpec, folder: Path, tar: Path, registry_dir: 
         if not _plain_file_inside(tar, folder) or sha256_hex(tar) != before:
             raise ScanError(f"unsafe archive {GIT_SOURCE_TAR}: it changed while the npm download container "
                             "downloaded the dependencies; not installed")
-        cached, labels, packages = _lock_tarballs(folder)
+        cached, labels, packages, not_downloaded = _lock_tarballs(folder, multiarch)
         for tarball in cached:  # every dependency, before anything reads it (#133)
             try:
                 check_archive(tarball)
@@ -1170,7 +1212,8 @@ def _prepare_npm_repo(spec: PackageSpec, folder: Path, tar: Path, registry_dir: 
         (project / "package.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     except OSError as exc:
         raise ScanError(f"could not write the scan's package.json ({exc}); not installed") from None
-    return Prepared(spec, folder, files, entries, artifact=tar, labels=labels, repo_type="npm")
+    return Prepared(spec, folder, files, entries, artifact=tar, labels=labels, repo_type="npm",
+                    not_downloaded=not_downloaded)
 
 
 def runtime_for_prepared(prepared: Prepared) -> str:

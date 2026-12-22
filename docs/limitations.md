@@ -191,6 +191,10 @@ got.
   and starting programs, not UDP or a bare DNS lookup. If Docker is set up
   to give containers a proxy, npm scans are INCOMPLETE: the proxy isn't the
   registry.
+- **Optional npm dependencies for another platform aren't scanned** (#282).
+  A package's macOS or Windows binary, or the one for another processor, is
+  only listed in the report as not downloaded. The scan says nothing about
+  what the package does there.
 
 - **Git repositories, v1** (#190): Python repositories (a
   `pyproject.toml` with a `[build-system]` at the root), from GitHub, at a

@@ -273,6 +273,15 @@ def test_every_url_dependency_scan_is_protected():
             f"EXPECTED_URL_DEPENDENCIES entry {package} is not in CLAUDE.md's protected items"
 
 
+def test_every_other_platform_scan_is_protected():
+    # (#282) an optional dependency for another platform, listed as not downloaded.
+    for item in ("`EXPECTED_PLATFORM_SCANS`", "`_for_another_platform`"):
+        assert item in PROTECTED, f"{item!r} is not in CLAUDE.md's protected items"
+    for package, (_, _, left_out) in check_fixtures.EXPECTED_PLATFORM_SCANS.items():
+        for name in [package, *left_out]:
+            assert name.rsplit("@", 1)[0] in PROTECTED
+
+
 def test_every_proposed_input_fixture_is_protected():
     # (#206) the proposed-inputs fixture, its file, and the rules proposals pass.
     for item in ("`EXPECTED_PROPOSED_INPUTS`", "`test_servers/proposed_input_server.inputs.json`",

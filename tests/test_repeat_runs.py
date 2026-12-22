@@ -207,7 +207,7 @@ def test_one_download_per_deep_scan(monkeypatch, tmp_path):
 
     def download(*args):
         calls["download"] += 1
-        return object()
+        return scan.Prepared(scan.parse_spec("npm:x@1.0.0"), Path("unused"))
 
     def install(*args):
         calls["install"] += 1

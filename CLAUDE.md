@@ -97,6 +97,11 @@ Sandglass runs an MCP server in a sandbox, records what it actually does
     git; anything else ends npm with exit code 97), written before npm (`&&`)
     and loaded through NODE_OPTIONS, and `_check_lock_entry` (every lockfile
     entry comes from the registry's host and has an integrity, or is bundled)
+  - every `EXPECTED_PLATFORM_SCANS` entry in `scripts/check_fixtures.py`
+    (#282: npm:sandglass-test-platform-dep CLEAN, its report listing exactly
+    sandglass-test-darwin-only as not downloaded), and
+    `_for_another_platform` in `sandglass/scan.py`: only an optional lockfile
+    entry for another platform may be missing from the npm cache
   - every `EXPECTED_TIMEOUTS` entry in `scripts/check_fixtures.py` (#140:
     hanging_tool_server CLEAN under notes_readonly, with `hang` timed out,
     `read_note` ran, and the report saying Sandglass stopped the server; run

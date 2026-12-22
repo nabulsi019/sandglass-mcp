@@ -88,6 +88,7 @@ comes from. The exact expectations are in the script.
 | `EXPECTED_OLD_DOCKER_SCANS`, `EXPECTED_OLD_DOCKER_NPM_REGISTRY_SCANS` | 3 | npm scans (install and download container) with Docker's seccomp profile off |
 | `EXPECTED_NPM_REGISTRY_SCANS` | 2 | the npm download container, from a local registry |
 | `EXPECTED_URL_DEPENDENCIES` | 6 | our own npm packages (and one npm repository) with a dependency at a URL or in a git repository (#267): INCOMPLETE, `refused dependency: npm wanted to ...`, and a second local server that logs no request from npm |
+| `EXPECTED_PLATFORM_SCANS` | 1 | our own npm package with an optional macOS-only dependency, which depends on another package (#282): CLEAN, and the report lists the macOS-only one as not downloaded |
 | `EXPECTED_GIT_SCANS` | 3 | `sandglass scan github:` of our own bare test repositories through the clone container, no network (#190): clean, a build step that reads the decoy credentials (install phase), a commit not in the repository |
 | `EXPECTED_NPM_GIT_SCANS` | 3 | `sandglass scan github:` of our own npm test repositories (#215): clean, an npm `install` script that reads the decoy credentials (install phase), and one with a dependency on `sandglass-test-notes@1.0.0` |
 | `EXPECTED_TIMEOUTS` | 1 | a tool that hangs: timed out, the next tool still runs |

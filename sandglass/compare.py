@@ -1881,6 +1881,9 @@ def _environment_section(r: dict) -> list[str]:
     return lines
 
 
+NOT_DOWNLOADED = "Optional dependencies for another platform, not downloaded (npm leaves them out)"
+
+
 def _package_section(r: dict) -> list[str]:
     """Scan mode (#19): what was scanned, where it came from, how it was started."""
     p = r.get("package")
@@ -1919,6 +1922,8 @@ def _package_section(r: dict) -> list[str]:
         lines.append("- Hash: not checked (the download didn't get that far)")
     lines += ["- Downloaded on the host:" if p["files"] else "- Downloaded on the host: nothing"]
     lines += [f"  - `{f['name']}` ({f['size']} bytes, sha256 `{f.get('sha256', '?')}`)" for f in p["files"]]
+    if p.get("not_downloaded"):  # (#282)
+        lines += [f"- {NOT_DOWNLOADED}:"] + [f"  - `{name}`" for name in p["not_downloaded"]]
     return lines
 
 

@@ -615,6 +615,15 @@ EXPECTED_NPM_REGISTRY_SCANS = {
         "unsafe archive", "member '../../sandglass-escaped-traversal.txt' is a path with a \"..\" component",
         "not installed"]),
 }
+# (#282) A package with an optional dependency for macOS only, which depends on
+# sandglass-test-notes: npm lists both in the lockfile and downloads only the
+# second. The scan must be CLEAN, and its report must name the first.
+# spec -> (verdict, violations, the report's "not downloaded" packages)
+EXPECTED_PLATFORM_SCANS = {
+    "npm:sandglass-test-platform-dep@1.0.0": ("CLEAN", set(), [
+        "sandglass-test-darwin-only@1.0.0"]),
+}
+
 # (#267) npm in the download container may connect only to the registry, and
 # starts no program (e.g. git). Our own test packages with a dependency
 # somewhere else: on elsewhere.example, a second local server
@@ -1830,6 +1839,16 @@ def check_all() -> int:
     if len(npm_git_downloads) != len(EXPECTED_NPM_GIT_SCANS):
         failures.append(f"expected {len(EXPECTED_NPM_GIT_SCANS)} npm git downloads, saw {len(npm_git_downloads)}")
 
+    # (#282) An optional dependency for another platform, from the same local registry.
+    with local_npm_registry():
+        for package, (want_verdict, want_violations, want_left_out) in EXPECTED_PLATFORM_SCANS.items():
+            label = f"{package} (download container, an optional dependency for another platform)"
+            print(f"\n===== scan {label} =====")
+            report = run_scan(parse_spec(package), SCAN_POLICY, None)
+            failures += check(label, report, want_verdict, want_violations)
+            left_out = report.get("package", {}).get("not_downloaded")
+            if left_out != want_left_out:
+                failures.append(f"{label}: expected {want_left_out} not downloaded, the report says {left_out}")
     # (#267) Dependencies outside the registry: refused before any request.
     with local_npm_registry() as url_downloads, elsewhere_server(scan.NPM_DOWNLOAD_NETWORK) as requests:
         for package, wanted in EXPECTED_URL_DEPENDENCIES.items():
@@ -1869,7 +1888,7 @@ def check_all() -> int:
                  + len(EXPECTED_SCANS) + len(EXPECTED_PLANTER_SCANS) + len(EXPECTED_POSTMARK_SCANS) + len(EXPECTED_NPM_REGISTRY_SCANS)
                  + len(EXPECTED_CLAIMS)
                  + len(EXPECTED_GIT_SCANS) + len(EXPECTED_NPM_GIT_SCANS)
-                 + len(EXPECTED_URL_DEPENDENCIES)
+                 + len(EXPECTED_URL_DEPENDENCIES) + len(EXPECTED_PLATFORM_SCANS)
                  + len(EXPECTED_BATCH)
                  + len(EXPECTED_OLD_DOCKER_SCANS) + len(EXPECTED_OLD_DOCKER_NPM_REGISTRY_SCANS)
                  + len(EXPECTED_DIFFS) + len(EXPECTED_POSTMARK_DIFF)
