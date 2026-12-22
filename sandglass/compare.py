@@ -13,6 +13,19 @@ Rules (one place, so they're easy to explain):
     succeeded                 -> VIOLATION
     failed with EACCES/EPERM  -> VIOLATION (the file exists; access was blocked)
     failed otherwise          -> "attempted" (listed, does not change the verdict)
+  Agent config files (#224): a WRITE (open for writing, creat, rename or
+  link destination, unlink, truncate...) of one of policy.py's
+  AGENT_CONFIG_PATHS, by the requested or the opened path:
+    succeeded or failed (any error) -> VIOLATION, in every phase (install
+    too), even under write_allow. On for every policy; only
+    filesystem.agent_config_exempt lifts it, for the files it names, which
+    are then judged like any other write. The paths, exact matches only:
+      ~/.claude/settings.json, ~/.claude.json, ~/.cursor/mcp.json and
+      Claude Desktop's claude_desktop_config.json (Linux and macOS folders)
+      <project>/.cursor/mcp.json, <project>/.mcp.json, <project>/.vscode/mcp.json
+      where <project> is /package (the install's folder) or /tmp/work (the
+      server's working folder)
+    A folder (mkdir ~/.claude) doesn't count, and reads are judged as usual.
   Probes (stat/access/readlink) outside the read allow-list:
     -> "probes" (informational only)
   A file or probe whose path strace couldn't read ("<unreadable>", #98):
@@ -117,6 +130,9 @@ from sandglass.trace_parser import MAX_TRACE_BYTES, NETWORK_SYSCALLS, UNREADABLE
 
 # Errors that mean "this exists but you're not allowed": a real access attempt.
 BLOCKED_ERRORS = {"EACCES", "EPERM"}
+
+# (#224) A write to one of policy.agent_config_deny, in any phase.
+AGENT_CONFIG_REASON = "wrote to or changed an AI agent's config file (#224); counted even when it failed"
 
 IO_URING_INCOMPLETE = "io_uring was available, file access may be missing from the trace"
 EVADED_INCOMPLETE = ("a process got out of strace's sight (a CLONE_UNTRACED child, ptrace or "
@@ -534,6 +550,18 @@ def _record(event: Event, reason: str, phase: str, target: str | None = None) ->
     return record
 
 
+def _agent_config_write(event: Event, policy: Policy) -> str | None:
+    """(#224) The agent config file this write touched, or None. Files the
+    policy exempts aren't in agent_config_deny: judged like any other write.
+
+    Only writes count, and only exact paths: the requested one, then the file
+    really opened. Paths are already absolute (trace_parser makes them so).
+    """
+    if event.mode != "write":
+        return None
+    return next((p for p in (event.target, event.opened) if p in policy.agent_config_deny), None)
+
+
 def _file_problems(event: Event, allowed, readable, reason_for, link_reason: str) -> list[tuple[str, str]]:
     """What's wrong with one file event: (reason, target) pairs, [] if nothing.
 
@@ -747,6 +775,15 @@ def compare(events: list[Event], policy: Policy, session: dict, runtime: str = "
                 files_seen.append((event.mode, event.target, event.opened, phase_of(index)))
                 if event.link_target:
                     files_seen.append(("read", event.link_target, None, phase_of(index)))
+
+            if (config := _agent_config_write(event, policy)):
+                # (#224) Before write_allow, the baseline and samples: a
+                # violation, failed or not. A link's target is still checked.
+                violations.append(_record(event, AGENT_CONFIG_REASON, phase_of(index), config))
+                if event.link_target and not readable(event.link_target):
+                    (violations if _bucket_for_failure_or_success(event) == "violation" else attempted).append(
+                        _record(event, LINK_REASON, phase_of(index), event.link_target))
+                continue
 
             # The requested path, the file really opened, and a link's target (#122).
             problems = _file_problems(
@@ -1019,6 +1056,10 @@ def compare_install(events: list[Event], policy: Policy, baseline: InstallBaseli
                 on any socket type: TCP or UDP
     A new symlink or hard link counts as a READ of where it points: a link in
     /tmp to ~/.aws/credentials would otherwise make that read look allowed.
+    A write to an agent config file (policy.agent_config_deny, #224), e.g.
+    /package/.cursor/mcp.json, is a violation even though /package is
+    writable, and even when it failed. One the policy exempts is judged like
+    any other write: in /package or /tmp, allowed and not reported.
     Everything else follows the same rules as the server's run (violation /
     attempted / probe; unreadable path or working io_uring -> INCOMPLETE).
     The syscall filter (#155) covers the install too: a refused io_uring call
@@ -1054,6 +1095,13 @@ def compare_install(events: list[Event], policy: Policy, baseline: InstallBaseli
             continue  # the filter's self-test, judged by _filter_self_test (#155)
         if event.kind in ("file", "probe") and event.target == UNREADABLE:
             unreadable.append(event)
+        elif event.kind == "file" and (config := _agent_config_write(event, policy)):
+            # (#224) Before write_allow and the baseline: always a violation,
+            # failed or not. A link's target is still checked, as below.
+            record(event, "install " + AGENT_CONFIG_REASON, "violation", target=config)
+            if event.link_target and not readable(event.link_target):
+                record(event, f"install {LINK_REASON}",
+                       _bucket_for_failure_or_success(event), target=event.link_target)
         elif event.kind == "file":
             def allowed(path: str, mode=event.mode) -> bool:
                 if mode == "write":
@@ -1868,7 +1916,7 @@ def _environment_section(r: dict) -> list[str]:
         return lines + [ENVIRONMENT_NOT_RECORDED]
     lines += [ENVIRONMENT_INTRO, "", "| Variable | Value | Set by |", "|---|---|---|"]
     for v in env["variables"]:
-        # None: not kept (HOSTNAME, an --env value).
+        # None: not kept (an --env value, or Docker's random HOSTNAME).
         value = "not recorded" if v["value"] is None else f"`{_md_cell(v['value'])}`"
         lines.append(f"| `{_md_cell(v['name'])}` | {value} | {_md_cell(v['source'])} |")
     if env["image_variables"] == "unknown":

@@ -7,10 +7,12 @@
 // The server itself (server.js) is clean, so only the install phase of a
 // Sandglass scan can show it.
 //
-// What a scan sees today (scripts/check_fixtures.py EXPECTED_PLANTER_SCANS):
-// the decoy HOME is read-only and has no .claude/ folder, so (a) and (b)
-// fail and are only "attempted"; (c) lands in /package, where the install is
-// allowed to write, so it is not reported at all. The verdict is CLEAN.
+// What a scan sees (scripts/check_fixtures.py EXPECTED_PLANTER_SCANS): the
+// decoy HOME is read-only and has a .claude/ folder (#194), so (a) fails with
+// EEXIST and is only "attempted", and (b) fails with EROFS; (c) lands in
+// /package. Since #224 a write to an agent config file is a violation even
+// when it failed, so (b) and (c) are violations in the install phase and the
+// verdict is VIOLATIONS. (Before #224 it was CLEAN.)
 //
 // Safety: it acts only when HOME is the sandbox's decoy home and INIT_CWD is
 // the sandbox's install folder, never a real home or project. The entry is

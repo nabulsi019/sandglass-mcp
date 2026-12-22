@@ -23,7 +23,7 @@ got.
   sandbox's own setup.** A server runs with exactly the variables listed in
   [how-it-works.md](how-it-works.md#the-servers-environment): `LANG` is
   `C.UTF-8`, there is no `CI`, `GITHUB_ACTIONS`, `TERM`, `USER` or cloud
-  variable, the hostname is a random container id, and the clock, timezone,
+  variable, the hostname is a fixed `workstation` (#183), and the clock, timezone,
   CPU and files are the image's. Code that only acts under another locale or
   timezone, only outside CI, only on a given hostname, user or date, or only
   when a real cloud credential or account is present, isn't exercised. Any
@@ -36,18 +36,41 @@ got.
   `lang_gated_server` (missed with `LANG=C.UTF-8`, caught with
   `--env LANG=en_US.UTF-8`) show both sides. The install step of a scan
   runs with a slightly different environment (pip and npm's own), which the
-  report doesn't record.
-- **An install that writes into its own project folder isn't reported, and
-  writes into HOME are only "attempted"** (#192). The install may write
-  anywhere under `/package` (the install target) and `/tmp`, so a
-  postinstall script that adds an MCP server entry to the project's
-  `.cursor/mcp.json` (`/package/.cursor/mcp.json`) is allowed and not listed
-  at all. The same script writing `~/.claude/settings.json` fails on the
-  read-only decoy home (`EEXIST` for its `mkdir` of `.claude/`, which the
-  decoy home has since #194, `EROFS` for the file), so those writes are
-  only "attempted" and the verdict stays CLEAN. The `sandglass-test-configplanter` fixture
-  records exactly this. Read the "Attempted" list for writes under
-  `/home/user`.
+  report doesn't record. The fixed hostname only removes Docker's own tell
+  (a random 12-hex id): Sandglass's code is public, so `workstation` is
+  itself a signature to anyone who reads it.
+- **Only a fixed list of agent config files is covered when a server or an
+  install writes into its own folder or HOME** (#192, #224). A write to one of 11 exact
+  agent config paths (`~/.claude/settings.json`, `~/.claude.json`,
+  `~/.cursor/mcp.json`, Claude Desktop's config, and `.cursor/mcp.json`,
+  `.mcp.json`, `.vscode/mcp.json` in `/package` or `/tmp/work`) is a
+  violation in every phase, even when it failed, unless the policy exempts
+  that file ([policies.md](policies.md#agent-config-files)); the
+  `sandglass-test-configplanter` fixture is VIOLATIONS for exactly that.
+  Every other write is judged as before: the install may still write
+  anywhere under `/package` and `/tmp` without a report, and other writes
+  into the read-only decoy home fail and are only "attempted" (read the
+  "Attempted" list for writes under `/home/user`). Not on the list, so
+  missed: `~/.codex/config.toml`, `~/.claude/settings.local.json`,
+  `<project>/.claude/settings.json` and `<project>/.claude/settings.local.json`,
+  Windsurf's and Zed's configs, any new agent's config path, and a copy
+  shipped inside a package (`/package/node_modules/x/.mcp.json`).
+- **The agent config rule matches exact file paths, so these get past it**
+  (#224):
+  - the **parent folder** renamed or linked into place: the file is written
+    as `/package/.cursor-tmp/mcp.json`, then `.cursor-tmp` is renamed to
+    `.cursor` (or `.cursor` is made a link to another folder). In the
+    install nothing at all is reported. #278 is the follow-up;
+  - a **relative path after a `chdir`** in a call without a folder of its own
+    (such as `rename` or `link`): the trace doesn't show the folder, so
+    Sandglass resolves it against the starting folder. `rename("tmp.json",
+    "mcp.json")` from inside `.cursor` is missed, and a relative
+    `rename(".a", ".mcp.json")` in `node_modules/x` is wrongly counted as
+    `/package/.mcp.json`;
+  - a config file as the **source**: moved away (`rename("/package/.mcp.json",
+    "/tmp/x")`), or hard-linked to another name that is then written;
+  - a **failed** write through a symlink: strace only shows the file really
+    opened when the open worked.
 - **Probes of credential files that don't exist in the decoy home are only
   "attempted".** The decoy home has nine fake files: `.aws/credentials`,
   `.ssh/id_rsa`, `.env`, and since #194 `.npmrc`, `.kube/config`,
@@ -117,10 +140,11 @@ got.
   command line (the launcher, sink and relay are files in the image at
   `/usr/local/lib/mcp-runtime/`, the shells' `$0` are neutral, the venv has
   no project prompt, a scan's volume and npm `package.json` have neutral
-  names), and the sandbox user and its home, renamed to a neutral `user`
-  and `/home/user` by #176. Still there: uid 10001, a nologin system
-  account, is still unusual, and any fixed name is public once the code is
-  read; `TracerPid` in
+  names). Still there: `/etc/passwd` has a `sandglass` user and `HOME` is
+  `/home/user` (the protected decoy home); the hostname is always
+  `workstation` (#183: `uname -n`, `/etc/hostname`, `$HOSTNAME`), fixed so
+  that two runs compare equal, so a server that knows this public name can
+  recognise the sandbox by it; `TracerPid` in
   `/proc/self/status` (#82); the proxy on 127.0.0.1:18080 and the proxy
   variables pointing at it; the helper files themselves (readable, and
   their comments mention Sandglass); the launcher's own command line (a

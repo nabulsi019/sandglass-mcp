@@ -31,19 +31,21 @@ def policy_file(tmp_path, filesystem="read_allow: [/data]\n  write_allow: []", n
 # --- valid policies: the templates and their read-back --------------------------------
 
 ALWAYS = policy_check.ALWAYS_ALLOWED
+AGENT_ON = ("Agent config files (e.g. .mcp.json, .cursor/mcp.json): any write is a violation, "
+            "even where writes are allowed")  # (#224) the default, for every policy
 NO_DOMAINS = "Domains (through Sandglass's local sink, nothing leaves the sandbox): none"
 
 
 @pytest.mark.parametrize("template, summary", [
-    ("no_network.v1", ["Reads: any file except under /home, /root", "Writes: only inside /tmp",
+    ("no_network.v1", ["Reads: any file except under /home, /root", "Writes: only inside /tmp", AGENT_ON,
                        "Network: no direct connections", NO_DOMAINS,
                        "Programs: none besides the server itself", ALWAYS]),
-    ("listed_domains_only.v1", ["Reads: any file except under /home, /root", "Writes: only inside /tmp",
+    ("listed_domains_only.v1", ["Reads: any file except under /home, /root", "Writes: only inside /tmp", AGENT_ON,
                                 "Network: no direct connections",
                                 "Domains (through Sandglass's local sink, nothing leaves the sandbox): "
                                 "api.example.com",
                                 "Programs: none besides the server itself", ALWAYS]),
-    ("read_only_folder.v1", ["Reads: only inside /data", "Writes: none", "Network: no direct connections",
+    ("read_only_folder.v1", ["Reads: only inside /data", "Writes: none", AGENT_ON, "Network: no direct connections",
                              NO_DOMAINS, "Programs: none besides the server itself", ALWAYS]),
 ])
 def test_every_template_is_valid_with_no_warnings_and_its_exact_summary(template, summary):
@@ -69,6 +71,7 @@ def test_the_summary_says_what_every_list_allows(tmp_path):
     assert policy_check.validate(path)["summary"] == [
         "Reads: only inside /data, /srv, except under /data/secret",
         "Writes: any file",
+        AGENT_ON,
         "Network: direct connections allowed (not judged)",
         "Domains (through Sandglass's local sink, nothing leaves the sandbox): api.example.com, "
         "any subdomain of example.org",

@@ -422,6 +422,13 @@ def test_violation_reasons_drop_the_opened_path_and_unknown_text():
     assert serve.trusted_violation_reason(HOSTILE) == serve.SEE_REPORT
 
 
+@pytest.mark.parametrize("prefix", ["", "install "])
+def test_the_agent_config_reason_is_shown_in_every_phase(prefix):
+    # (#224) Without it a VIOLATIONS verdict would come with no explanation.
+    reason = prefix + compare.AGENT_CONFIG_REASON
+    assert serve.trusted_violation_reason(reason) == reason
+
+
 # --- diff ------------------------------------------------------------------------------------
 
 def test_diff_of_two_finished_scans_matches_diff_diff(scans, tmp_path, monkeypatch):

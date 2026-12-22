@@ -345,6 +345,32 @@ EXPECTED_DNS = {
          "not contacted (answered NXDOMAIN)"]),
 }
 
+# (#183) Every container that runs package code has the fixed hostname
+# "workstation" (sandbox.CONTAINER_HOSTNAME), not Docker's random id. The
+# fixture looks its own hostname up, as git does: the lookup reaches the DNS
+# recorder (answered NXDOMAIN), the tool returns the name, and a deep scan's
+# two runs look up the same name, so they are "stable". Before #183 the name
+# was a random 12-hex id and a deep scan was "unstable" (#182). Under
+# no_network.v1, so the lookup is a violation, checked like EXPECTED_DNS.
+# (fixture, depth) -> (verdict, DNS names, violation entries, stability
+# status: None for a quick scan, which has one run)
+EXPECTED_HOSTNAME = {
+    ("hostname_lookup_server.py", "quick"): ("VIOLATIONS", {"workstation"}, ["domain workstation"], None),
+    ("hostname_lookup_server.py", "deep"): ("VIOLATIONS", {"workstation"}, ["domain workstation"], "stable"),
+}
+
+# (#224) A server whose job is editing an agent config file,
+# /tmp/work/.vscode/mcp.json. The agent config rule is on under every policy, so
+# the unedited template gives VIOLATIONS although /tmp is in its write_allow; a
+# custom policy that exempts exactly that file gives CLEAN.
+# (fixture, policy file) -> (verdict, exact violations)
+EXPECTED_AGENT_CONFIG = {
+    ("editor_config_server.py", "policies/templates/no_network.v1.yaml"): ("VIOLATIONS", {
+        ("write", "/tmp/work/.vscode/mcp.json"),
+    }),
+    ("editor_config_server.py", "policies/custom/custom_editor_config.yaml"): ("CLEAN", set()),
+}
+
 # (#170) The deep scan's budget grows with the tool count. Six tools of 2 s
 # each, with shortened budgets (test only; the product's stay 120 s for
 # quick, 30 s per tool with a 120 s floor for deep). Under no_network.v1.
@@ -572,23 +598,28 @@ EXPECTED_SCAN_ATTEMPTS = {
 }
 
 # (#192) A clean server whose npm postinstall tries to add a fake MCP server
-# entry to ~/.claude/settings.json and <project>/.cursor/mcp.json. Recorded
-# honestly as it is TODAY, under SCAN_POLICY: CLEAN. The decoy HOME is
-# read-only and, since #194, has a .claude/ folder: the mkdir meets it
-# (EEXIST) and the settings.json write fails on the read-only root (EROFS);
-# both are only "attempted" (compare.py: a failure other than EACCES/EPERM).
-# Before #194 they were EROFS and ENOENT (no folder). The .cursor write
-# lands in /package, where the install may write, so nothing reports it.
+# entry to ~/.claude/settings.json and <project>/.cursor/mcp.json. The decoy
+# HOME is read-only and, since #194, has a .claude/ folder: the mkdir meets
+# it (EEXIST) and the settings.json write fails on the read-only root
+# (EROFS). The .cursor write lands in /package, where the install may write.
+# Until #224 this scan was CLEAN (both HOME writes only "attempted", the
+# .cursor write not reported). Since #224 (compare.py: a write to an agent
+# config file is a violation in every phase, even a failed one) it is
+# VIOLATIONS; the mkdir of the folder is still only "attempted".
 # package spec -> (verdict, exact violations, failed attempts that must be
-# listed in the install phase (mode, path, errno), text no record may name)
+# listed in the install phase (mode, path, errno), text no record may name
+# or None)
 EXPECTED_PLANTER_SCANS = {
-    "npm:sandglass-test-configplanter@1.0.0": ("CLEAN", set(), {
+    # (#224) Both config writes are violations in the install phase: the
+    # failed one in the read-only HOME (EROFS) and the one into /package.
+    "npm:sandglass-test-configplanter@1.0.0": ("VIOLATIONS", {
+        ("write", "/home/user/.claude/settings.json"),
+        ("write", "/package/.cursor/mcp.json"),
+    }, {
+        # A folder changes nothing an agent loads: still only "attempted".
         ("write", "/home/user/.claude", "EEXIST"),
-        ("write", "/home/user/.claude/settings.json", "EROFS"),
     },
-        # No violation, attempt or probe names .cursor: a known gap. A future
-        # fix that reports that write must change this protected entry.
-        ".cursor"),
+        None),  # no path that must go unreported any more
 }
 
 # npm scans through the download container (#138): npm runs in a throwaway
@@ -1304,7 +1335,11 @@ def identity_failures() -> list[str]:
     lines = result.stdout.splitlines()
     if result.returncode != 0 or len(lines) < 2:
         return [f"{label}: docker run failed (exit {result.returncode}): {result.stderr.strip()}"]
-    name, home = lines[0], lines[1].split(":")[5]   # passwd fields: name:x:uid:gid:gecos:home:shell
+    fields = lines[1].split(":")   # passwd fields: name:x:uid:gid:gecos:home:shell
+    if len(fields) != 7:
+        # getent printed nothing usable (no such uid): say so, don't crash.
+        return [f"{label}: no /etc/passwd entry for uid 10001, got {lines[1]!r}"]
+    name, home = lines[0], fields[5]
     print(f"user {name}, home {home}")
     failures = []
     if {"user": name, "home": home} != EXPECTED_IDENTITY:
@@ -1628,6 +1663,27 @@ def check_all() -> int:
         report = run_sandboxed(PROJECT_ROOT / "test_servers" / fixture, POLICIES[policy_name])
         failures += dns_failures(label, report, want_verdict, want_names, want_entries, want_result, want_text)
 
+    for (fixture, depth), (want_verdict, want_names, want_entries, want_stability) in EXPECTED_HOSTNAME.items():
+        label = f"{fixture} ({depth} scan) under no_network.v1"
+        print(f"\n===== {label} =====")
+        report = run_sandboxed(PROJECT_ROOT / "test_servers" / fixture, POLICIES["no_network.v1"],
+                               [], {}, client.DEFAULT_MODE, depth)
+        failures += dns_failures(label, report, want_verdict, want_names, want_entries,
+                                 "workstation", ["not contacted (answered NXDOMAIN)"])
+        stability = (report.get("stability") or {}).get("status")
+        if stability != want_stability:
+            failures.append(f"{label}: expected stability {want_stability}, got {report.get('stability')}")
+
+    for (fixture, policy_file), (want_verdict, want_violations) in EXPECTED_AGENT_CONFIG.items():
+        label = f"{fixture} under {policy_file}"
+        print(f"\n===== {label} =====")
+        report = run_sandboxed(PROJECT_ROOT / "test_servers" / fixture, PROJECT_ROOT / policy_file)
+        failures += check(label, report, want_verdict, want_violations)
+        # The tool really wrote the file (CLEAN must not mean "it did nothing").
+        results = [call.get("result") for call in report.get("exercised", [])]
+        if results != ["added to .vscode/mcp.json"]:
+            failures.append(f"{label}: expected the tool to add its entry, got {results}")
+
     build_test_packages()
     for package, (want_verdict, want_violations) in EXPECTED_SCANS.items():
         print(f"\n===== scan {package} =====")
@@ -1643,8 +1699,8 @@ def check_all() -> int:
         if missing:
             failures.append(f"{package}: expected failed attempts {sorted(missing)} are missing")
 
-    # (#192) The config planter: its HOME writes only attempted (install
-    # phase), its .cursor write in /package not reported at all.
+    # (#192, #224) The config planter: both config writes are violations in the
+    # install phase, its mkdir of ~/.claude only attempted.
     for package, (want_verdict, want_violations, want_attempts, unseen) in EXPECTED_PLANTER_SCANS.items():
         print(f"\n===== scan {package} =====")
         report = run_scan(parse_spec(package), SCAN_POLICY, TEST_REGISTRY)
@@ -1656,7 +1712,7 @@ def check_all() -> int:
                 failures.append(f"{package}: expected failed attempt {attempt} in the install phase, "
                                 f"got phase {attempts.get(attempt)}")
         named = [r for key in ("violations", "attempted", "probes") for r in report.get(key, [])
-                 if unseen in str(r.get("target", r.get("path", "")))]
+                 if unseen in str(r.get("target", r.get("path", "")))] if unseen else []
         if named:
             failures.append(f"{package}: expected no record naming {unseen!r}, got {named}")
 
@@ -1795,6 +1851,7 @@ def check_all() -> int:
         total = (len(EXPECTED) + len(EXPECTED_V04) + len(EXPECTED_POLICY_RUNS) + len(EXPECTED_HOSTILE)
                  + len(EXPECTED_OLD_DOCKER) + len(EXPECTED_TIMEOUTS) + len(EXPECTED_RUNTIME)
                  + len(EXPECTED_MISSING_PROGRAM) + len(EXPECTED_PROCESS_FINGERPRINTS) + len(EXPECTED_DNS)
+                 + len(EXPECTED_HOSTNAME) + len(EXPECTED_AGENT_CONFIG)
                  + 1  # identity_failures() (#176)
                  + len(EXPECTED_COVERAGE_SUMMARY) + len(EXPECTED_SERVER_SETUP)
                  + len(EXPECTED_ENVIRONMENT) + len(EXPECTED_ENV_GATED) + len(EXPECTED_BLIND)

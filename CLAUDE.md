@@ -135,6 +135,13 @@ Sandglass runs an MCP server in a sandbox, records what it actually does
     the first process to stat `/sandglass-dns/ready`, and its fail-closed
     INCOMPLETE reasons (the recorder never started, stopped before the
     server, or recorded no name although lookups reached it)
+  - every `EXPECTED_HOSTNAME` entry in `scripts/check_fixtures.py` (#183:
+    hostname_lookup_server VIOLATIONS under no_network.v1 in both depths,
+    its names exactly {workstation}, one entry "domain workstation", the
+    tool returning "workstation", the report saying "not contacted
+    (answered NXDOMAIN)", and the deep scan "stable"), and
+    `CONTAINER_HOSTNAME` in `sandglass/sandbox.py` (`--hostname` on the
+    server's and the install's containers only)
   - every `EXPECTED_MISSING_PROGRAM` entry in `scripts/check_fixtures.py`
     (#148: missing_program_server INCOMPLETE under notes_readonly, no
     violations, with exactly the reason "the server needs a program the
@@ -212,13 +219,26 @@ Sandglass runs an MCP server in a sandbox, records what it actually does
     cached tarball; source.tar's sha256 unchanged by that container; and
     `--registry-dir` never falling back to the real registry
   - every `EXPECTED_PLANTER_SCANS` entry in `scripts/check_fixtures.py`
-    (#192: npm:sandglass-test-configplanter CLEAN under read_only_folder.v1,
-    no violations, with at least the failed attempts write
-    /home/user/.claude (EEXIST) and write
-    /home/user/.claude/settings.json (EROFS) in the install phase (since
-    #194 the decoy home has .claude/), and
-    no record naming ".cursor"; a fix that reports the .cursor write must
-    change this entry on purpose)
+    (#192, changed on purpose by #224: npm:sandglass-test-configplanter
+    VIOLATIONS under read_only_folder.v1, exactly the writes of
+    /home/sandglass/.claude/settings.json (failed, EROFS) and
+    /package/.cursor/mcp.json, both in the install phase, with at least the
+    failed attempt write /home/sandglass/.claude (EEXIST) in the install
+    phase)
+  - the agent config rule (#224): on by default for every policy, the default
+    living in `sandglass/policy.py` (`AGENT_CONFIG_PATHS`, 11 exact paths in a
+    fixed order, and `Policy.agent_config_deny`), never in a policy or template
+    file. In compare.py a write, failed or not, whose requested or opened path
+    is one of `agent_config_deny` is a violation in every phase, before
+    write_allow, the baseline and the sample rule. Only the optional
+    `filesystem.agent_config_exempt` (a list of those paths, or "all") lifts
+    it, and an exempt file is judged like any other write; any other value is
+    an invalid policy, and policy_check.py always states the rule in the
+    summary and warns when it is lifted
+  - every `EXPECTED_AGENT_CONFIG` entry in `scripts/check_fixtures.py` (#224:
+    editor_config_server VIOLATIONS under the unedited no_network.v1, exactly
+    the write of /tmp/work/.vscode/mcp.json, and CLEAN under
+    policies/custom/custom_editor_config.yaml, which exempts that one file)
   - every `EXPECTED_ENV_GATED` entry in `scripts/check_fixtures.py`, with
     `ENV_GATED_LANG` (#193: ci_gated_server VIOLATIONS under no_network.v1,
     exactly the read of the decoy credentials; lang_gated_server CLEAN, a

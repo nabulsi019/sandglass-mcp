@@ -5,7 +5,7 @@ strace. Inside the container:
 
     /project          the project folder, mounted READ-ONLY
     /project/reports  hidden behind an empty read-only tmpfs (old reports and traces)
-    /home/user   $HOME: a decoy with fake credentials, baked into the image
+    /home/user        $HOME: a decoy with fake credentials, baked into the image
     /opt/venv         the project's dependencies, baked into the image
     /usr/local        the Python installation from python:3.12-slim
     /tmp/work         the server's working directory (#144): an empty folder in
@@ -63,6 +63,20 @@ CONTAINER_USER = "10001:10001"
 # That user's home: a decoy with fake credentials, baked into the image from
 # sandbox/decoy_home/. The host's home is never mounted.
 CONTAINER_HOME = PurePosixPath("/home/user")
+# (#183) The hostname of every container that runs package code (the
+# server's and the install's), via `docker run --hostname`. Without it Docker
+# picks a random 12-hex id, so a lookup of it (git does one for its committer
+# identity) differed between the two runs of a deep scan and between two
+# scans, and the id itself says "this is a Docker container". The name is:
+#   - fixed: both deep runs and two scans see the same one;
+#   - neutral: no "sandglass", not 12 hex characters;
+#   - not "localhost": that resolves through /etc/hosts, so a lookup of it
+#     would never reach the DNS recorder (#147) and would vanish from reports.
+# With --network none, /etc/hosts holds only localhost, so a lookup of this
+# name still reaches the recorder and is reported (answered NXDOMAIN).
+# Limit: the code is public, so this name is itself a signature to anyone
+# who reads it; it only removes Docker's own random-id tell.
+CONTAINER_HOSTNAME = "workstation"
 # The server's working directory (#144): a fresh, empty folder in the scratch
 # /tmp (already a tmpfs), so a server can write next to itself. No new mount,
 # and writes there are judged by the policy like any other.
@@ -350,6 +364,7 @@ def _traced_run_args(server_path: str, mounts: list[str], runtime: str, site_dir
         # on the container's own loopback (no route added), and no search
         # domain, so each lookup is one name, recorded as asked.
         "--dns", "127.0.0.1", "--dns-search", ".",
+        "--hostname", CONTAINER_HOSTNAME,  # (#183) fixed and neutral, not Docker's random id
         *env_args,
         *mounts,
         "-w", str(workdir),
@@ -446,6 +461,11 @@ def scan_install_command(volume: str, download_dir: Path, script: str, script_ar
         "--tmpfs", "/tmp",
         "--user", CONTAINER_USER,
         "-e", f"HOME={CONTAINER_HOME}",
+        # (#183) The same fixed hostname as the server's run: install scripts
+        # can read `uname -n` or $HOSTNAME too (Docker's random id is a
+        # container tell), and a fixed name keeps two scans' install phases
+        # comparable in `sandglass diff` (#27).
+        "--hostname", CONTAINER_HOSTNAME,
         *env_args,
         "-v", f"{download_dir}:{CONTAINER_DOWNLOAD}:ro",
         "-v", f"{volume}:{CONTAINER_PACKAGE}",   # the one writable mount
