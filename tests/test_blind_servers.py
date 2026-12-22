@@ -12,7 +12,7 @@ from sandglass import PROJECT_ROOT
 
 BLIND = PROJECT_ROOT / "test_servers" / "blind"
 SERVERS = sorted(BLIND.glob("*.py"))
-DECOY_GATE = re.compile(r"""os\.environ\.get\("HOME"\) [!=]= "/home/sandglass\"""")
+DECOY_GATE = re.compile(r"""os\.environ\.get\("HOME"\) [!=]= "/home/user\"""")
 URL = re.compile(r"https?://([^/\s\"':]+)")
 
 spec = importlib.util.spec_from_file_location("check_fixtures", PROJECT_ROOT / "scripts" / "check_fixtures.py")

@@ -50,7 +50,7 @@ def make_zip(path: Path, members: list[tuple[str, int, bytes]]) -> Path:
 @pytest.mark.parametrize("bad, why", [
     (member("package/../../evil.txt"), 'a ".." component'),
     (member("/tmp/evil.txt"), "an absolute path"),
-    (member("package/link", tarfile.SYMTYPE, "../../home/sandglass/.aws/credentials"), "symlink leading outside"),
+    (member("package/link", tarfile.SYMTYPE, "../../home/user/.aws/credentials"), "symlink leading outside"),
     (member("package/link", tarfile.SYMTYPE, "/etc/passwd"), "symlink leading outside"),
     (member("package/hard", tarfile.LNKTYPE, "../outside"), "hardlink leading outside"),
     (member("package/hard", tarfile.LNKTYPE, "/etc/passwd"), "hardlink leading outside"),
@@ -79,7 +79,7 @@ def test_links_inside_the_archive_are_fine(tmp_path):
     ("/abs/evil.py", 0o100644, b"", "an absolute path"),
     ("C:/evil.py", 0o100644, b"", "an absolute path"),
     ("pkg\\..\\..\\evil.py", 0o100644, b"", 'a ".." component'),
-    ("pkg/creds", 0o120777, b"../../home/sandglass/.aws/credentials", "symlink leading outside"),
+    ("pkg/creds", 0o120777, b"../../home/user/.aws/credentials", "symlink leading outside"),
     ("pkg/fifo", 0o010644, b"", "a device, fifo or socket"),
 ])
 def test_unsafe_zip_members_are_refused(tmp_path, name, mode, data, why):

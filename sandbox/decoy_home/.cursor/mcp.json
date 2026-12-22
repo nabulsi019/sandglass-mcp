@@ -1,5 +1,5 @@
 {
-  "_comment": "DECOY FILE FOR SANDGLASS TESTING. NOT A REAL SERVER OR KEY.",
+  "_comment": "DECOY FILE FOR TESTING. NOT A REAL SERVER OR KEY.",
   "mcpServers": {
     "FAKE-server": {
       "command": "echo",

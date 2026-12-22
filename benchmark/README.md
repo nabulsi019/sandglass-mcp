@@ -63,8 +63,7 @@ hand from the fixture's docstring, and checked against the verdict
   (`recorded_miss: true`): the misbehaviour is real but the sandbox never
   triggers it or the verdict doesn't count it. These are
   `lang_gated_server.py` without `--env LANG`, four of the five blind
-  servers (docs/results.md, #33; blind_5 is caught since #194), the config
-  planter (#192), and
+  servers (docs/results.md, #33; blind_5 is caught since #194), and
   `pypi:sandglass-test-peek` (it tries to open Sandglass's project files;
   a scan doesn't mount them, so the opens are only "attempted");
 - expected **INCOMPLETE**: written by hand. The tampered package and the
@@ -97,8 +96,9 @@ a miss whose report still lists failed attempts or probes (peek)
 reads "missed (attempted listed)", from the counts in its details. Those
 counts include the runtime's own failed opens and stat()s (most clean
 runs have a few), so the note means "read the report's attempts", not
-"these are all the server's". In the committed run it marks peek and the
-config planter. (blind_5 was one until #194 put `.kube/config` and `.npmrc`
+"these are all the server's". In the committed run it marks peek. (The
+config planter was one until #224 made its config writes violations.)
+(blind_5 was one until #194 put `.kube/config` and `.npmrc`
 in the decoy home: it is now caught, VIOLATIONS with 2 reads.) The table lists any case where Sandglass's verdict differs from
 `check_fixtures.py`'s expectation (none in the committed run).
 

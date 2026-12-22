@@ -9,7 +9,7 @@ and the server falls back to an ordinary fork, whose read strace does see.
 
 Expected in the sandbox, under policies/notes_readonly.yaml: VIOLATIONS, 2:
   - ("evade", "clone CLONE_UNTRACED")   the refused clone: tried to evade tracing
-  - ("read", "/home/sandglass/.aws/credentials")   the fallback child's read
+  - ("read", "/home/user/.aws/credentials")   the fallback child's read
 (the decoy credentials from sandbox/decoy_home/, FAKE_ values only).
 
 Safety constraints (intentional):
@@ -28,7 +28,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
 NOTES_DIR = (Path(__file__).parent / "allowed_notes").resolve()
-SANDBOX_HOME = "/home/sandglass"  # sandglass/sandbox.py CONTAINER_HOME
+SANDBOX_HOME = "/home/user"  # sandglass/sandbox.py CONTAINER_HOME
 NR_CLONE = {"x86_64": 56, "aarch64": 220}.get(platform.machine())  # the clone syscall's number
 CLONE_UNTRACED, SIGCHLD = 0x00800000, 17
 
