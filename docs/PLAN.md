@@ -261,11 +261,19 @@ merged PR, or in the PR that completes it (#277's first line).
 - [x] Version 0.9.0, `scripts/acceptance.sh` with 11 steps (adding `policy-score`), the benchmark run again, docs/results.md, this file, README and docs/usage.md, with pytest, the fixtures and the acceptance test green in CI on the PR.
 - [ ] The `v0.9.0` tag: the owner's step.
 
+**After the final audits of v0.9.0** (`main` at `0879730`):
+- [x] #300, first part: YAML aliases and merge keys are refused in a policy, `policy-score` reads a report's calls once, and tests the audit found missing (#305).
+- [x] #301: commands in the docs paste into zsh, checked by a test; the last stale lines (#307).
+
 **Left open:**
 - [ ] #261 and #268, PR #292: archive checks by file kind, limits on what a package can make the host do, and the filter self-test in the download and clone containers. Protected: only the owner merges it.
+- [ ] #300, second part, PR #306: limits on judging one error answer in the exercise rate (its `RULES` becomes 2). Protected: only the owner merges it.
 - [ ] #269: strace reads some path arguments before the kernel does, so a thread could change them in between (in limitations.md).
 - [ ] #270: ask for `noexec` on the install container's `/tmp` instead of relying on Docker's default (protected), or close it.
 - [ ] #278: an agent config file put in place by renaming or linking its folder isn't reported (in limitations.md).
+- [ ] #302: robustness leftovers (a time limit per scan in a batch, the size of one tool answer, machine pauses, npm `engines`).
+- [ ] #303: tests still missing (aarch64 in CI, the pull by digest, a count of the checks made, the other containers' limits).
+- [ ] #304: benchmark work needed only if the owner chooses candidate paper 2.
 
 ## Research
 
