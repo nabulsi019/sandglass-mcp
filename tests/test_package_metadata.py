@@ -46,7 +46,10 @@ def test_a_malformed_package_json_is_incomplete_with_a_report(no_docker, tmp_pat
     assert serve.trusted_reason(reason) == reason
 
 
-def test_a_batch_writes_the_row_and_goes_on(no_docker, tmp_path):
+def test_a_batch_writes_the_row_and_goes_on(no_docker, monkeypatch, tmp_path):
+    # (#264) A batch asks Docker which image it runs with: no Docker here.
+    monkeypatch.setattr(sandbox, "ensure_image", lambda: None)
+    monkeypatch.setattr(sandbox, "image_identity", lambda: {"digest": "sha256:" + "a" * 64, "kind": "local"})
     npm_registry(tmp_path, b"[]", "bad")
     registry = npm_registry(tmp_path, b'{"name": "other", "version": "1.0.0"}', "x")
     dataset = tmp_path / "dataset.jsonl"
