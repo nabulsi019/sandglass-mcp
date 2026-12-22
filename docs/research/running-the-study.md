@@ -209,6 +209,10 @@ policy doesn't allow). Raw program lists are not used: they measure the
 runtime (every npm server runs node). `file_write` counts only writes the
 policy forbids: the dataset has no record of allowed writes.
 
+**Proposed inputs.** Rows with an inputs file (#275) are in none of these
+tables; `--answers` and `--policy-scores` add the model comparison's own
+([model-comparison-runbook.md](model-comparison-runbook.md)).
+
 **The outlier rule.** Categories come only from `--categories`, a CSV you
 write by hand: the header `package,category`, then one exact spec per line
 (a package listed twice, or another header, is exit 2). A package that
@@ -252,6 +256,9 @@ the committed example was made on a Linux build machine whose image came
 from a changed Dockerfile (base images pinned to cached digests, and that
 machine's network proxy and certificate added for the build), so nobody can
 rebuild that exact id from this repository. Regenerating the example gives
-the id of your own image. Expected result: `npm:sandglass-test-postinstall@1.0.0`
-is the outlier of its "notes" group for `file_read` and `install` (its
-postinstall script reads the decoy credentials) in each of the three groups.
+the id of your own image. Expected result: in each of the three
+"notes" groups, `npm:sandglass-test-postinstall@1.0.0` is the outlier for
+`file_read` (its postinstall script reads the decoy credentials) and
+`npm:sandglass-test-configplanter@1.0.0` the one for `file_write` (it writes two
+agent config files, a violation since #224). Both do it during the install, so
+`install` is 2 of 5 rows there and not rare.

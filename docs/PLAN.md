@@ -219,6 +219,7 @@ package scans), #245 (`parse_spec` accepts a trailing newline).
 
 ## Research
 
+- The model comparison's runbook, prompts, and an example with hand-written answers: [research/model-comparison-runbook.md](research/model-comparison-runbook.md) (#275).
 - The measurement paper's working outline, with each planned table's producer marked exists or planned: [research/paper-outline.md](research/paper-outline.md) (#247).
 
 ## Owner queue rules

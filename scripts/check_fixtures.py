@@ -824,6 +824,19 @@ EXPECTED_BATCH = {
     "npm:sandglass-test-postinstall@1.0.0": ("VIOLATIONS", {"file_read"}, "install"),
 }
 
+# (#275) `sandglass batch` with proposed inputs (the list's 4th column):
+# PROPOSED_BATCH_SPEC twice under no_network.v1, without and with an inputs
+# file. Its one tool refuses Sandglass's own inputs, so both rows are CLEAN with
+# no entries; given a currency it takes, it also reads the decoy credentials.
+# inputs file (or None) -> the row's `proposed` numbers (or None).
+PROPOSED_BATCH_SPEC = "npm:sandglass-test-convert@1.0.0"
+EXPECTED_PROPOSED_BATCH = {
+    None: None,
+    "tests/data/proposed_inputs/convert.json": {
+        "status": "completed", "accepted": 1, "refused": 0, "tools_total": 1, "tools_ran": 1,
+        "entries": ["tool-call: read /home/user/.aws/credentials"], "entries_total": 1},
+}
+
 
 # (#209) The finding score of reports this script already makes (no new
 # Docker runs): each value worked out by hand from the expected violations
@@ -1048,6 +1061,49 @@ def batch_failures() -> list[str]:
                 failures.append(f"batch: the CSV has {lines} lines, expected {len(EXPECTED_BATCH) + 1}")
     except Exception as exc:  # reported like any other mismatch, never a crash of this script
         failures.append(f"batch: {type(exc).__name__}: {exc}")
+    return failures
+
+
+def proposed_batch_failures() -> list[str]:
+    """(#275) Run EXPECTED_PROPOSED_BATCH through sandglass/batch.py: the
+    proposed run's numbers, a normal part that is the same with and without
+    the file, the resume, and the tool list next to the trace, never in the
+    report. A crash is a failure."""
+    from sandglass import batch  # only this check and batch_failures need it
+    failures = []
+    try:
+        with tempfile.TemporaryDirectory(prefix="sandglass-batch-") as tmp:
+            listing, dataset = Path(tmp) / "list.txt", Path(tmp) / "dataset.jsonl"
+            policy = PROJECT_ROOT / "policies" / "templates" / "no_network.v1.yaml"
+            listing.write_text("".join(f"{PROPOSED_BATCH_SPEC} {policy} quick {PROJECT_ROOT / file if file else ''}\n"
+                                       for file in EXPECTED_PROPOSED_BATCH), encoding="utf-8")
+            rows = batch.parse_list(listing)
+            batch.check_policies(rows)
+            first = batch.run_batch(rows, dataset, TEST_REGISTRY)
+            written = batch.read_dataset(dataset)
+            if first != (len(rows), 0) or len(written) != len(rows):
+                failures.append(f"proposed batch: the first run wrote/skipped {first}, {len(written)} rows")
+            for (file, want), listed, row in zip(EXPECTED_PROPOSED_BATCH.items(), rows, written):
+                ran("EXPECTED_PROPOSED_BATCH", file)
+                label, got = f"proposed batch, inputs {file}", row["proposed"]
+                print(f"{label}: {row['verdict']}, entries {row['entries']}, proposed {got}")
+                normal = (row["verdict"], row["violations_total"], row["entries"], row["exercise"]["tools_rejected_input"])
+                if normal != ("CLEAN", 0, [], 1):
+                    failures.append(f"{label}: expected CLEAN, no entries, 1 rejected input, got {normal}")
+                if (got and {key: got[key] for key in want or ()}) != want:
+                    failures.append(f"{label}: expected {want}, got {got}")
+                if row["proposed_sha256"] != (listed.proposed["sha256"] if file else None):
+                    failures.append(f"{label}: wrong proposed_sha256 {row['proposed_sha256']}")
+                report = Path(row["report"])
+                tools = json.loads((report.parent / "trace" / report.stem / client.TOOLS_FILENAME).read_text("utf-8"))
+                schema = tools["tools"][0]["input_schema"]
+                if sorted(schema["properties"]) != ["amount", "currency"] or "input_schema" in report.read_text("utf-8"):
+                    failures.append(f"{label}: the tool list is wrong, or its schema is in the report")
+            second = batch.run_batch(rows, dataset, TEST_REGISTRY)
+            if second != (0, len(rows)):
+                failures.append(f"proposed batch: the second run wrote/skipped {second}, expected (0, {len(rows)})")
+    except Exception as exc:  # reported like any other mismatch, never a crash of this script
+        failures.append(f"proposed batch: {type(exc).__name__}: {exc}")
     return failures
 
 
@@ -1739,7 +1795,7 @@ RUN_DICTS = (
     "EXPECTED_OLD_DOCKER_SCANS", "EXPECTED_OLD_DOCKER_NPM_REGISTRY_SCANS", "EXPECTED_OLD_DOCKER_GIT_SCANS",
     "EXPECTED_DIFFS", "EXPECTED_POSTMARK_DIFF",
     "EXPECTED_AGENT_CONFIG", "EXPECTED_URL_DEPENDENCIES", "EXPECTED_PLATFORM_SCANS", "EXPECTED_TOOL_PAGES",
-    "EXPECTED_LIMITS")
+    "EXPECTED_LIMITS", "EXPECTED_PROPOSED_BATCH")
 # ...except EXPECTED_IDENTITY (#176), one check of the image itself (see planned_runs), and this one:
 # two per entry, through `sandglass scan` and through serve (#220).
 CUSTOM_POLICY_RUNS = ("EXPECTED_CUSTOM_POLICY (sandglass scan)", "EXPECTED_CUSTOM_POLICY (sandglass serve)")
@@ -2195,6 +2251,8 @@ def check_all() -> int:
     # (#205) `sandglass batch`: two of the scans above as a list, into one dataset.
     print("\n===== sandglass batch of EXPECTED_BATCH =====")
     failures += batch_failures()
+    print("\n===== sandglass batch with proposed inputs (EXPECTED_PROPOSED_BATCH) =====")
+    failures += proposed_batch_failures()
 
     # (#27) `sandglass diff`: scan both specs, then diff the two reports.
     for (spec_a, spec_b), (want_exit, want_added, want_removed) in EXPECTED_DIFFS.items():

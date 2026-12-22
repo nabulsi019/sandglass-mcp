@@ -1,0 +1,2 @@
+"package","source","entry","seen_in","sources_compared","described_repeats","entries_that_differ_between_repeats","entries_cut"
+"npm:sandglass-test-convert@1.0.0","proposed","tool-call: read /home/user/.aws/credentials","hand-written: 2 of 2 runs","minimal;schema;described;proposed","3","0","0"
