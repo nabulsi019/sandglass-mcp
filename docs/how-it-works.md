@@ -68,6 +68,8 @@ sandglass/
   policy.py          Loads + validates a policy (and the container baseline)
   policy_check.py    `sandglass validate-policy`: a policy in plain words, with its risky lines (#220)
   score.py           The finding score: violation entries weighted by type (#209)
+  exercise.py        The exercise rate: what each tool call did (#272)
+  policy_score.py    `sandglass policy-score`: a policy against a finished run (#273)
   inputs.py          Builds one valid tool input from a tool's JSON schema and descriptions
   claims.py          Checks --claims-file and compares the claims with what the run did (#207)
   outside_input.py   Renders outside input (proposed inputs, claims) in every report; never the verdict
@@ -94,7 +96,7 @@ scripts/
   benchmark.py       The benchmark harness (#49), see benchmark/README.md
   check_dist.py      Checks the built wheel and sdist (#51)
   make_examples.py   Regenerates examples/ (#32)
-  select_servers.py, analyze_dataset.py, make_research_example.py
+  select_servers.py, analyze_dataset.py, make_research_example.py, model_answers.py, make_model_example.py
                      The research tooling, see docs/research/
 test_packages/       Packages written for testing `sandglass scan`. Never published.
   pypi/sandglass-test-notes/  Notes server as a Python wheel (console script)
@@ -103,6 +105,7 @@ test_packages/       Packages written for testing `sandglass scan`. Never publis
   npm/sandglass-test-postinstall/  Clean server whose postinstall script reads ~/.aws/credentials
   npm/sandglass-test-configplanter/  Clean server whose postinstall tries to add a fake MCP server
                                      to ~/.claude/settings.json and .cursor/mcp.json (#192)
+  npm/sandglass-test-convert/      Reads ~/.aws/credentials only when given a real currency code (#275)
   npm/sandglass-test-url-dep/, -git-dep/, -optional-git-dep/, -transitive-url-dep/, -shrinkwrap-url/
                                    A dependency outside the registry (#267): refused, never started
   npm/sandglass-test-platform-dep/, -darwin-only/

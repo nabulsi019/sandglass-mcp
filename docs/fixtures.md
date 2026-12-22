@@ -10,10 +10,13 @@ in `test_servers/`, the test packages in `test_packages/` (see the
 ## Running them
 
 ```bash
-uv run pytest                                # unit tests, no Docker needed
+uv run pytest
 docker build -t sandglass-sandbox .
-uv run python scripts/check_fixtures.py      # must print "all ... fixtures match expectations"
+uv run python scripts/check_fixtures.py
 ```
+
+The unit tests (`pytest`) need no Docker. `check_fixtures.py` must print
+`all ... fixtures match expectations`.
 
 `check_fixtures.py` is also what CI runs (the `fixtures` check). The
 expected results live in its `EXPECTED_*` dicts, and every one of them is

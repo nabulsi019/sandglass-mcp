@@ -46,19 +46,17 @@ uv run sandglass scan npm:sandglass-test-postinstall@1.0.0 \
     --policy policies/templates/read_only_folder.v1.yaml --registry-dir test_packages/dist --pdf
 ```
 
-Then a package you wrote or [may test](#safety-rules), at an exact version or commit:
+Then a package you wrote or [may test](#safety-rules), at an exact version or commit: `pypi:` as below, `npm:<package>@<exact version>` or `github:<owner>/<repo>@<40-hex commit>`.
 
 ```bash
 uv run sandglass scan pypi:<package>@<exact version> --policy <policy.yaml> --pdf
-#              or npm:<package>@<exact version>, or github:<owner>/<repo>@<40-hex commit>
 ```
 
 - **Quick scan** (the default): one call per tool, a first look. Usually 10 to 40 s after the download.
 - **Deep scan** (`--deep`): up to 5 calls per tool with sample files, two runs, and 60 s of watching
   after each. Recommended before approving a server. Usually 2 to 3 minutes, up to about 20.
 
-Once a version is on PyPI, [`pip install sandglass-mcp`](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/usage.md#installed-with-pip) will
-also work, with Docker but without a checkout.
+Once a version is on PyPI, [`pip install sandglass-mcp`](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/usage.md#installed-with-pip) will also work, with Docker but without a checkout.
 
 ## Use it from Claude
 
@@ -96,13 +94,12 @@ runs inside Sandglass: fixed rules decide the verdict.
 1. In the checkout, add the server to Claude Code:
 
    ```bash
-   claude mcp add sandglass -- uv run --directory <path to the repo> sandglass serve
+   claude mcp add sandglass -- uv run --directory "$PWD" sandglass serve
    ```
 
-   To try it on our test packages (built above) first, end that command with
-   `--registry-dir test_packages/dist`. Every scan then uses only them; for real packages, run
-   `claude mcp remove sandglass` and add it again without it.
-2. Run `claude` there too, so that it finds the server and the skill, and ask for a scan:
+   To try it on our test packages (built above) first, end that command with `--registry-dir test_packages/dist`.
+   Every scan then uses only them; for real packages, run `claude mcp remove sandglass` and add it again without it.
+2. Run `claude` there too, so that it finds the server and the skill, and ask for a scan (without a policy it uses `no_network.v1`):
 
    ```text
    /sandglass-scan npm:sandglass-test-postinstall@1.0.0
@@ -112,17 +109,21 @@ The tools, the plugin and how text from a scanned server is handled: [Sandglass 
 
 ## Write your own policy
 
-Copy the closest template, give the copy its own `name:`, edit it, check it, then scan with it:
+Copy the closest template:
 
 ```bash
-cp policies/templates/read_only_folder.v1.yaml policies/my_server.yaml   # then edit it
+cp policies/templates/read_only_folder.v1.yaml policies/my_server.yaml
+```
+
+Edit the copy, with its own `name:`. Check it, then scan with it:
+
+```bash
 uv run sandglass validate-policy policies/my_server.yaml
 ```
 
-`validate-policy` says in plain words what the policy allows and warns about each risky line (exit 0
-valid, 2 invalid). Every line, the warnings and how each event is judged are in
-[docs/policies.md](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/policies.md). The lines you edit, in an example (keep the template's
-other lines, `runtime_allow`, or the policy is refused):
+`validate-policy` says in plain words what the policy allows and warns about each risky line (exit 0 valid, 2 invalid).
+Every line, the warnings and how each event is judged: [docs/policies.md](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/policies.md).
+The lines you edit (keep the template's `description` and `runtime_allow`, or the policy is refused):
 
 ```yaml
 name: my_server

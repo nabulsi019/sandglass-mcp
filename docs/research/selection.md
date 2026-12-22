@@ -105,12 +105,18 @@ the rest of the study ([running-the-study.md](running-the-study.md)): the
 list names real packages, and the saved responses hold their maintainers'
 names and email addresses.
 
+1. Save the PyPI ranking (BigQuery, below) as
+   `~/sandglass-study/pypi-mcp-30d.csv`.
+2. Make the selection:
+
 ```bash
-# 1. The PyPI ranking (BigQuery, below), saved as ~/sandglass-study/pypi-mcp-30d.csv.
-# 2. The selection:
 uv run python scripts/select_servers.py --date 2026-12-01 \
     --pypi-ranking ~/sandglass-study/pypi-mcp-30d.csv --out ~/sandglass-study/servers.txt
-# 3. The scans (#205):
+```
+
+3. Run the scans (#205):
+
+```bash
 uv run sandglass batch ~/sandglass-study/servers.txt \
     --policy policies/templates/no_network.v1.yaml --dataset ~/sandglass-study/dataset.jsonl
 ```
@@ -176,8 +182,10 @@ without a network:
 ```bash
 uv run python scripts/select_servers.py \
     --rebuild ~/sandglass-study/servers.txt.responses --out ~/sandglass-study/rebuilt.txt
-cmp ~/sandglass-study/servers.txt ~/sandglass-study/rebuilt.txt   # prints nothing: identical
+cmp ~/sandglass-study/servers.txt ~/sandglass-study/rebuilt.txt
 ```
+
+`cmp` prints nothing: the two files are identical.
 
 The same rule runs on the saved answers, with the saved arguments. It stops
 with exit 2 and writes no list if a file is missing or doesn't match its

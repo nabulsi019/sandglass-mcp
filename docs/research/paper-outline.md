@@ -101,6 +101,9 @@ file) are what shows it is loose.
   its sample files, web addresses in path arguments). They are counted; a
   model whose inputs are refused has fewer tools that ran
   ([usage.md, Proposed inputs](../usage.md#proposed-inputs---inputs-file)).
+- **A server whose hostile schema hangs the check of proposed inputs is left
+  out**, and the paper names how many were (#261 is the fix;
+  [runbook, step 7](model-comparison-runbook.md#7-scan-the-proposed-inputs)).
 - **The README and tool list are untrusted text** and can steer a model. A
   steered answer is counted like any other.
 - **Models may know popular servers from their training**, and hosted models

@@ -131,10 +131,10 @@ v1 templates were corrected before release: read_deny [/home, /root] was added t
 so every report says exactly which template it was judged against. A
 template is never edited in place: a change becomes a new file
 (`no_network.v2.yaml`) and the old one stays, so old reports stay
-reproducible. Give your edited copy its own name.
+reproducible. Copy one, then edit the copy and give it its own `name`:
 
 ```bash
-cp policies/templates/read_only_folder.v1.yaml policies/my_notes_server.yaml   # then edit it
+cp policies/templates/read_only_folder.v1.yaml policies/my_notes_server.yaml
 ```
 
 ## Agent config files
