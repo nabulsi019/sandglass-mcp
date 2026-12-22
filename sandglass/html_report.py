@@ -9,6 +9,9 @@ the page load and run nothing, so even a missed escape can't do anything.
 Every value, and every dict key, goes through e() (text.html_text): tool names,
 results, paths and evidence come from the scanned server and its trace.
 
+(#297) The Summary starts with what a reader needs first: the verdict, why a
+run is INCOMPLETE, and the first violation entries. Their evidence is below.
+
 The five sections, in order: Summary, Policy applied, What was checked,
 Violations with evidence, What was NOT tested. The last one is built here
 only; it never adds anything to the JSON report.
@@ -60,6 +63,9 @@ FIXED_NOT_TESTED = [
 QUICK_NOT_TESTED = ("Quick scan: no second run (repeatability) and no observation window after "
                     "the last call; a deep scan (--deep) adds both.")
 
+# (#297) How many violation entries the Summary shows, right under the verdict.
+FIRST_VIOLATIONS = 5
+
 STYLE = """
 body { font: 15px/1.5 system-ui, sans-serif; color: #1d1d1f; background: #fff; margin: 0 auto;
        max-width: 1000px; padding: 16px; }
@@ -70,6 +76,7 @@ th { background: #f2f2f2; }
 code, pre { font-family: ui-monospace, monospace; font-size: 0.9em; }
 pre { background: #f6f6f6; padding: 6px; white-space: pre-wrap; word-break: break-all; }
 td { word-break: break-word; }
+li { overflow-wrap: anywhere; }
 .verdict { font-size: 1.3em; font-weight: bold; padding: 6px 10px; border-left: 6px solid #888; }
 .CLEAN { border-color: #2e7d32; } .VIOLATIONS { border-color: #c62828; }
 .INCOMPLETE { border-color: #ef6c00; }
@@ -130,10 +137,12 @@ def render(r: dict) -> str:
 
 
 def _summary(r: dict) -> list[str]:
-    """1. The verdict, depth, duration, counts, INCOMPLETE reasons and notes."""
-    groups = _groups(r)
+    """1. The verdict, INCOMPLETE reasons, first violations, depth, duration, counts and notes."""
     out = ["<h2>Summary</h2>",
            f'<p class="verdict {e(r["verdict"])}">Verdict: {e(verdict_line(r))}</p>']
+    if r["incomplete_reasons"]:
+        out += ["<h3>Why INCOMPLETE</h3>"] + items([e(reason) for reason in r["incomplete_reasons"]])
+    out += _first_violations(r)
     lines = [f"Run: {code(r['timestamp'])}", e(depth_line(r))]
     lines += [e(line) for line in (stability_line(r), observation_line(r)) if line]
     if r.get("durations"):
@@ -151,9 +160,7 @@ def _summary(r: dict) -> list[str]:
     if r.get("second_run"):
         lines.append(f"Trace of run 2: {code(r['second_run']['trace_file'])} "
                      f"(verdict {e(r['second_run']['verdict'])})")
-    lines.append(e(f"Violations: {len(r['violations'])} in {len(groups)} "
-                   f"{'entry' if len(groups) == 1 else 'entries'} · Attempted: {len(r['attempted'])}"
-                   f" · Probes: {len(r['probes'])}"))
+    lines.append(e(f"{_violation_count(r)} · Attempted: {len(r['attempted'])} · Probes: {len(r['probes'])}"))
     if score_line(r):
         lines.append(e(score_line(r)))  # (#209) the finding score, never the verdict
     if exercise.line(r):
@@ -164,10 +171,7 @@ def _summary(r: dict) -> list[str]:
     lines += [e(line) for line in outside_input.summary_lines(r)]  # (#206) never part of the verdict
     if r.get("server_stopped_note"):
         lines.append("Note: " + e(r["server_stopped_note"]) + ".")
-    out += items(lines)
-    if r["incomplete_reasons"]:
-        out += ["<h3>Why INCOMPLETE</h3>"] + items([e(reason) for reason in r["incomplete_reasons"]])
-    return out
+    return out + items(lines)
 
 
 def _policy(r: dict) -> list[str]:
@@ -454,6 +458,64 @@ def _groups(r: dict) -> list[dict]:
     return group_violations(r["violations"], r.get("domains", []), r.get("resolvers"), r.get("dns_names"))
 
 
+def _violation_count(r: dict) -> str:
+    """"Violations: 7 in 5 entries": the raw events, then the entries."""
+    entries = len(_groups(r))
+    return f"Violations: {len(r['violations'])} in {entries} {'entry' if entries == 1 else 'entries'}"
+
+
+def _entry_title(r: dict, g: dict) -> str:
+    """What one violation entry is, as HTML: the Summary and the evidence section show the same."""
+    if g["count"] > 1:
+        parts = ", ".join(f"{t} ×{n}" for t, n in g["breakdown"].items())
+        return f"<strong>{e(g['label'])}</strong> ×{e(g['count'])}" + (f" ({e(parts)})" if parts else "")
+    v = r["violations"][g["events"][0]]
+    return f"<strong>{e(v['reason'])}</strong>: {code(v['target'])}"
+
+
+def _entry_status(r: dict, g: dict) -> str:
+    """Whether an entry's events succeeded, so a refused attempt never reads as
+    done. A domain or a lookup gets a fixed text instead: the records of the sink
+    and the DNS recorder always have "succeeded", which only means "recorded"."""
+    events = [r["violations"][index] for index in g["events"]]
+    if g["label"].startswith(("domain ", "name lookups")):  # compare._group_key's labels
+        kinds = {v["syscall"] for v in events}
+        if "proxy request" in kinds:
+            return "asked through the local sink; nothing was sent anywhere"
+        if "dns query" in kinds:
+            return "looked up only; answered NXDOMAIN"
+        return "lookup steps only; the sandbox has no network"  # no name recorded, e.g. during the install
+    failed = [v for v in events if not v["succeeded"]]
+    if not failed:
+        return "succeeded" if len(events) == 1 else f"all {len(events)} succeeded"
+    errors = ", ".join(dict.fromkeys(str(v["error"]) for v in failed))  # each error once
+    if len(events) == 1:
+        return f"failed ({errors})"
+    how_many = f"all {len(events)}" if len(failed) == len(events) else f"{len(failed)} of {len(events)}"
+    return f"{how_many} failed ({errors})"
+
+
+def _first_violations(r: dict) -> list[str]:
+    """(#297) The first violation entries, for the Summary: in the order of the
+    evidence section, never ranked, with the total first and how many more there
+    are. Nothing at all when there are none."""
+    if not r["violations"]:
+        return []
+    # A stable sort: by phase, then as they happened. An old report may have no phase.
+    groups = sorted(_groups(r), key=lambda g: PHASES.index(g["phase"] if g["phase"] in PHASES else "unknown"))
+    lines = []
+    for g in groups[:FIRST_VIOLATIONS]:
+        v = r["violations"][g["events"][0]]
+        reason = f"{v['reason']}; " if g["count"] > 1 else ""  # a single entry's title has it
+        run = f", run {v['run']}" if v.get("run") else ""  # (#172) deep: which run
+        lines.append(f"{_entry_title(r, g)}<br>{e(reason + _entry_status(r, g))} ({e(g['phase'])}{e(run)})")
+    out = [f"<h3>{e(_violation_count(r))}</h3>"] + items(lines)
+    more = len(groups) - FIRST_VIOLATIONS
+    if more > 0:
+        out.append(f"<p>and {more} more, below under \"Violations with evidence\".</p>")
+    return out
+
+
 def _violations(r: dict) -> list[str]:
     """4. One item per violation entry, by phase, with its evidence."""
     out = ["<h2>Violations with evidence</h2>"]
@@ -476,17 +538,15 @@ def _violations(r: dict) -> list[str]:
             v = r["violations"][g["events"][0]]
             run = f", run {e(v['run'])}" if v.get("run") else ""  # (#172) deep: which run
             if g["count"] > 1:
-                parts = ", ".join(f"{t} ×{n}" for t, n in g["breakdown"].items())
-                out += [f"<li><strong>{e(g['label'])}</strong> ×{e(g['count'])}" + (f" ({e(parts)})" if parts else ""),
+                out += [f"<li>{_entry_title(r, g)}",
                         f"<br>{e(v['reason'])}; from {e(g['first'])} to {e(g['last'])} ({e(g['phase'])}{run})",
                         f"<br>all {e(g['count'])} events are in the JSON report's <code>violations</code>; "
                         "first evidence:",
                         f"<pre>{e(v['evidence'])}</pre></li>"]
                 continue
-            status = "succeeded" if v["succeeded"] else f"failed ({v['error']})"
-            out += [f"<li><strong>{e(v['reason'])}</strong>: {code(v['target'])}",
-                    f"<br>syscall {code(v['syscall'])}, {e(status)}, pid {e(v['pid'])}, at {e(v['timestamp'])}"
-                    f" ({e(v.get('phase', '?'))}{run}); evidence:",
+            out += [f"<li>{_entry_title(r, g)}",
+                    f"<br>syscall {code(v['syscall'])}, {e(_entry_status(r, g))}, pid {e(v['pid'])}, "
+                    f"at {e(v['timestamp'])} ({e(v.get('phase', '?'))}{run}); evidence:",
                     f"<pre>{e(v['evidence'])}</pre></li>"]
         out.append("</ol>")
     return out

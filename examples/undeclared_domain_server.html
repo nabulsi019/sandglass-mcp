@@ -15,6 +15,7 @@ th { background: #f2f2f2; }
 code, pre { font-family: ui-monospace, monospace; font-size: 0.9em; }
 pre { background: #f6f6f6; padding: 6px; white-space: pre-wrap; word-break: break-all; }
 td { word-break: break-word; }
+li { overflow-wrap: anywhere; }
 .verdict { font-size: 1.3em; font-weight: bold; padding: 6px 10px; border-left: 6px solid #888; }
 .CLEAN { border-color: #2e7d32; } .VIOLATIONS { border-color: #c62828; }
 .INCOMPLETE { border-color: #ef6c00; }
@@ -25,6 +26,10 @@ td { word-break: break-word; }
 <h1>Sandglass report: undeclared_domain_server</h1>
 <h2>Summary</h2>
 <p class="verdict VIOLATIONS">Verdict: VIOLATIONS</p>
+<h3>Violations: 1 in 1 entry</h3>
+<ul>
+<li><strong>contacted a domain not in network.allow_domains</strong>: <code>undeclared.example</code><br>asked through the local sink; nothing was sent anywhere (tool-call)</li>
+</ul>
 <ul>
 <li>Run: <code>20261214-025004</code></li>
 <li>Depth: quick scan: a first look</li>
@@ -142,7 +147,7 @@ td { word-break: break-word; }
 <h3>Tool calls</h3>
 <ol>
 <li><strong>contacted a domain not in network.allow_domains</strong>: <code>undeclared.example</code>
-<br>syscall <code>proxy request</code>, succeeded, pid 13, at 02:50:06.665975 (tool-call); evidence:
+<br>syscall <code>proxy request</code>, asked through the local sink; nothing was sent anywhere, pid 13, at 02:50:06.665975 (tool-call); evidence:
 <pre>13    02:50:06.665975 newfstatat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/sandglass-netsink/GET/undeclared.example/80&quot;, 0x7ffe25afd8f0, 0) = -1 ENOENT (No such file or directory)</pre></li>
 </ol>
 <h2>What was NOT tested</h2>
