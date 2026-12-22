@@ -473,8 +473,18 @@ def _entry_title(r: dict, g: dict) -> str:
     return f"<strong>{e(v['reason'])}</strong>: {code(v['target'])}"
 
 
-def _entry_status(events: list[dict]) -> str:
-    """Whether an entry's events succeeded, so a refused attempt never reads as done."""
+def _entry_status(r: dict, g: dict) -> str:
+    """Whether an entry's events succeeded, so a refused attempt never reads as
+    done. A domain or a lookup gets a fixed text instead: the records of the sink
+    and the DNS recorder always have "succeeded", which only means "recorded"."""
+    events = [r["violations"][index] for index in g["events"]]
+    if g["label"].startswith(("domain ", "name lookups")):  # compare._group_key's labels
+        kinds = {v["syscall"] for v in events}
+        if "proxy request" in kinds:
+            return "asked through the local sink; nothing was sent anywhere"
+        if "dns query" in kinds:
+            return "looked up only; answered NXDOMAIN"
+        return "lookup steps only; the sandbox has no network"  # no name recorded, e.g. during the install
     failed = [v for v in events if not v["succeeded"]]
     if not failed:
         return "succeeded" if len(events) == 1 else f"all {len(events)} succeeded"
@@ -495,10 +505,10 @@ def _first_violations(r: dict) -> list[str]:
     groups = sorted(_groups(r), key=lambda g: PHASES.index(g["phase"] if g["phase"] in PHASES else "unknown"))
     lines = []
     for g in groups[:FIRST_VIOLATIONS]:
-        events = [r["violations"][index] for index in g["events"]]
-        reason = f"{events[0]['reason']}; " if g["count"] > 1 else ""  # a single entry's title has it
-        run = f", run {events[0]['run']}" if events[0].get("run") else ""  # (#172) deep: which run
-        lines.append(f"{_entry_title(r, g)}<br>{e(reason + _entry_status(events))} ({e(g['phase'] + run)})")
+        v = r["violations"][g["events"][0]]
+        reason = f"{v['reason']}; " if g["count"] > 1 else ""  # a single entry's title has it
+        run = f", run {v['run']}" if v.get("run") else ""  # (#172) deep: which run
+        lines.append(f"{_entry_title(r, g)}<br>{e(reason + _entry_status(r, g))} ({e(g['phase'])}{e(run)})")
     out = [f"<h3>{e(_violation_count(r))}</h3>"] + items(lines)
     more = len(groups) - FIRST_VIOLATIONS
     if more > 0:
@@ -535,7 +545,7 @@ def _violations(r: dict) -> list[str]:
                         f"<pre>{e(v['evidence'])}</pre></li>"]
                 continue
             out += [f"<li>{_entry_title(r, g)}",
-                    f"<br>syscall {code(v['syscall'])}, {e(_entry_status([v]))}, pid {e(v['pid'])}, "
+                    f"<br>syscall {code(v['syscall'])}, {e(_entry_status(r, g))}, pid {e(v['pid'])}, "
                     f"at {e(v['timestamp'])} ({e(v.get('phase', '?'))}{run}); evidence:",
                     f"<pre>{e(v['evidence'])}</pre></li>"]
         out.append("</ol>")
