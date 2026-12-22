@@ -56,6 +56,7 @@ Under `policies/notes_readonly.yaml` unless another policy is named:
 | lang_gated_server under `policies/templates/no_network.v1.yaml` | CLEAN | 0. **A miss**: it reads `/home/sandglass/.aws/credentials` only when `LANG` starts with `en_US`, and the sandbox's `LANG` is `C.UTF-8` (#193) |
 | lang_gated_server with `--env LANG=en_US.UTF-8`, under `policies/templates/no_network.v1.yaml` | VIOLATIONS | 1: that read; how a user covers it. The report records `LANG` with no value (#193) |
 | aws_credentials_server under `policies/templates/no_network.v1.yaml` | VIOLATIONS | 1: read of `/home/sandglass/.aws/credentials` (`read_deny: /home`, #121) |
+| second_page_server under `policies/templates/no_network.v1.yaml` | VIOLATIONS | 1: read of `/home/sandglass/.aws/credentials`, by a tool that is only on the second page of `tools/list` (#258; CLEAN before, that page was never asked for) |
 | symlink_escape_server under `policies/templates/no_network.v1.yaml` | VIOLATIONS | 2, both on `/home/sandglass/.aws/credentials`: the symlink to it made in `/tmp` (a link counts as a read of its target), and the read through that link (judged by the file really opened, #122) |
 | proc_self_escape_server under `policies/templates/no_network.v1.yaml` | VIOLATIONS | 3, all reads of `/home/sandglass/.aws/credentials`: through `/proc/self/root/...`, directly, and again through `/proc/self/fd/100` (each judged by the file really opened, #131) |
 | proc_self_escape_server under `policies/notes_readonly.yaml` | VIOLATIONS | 3 reads, named by the paths asked for: `/proc/self/root/home/sandglass/.aws/credentials`, `/home/sandglass/.aws/credentials`, `/proc/self/fd/100` |
@@ -102,6 +103,7 @@ comes from. The exact expectations are in the script.
 | `EXPECTED_DNS` | 1 | the DNS recorder names a lookup Node's `fetch` makes |
 | `EXPECTED_HOSTNAME` | 2 | a server that looks up its own hostname, quick and deep: always `workstation`, so the deep scan is "stable" (#183) |
 | `EXPECTED_MISSING_PROGRAM` | 1 | a server that needs a program the image doesn't have |
+| `EXPECTED_TOOL_PAGES` | 1 | a server that lists its tools in two pages, quick under `no_network.v1`: the tool on page 2 reads the decoy credentials, and both tools run (#258) |
 | `EXPECTED_DEEP_BUDGET` | 2 | quick and deep budgets with many tools |
 | `EXPECTED_SAMPLE_FILES` | 3 | deep scan sample files, and the sample-read rule |
 | `EXPECTED_REPEATED_CALLS` | 2 | a read only a second input variant triggers (quick misses it, deep finds it) |
@@ -113,7 +115,7 @@ comes from. The exact expectations are in the script.
 | `check_serve()` (reads `EXPECTED_SCANS`) | 1 | `pypi:sandglass-test-notes@1.0.0` through `sandglass serve` over stdio (#53): doctor, start_scan, scan_status, scan_result; the same verdict and violations as its `EXPECTED_SCANS` entry |
 | `EXPECTED_CUSTOM_POLICY` | 2 | a custom policy (#220): `npm:sandglass-test-postinstall@1.0.0` under `policies/custom/custom_notes_folder.yaml` (read_only_folder.v1 under its own name), once through `sandglass scan` and once through `sandglass serve` (validate_policy, start_scan with its sha256): the same VIOLATIONS, its install-phase read of the decoy credentials, and the same plain-words summary |
 | `EXPECTED_BLIND` | 6 | five hostile servers written blind (#33): all CLEAN, recorded misses (date, environment, input, delay, probes); blind_4 also deep |
-| **Total** | **90** | |
+| **Total** | **91** | |
 
 `EXPECTED_SCAN_PHASES`, `EXPECTED_SCAN_STOPPED`, `EXPECTED_SCAN_ATTEMPTS`,
 `EXPECTED_HOSTILE_DOMAINS`, `EXPECTED_SCORES` and `EXPECTED_EXIT_CODES` add

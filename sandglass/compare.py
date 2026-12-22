@@ -909,6 +909,9 @@ def compare(events: list[Event], policy: Policy, session: dict, runtime: str = "
     }
 
 
+TOOLS_NOT_LISTED = "the server listed more tools than Sandglass read"
+
+
 def _incomplete_reasons(events: list[Event], server_launch: Event | None, session: dict) -> list[str]:
     """Everything that means 'we didn't observe a full, trustworthy run'."""
     reasons = []
@@ -921,6 +924,9 @@ def _incomplete_reasons(events: list[Event], server_launch: Event | None, sessio
         # (#140) Timed-out tools alone don't make a run INCOMPLETE, but at
         # least one tool must have been answered.
         reasons.append("no tool call completed (every call timed out or got no answer)")
+    if session.get("tools_not_listed"):
+        # (#258) A fixed text from client.LISTING_STOPS, never the server's.
+        reasons.append(f"{TOOLS_NOT_LISTED} ({session['tools_not_listed']})")
     if not events:
         reasons.append("trace is missing or empty")
     elif server_launch is None:

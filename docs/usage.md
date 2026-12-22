@@ -311,15 +311,21 @@ What happens (`sandglass/scan.py`):
    not mounted, so the package can't read Sandglass's code, policies or
    reports (`/project/...` gives `ENOENT`). The server's working directory
    is the empty `/tmp/work` (#144, see [Server setup](#server-setup)). The server is the package's console script (PyPI) or `bin`
-   (npm); `--entry NAME` picks one if there are several.
+   (npm); `--entry NAME` picks one if there are several. Its name must be a
+   plain file name (letters, digits, `.`, `_`, `-`), or the scan is
+   INCOMPLETE (#240); an npm bin written `@scope/name` is `name`, as npm
+   installs it, and two bins with the same name are refused.
    Reads inside `/package` (the package and its dependencies) are allowed
    automatically, like `{venv}` for fixtures; writes there are not. Use
    absolute paths in a scan's policy: relative ones point into `/project`,
    which a scan doesn't have.
 4. **Report**, with a "Package" section: the spec, where it came from, the
    files downloaded (with sha256), the hash check, the install and the entry
-   point. If a step fails (download, hash, install, no entry point), the
-   report is still written, INCOMPLETE, with the reason.
+   point. If a step fails (download, hash, install, no entry point, package
+   metadata that can't be read), the report is still written, INCOMPLETE,
+   with the reason. A fault of your own machine during the download (a full
+   disk) is a sandbox error instead: exit 3, no report, and `sandglass
+   batch` stops so that the package is scanned when you run it again (#258).
 
 The volume and the temporary folder are deleted afterwards.
 
@@ -431,7 +437,7 @@ What happens differently from a package scan:
 2. **On your machine**: `source.tar` gets the archive check (#133) before
    anything reads it, then `package.json` is read out of it (one plain file,
    at most 1 MB). Its `bin` entries are the entry points (each name a plain
-   file name, each path inside the package), run with Node.js. Its
+   file name or `@scope/name`, each path inside the package), run with Node.js. Its
    `dependencies` are checked one by one (`npm_requirements`): the name a
    valid npm name (not the package's own, not `mcp-scan`), the range an
    exact version, one simple range (`^`, `~`, `>=`, `<=`, `>`, `<`, `=`
@@ -615,7 +621,7 @@ packages; no tool argument can set it.
 | `validate_policy(policy)` | (#220) Checks a policy (a template name or an absolute path to a `.yaml` file) exactly as a scan loads it: `valid` or the exact `errors`, a plain-English `summary` of what it allows, a warning for each risky line, and the file's `sha256`. Fixed rules, no model. See [Custom policies through `sandglass serve`](#custom-policies-through-sandglass-serve). |
 | `start_scan(spec, policy, depth="quick", pdf=false, policy_sha256=null, inputs=null, claims=null)` | Checks the spec with the CLI's parser (an exact version, or a 40-hex commit for `github:`), and the policy: a template name (`read_only_folder.v1`, `no_network.v1`, `listed_domains_only.v1`) or an absolute path to a `.yaml` file, which needs the `policy_sha256` `validate_policy` returned. An invalid policy is refused with its exact error, and nothing is queued. `inputs` (#206): proposed tool inputs as an inline object (never a path), in the `--inputs-file` format; a bad one is a tool error and nothing is queued (see [Proposed inputs](#proposed-inputs---inputs-file)). `claims` (#207): what the package says it does, as an inline object in the `--claims-file` format, checked the same way (see [Claims](#claims---claims-file)). Queues the scan and returns its `scan_id` at once. |
 | `scan_status(scan_id)` | `queued`, `running`, `done` or `failed`, the seconds so far, the place in the queue, and a note while a first run may be pulling the image. |
-| `scan_result(scan_id)` | For a done scan: the verdict and the exit code `sandglass scan` gives, the INCOMPLETE reasons, the violations with their evidence fields (reason, syscall, mode, phase, whether it succeeded, the error), the domains and DNS names, what wasn't tested, the policy in plain words and its warnings (`policy_summary`, `policy_warnings`, `sandbox_note`), each listed tool's `tool_arguments` (#206: argument names, types, `required`, enum/const values and bounds under `server_chosen`; no descriptions, titles or patterns), `outside_input` (#206: the proposed-inputs run's fixed `summary_line`, its own verdict, accepted counts, refusals with Sandglass's fixed reasons, its violations; `null` without proposals) and `proposed_refused` (the number refused, or `null`), the claims (#207: `claims` and the three lists `claims_claimed_and_seen`, `claims_seen_not_claimed`, `claims_claimed_not_seen`; see [Claims](#claims---claims-file)), and the report paths (JSON, Markdown, HTML, and the PDF if one was made). For a scan that didn't finish (`failed`): a tool error with the exception's type and the scan's log path, plus the message of a `SandboxError` only (e.g. the image needs rebuilding). |
+| `scan_result(scan_id)` | For a done scan: the verdict and the exit code `sandglass scan` gives, the INCOMPLETE reasons, the violations with their evidence fields (reason, syscall, mode, phase, whether it succeeded, the error), the domains and DNS names, what wasn't tested, the policy in plain words and its warnings (`policy_summary`, `policy_warnings`, `sandbox_note`), each listed tool's `tool_arguments` (#206: argument names, types, `required`, enum/const values and bounds under `server_chosen`; no descriptions, titles or patterns; an empty list means no arguments, or a schema that couldn't be read or took too long, #258), `outside_input` (#206: the proposed-inputs run's fixed `summary_line`, its own verdict, accepted counts, refusals with Sandglass's fixed reasons, its violations; `null` without proposals) and `proposed_refused` (the number refused, or `null`), the claims (#207: `claims` and the three lists `claims_claimed_and_seen`, `claims_seen_not_claimed`, `claims_claimed_not_seen`; see [Claims](#claims---claims-file)), and the report paths (JSON, Markdown, HTML, and the PDF if one was made). For a scan that didn't finish (`failed`): a tool error with the exception's type and the scan's log path, plus the message of a `SandboxError` only (e.g. the image needs rebuilding). A scan that takes longer than 2 hours is stopped and `failed`, and the next one starts (#258). |
 | `diff(scan_id_a, scan_id_b)` | `sandglass diff` of two done scans of the same package, policy and depth: what B added and removed, the exit code, and the diff's files. |
 
 Scans run one at a time, each in its own worker process; no tool call waits
@@ -826,6 +832,11 @@ and every argument's value with its source (`const`, `enum`, `default`,
 `examples`, `param-description`, `tool-description`, `format`, `pattern`,
 `bounds`, `fallback`) in the JSON's `inputs` and the "Tools exercised"
 table.
+
+A tool gets no input, and is "skipped" with the reason in the coverage
+table, if its schema can't be satisfied, can't be read, or needs too much
+work (more than 5 s, 100,000 steps or 1 MB of values, #258). The other tools
+are still called.
 
 **Safety:** description examples are the server's own text, so a hostile
 server can choose its own inputs. That is acceptable: Sandglass judges what

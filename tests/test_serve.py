@@ -281,6 +281,30 @@ time.sleep(60)
     assert [scans.jobs[i]["state"] for i in ids[1:]] == ["queued", "queued"]
 
 
+def test_a_scan_past_the_time_limit_is_stopped_and_the_next_one_runs(tmp_path):
+    # The first worker writes its own reason on SIGINT, as worker_main does; serve
+    # must give the real one. The second worker finishes at once.
+    worker = fake_worker(tmp_path, """
+def on_sigint(signum, frame):
+    json.dump({"verdict": None, "error_type": "stopped: sandglass serve was closed while the scan ran"},
+              open(job["result"], "w"))
+    sys.exit(0)
+signal.signal(signal.SIGINT, on_sigint)
+if "slow" in job["spec"]:
+    time.sleep(60)
+json.dump({"verdict": "CLEAN", "json": "/nonexistent.json"}, open(job["result"], "w"))
+""")
+    scans = serve.Scans(serve_dir=tmp_path / "serve", worker_command=worker)
+    scans.job_seconds = 2
+    slow, fast = (scans.submit(client.scan.parse_spec(f"pypi:{name}@1.0.0"), POLICY, "quick", False)
+                  for name in ("slow", "fast"))
+    assert wait_for(lambda: scans.jobs[fast]["state"] == "done")
+    assert scans.jobs[slow]["state"] == "failed"
+    text = call(serve.build_server(scans), "scan_result", {"scan_id": slow}).content[0].text
+    assert "the scan took longer than 120 minutes and was stopped" in text and "was closed" not in text
+    assert serve.JOB_LIMIT_SECONDS == 7200
+
+
 def test_a_finished_workers_leftover_children_are_killed(tmp_path):
     # The worker starts a child in its own process group, then exits normally.
     worker = fake_worker(tmp_path, """
