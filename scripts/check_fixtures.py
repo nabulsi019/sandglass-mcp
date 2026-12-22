@@ -317,6 +317,24 @@ EXPECTED_MISSING_PROGRAM = {
         "the server needs a program the sandbox doesn't have: sandglass-missing-program"]),
 }
 
+# (#266) Servers the sandbox's process and memory limits stop, under
+# no_network.v1. Each stops itself at twice the limit, so a machine without
+# the limit isn't harmed. The limits are lowered with the product's own
+# constants (test only), so a flag that goes missing fails the fixture.
+# fixture -> (the constant in sandbox.py, its value here, expected verdict,
+# expected violations, the exact INCOMPLETE reasons as patterns, a pattern
+# for each tool's result).
+EXPECTED_LIMITS = {
+    "fork_loop_server.py": ("PIDS_LIMIT", 128, "INCOMPLETE", set(), [
+        r"the server: [1-9]\d* fork or thread call\(s\) were refused \(EAGAIN\); the sandbox's process "
+        r"limit \(128\) may have been reached"],
+        {"fork_loop": r"stopped by EAGAIN after 1[0-2]\d children", "read_note": r"Hello from .*"}),
+    "memory_fill_server.py": ("SERVER_MEMORY", "512m", "INCOMPLETE", set(), [
+        r"the server was killed \(SIGKILL\) and nothing in the trace explains it; the sandbox's memory "
+        r"limit \(512m\) or the machine's memory may have run out"],
+        {"read_note": r"Hello from .*", "fill_memory": r".*[Cc]onnection closed.*"}),
+}
+
 # (#159) The command line of every process the server can see: no
 # "sandglass", in any case, in any argv. Under no_network.v1 (reads anywhere
 # but /home and /root, so reading /proc is allowed).
@@ -465,6 +483,17 @@ def budgets(values: dict):
     finally:
         for name, value in originals.items():
             setattr(client, name, value)
+
+
+@contextlib.contextmanager
+def lowered_limit(name: str, value):
+    """(#266) Lower one of sandbox.py's limits inside the `with` block. Test only."""
+    original = getattr(sandbox, name)
+    setattr(sandbox, name, value)
+    try:
+        yield
+    finally:
+        setattr(sandbox, name, original)
 
 
 @contextlib.contextmanager
@@ -1166,6 +1195,19 @@ def rescore_failures(fixture: str, report: dict) -> list[str]:
 TAG_WITH_LINK = re.compile(r"<[^>]*\b(src|href)\s*=", re.IGNORECASE)
 
 
+def limit_failures(fixture: str, report: dict, want_reasons: list, want_results: dict) -> list[str]:
+    """(#266) Exactly these INCOMPLETE reasons, and what each tool answered."""
+    failures = []
+    reasons = report.get("incomplete_reasons", [])
+    if len(reasons) != len(want_reasons) or not all(map(re.fullmatch, want_reasons, reasons)):
+        failures.append(f"{fixture}: expected the INCOMPLETE reasons {want_reasons}, got {reasons}")
+    results = {c["tool"]: c["result"].strip() for c in report.get("exercised", [])}
+    if set(results) != set(want_results) or not all(
+            re.fullmatch(want, results[tool], re.DOTALL) for tool, want in want_results.items()):
+        failures.append(f"{fixture}: expected the tool results {want_results}, got {results}")
+    return failures
+
+
 def html_failures(fixture: str, report: dict) -> list[str]:
     """(#50) The run's HTML report, next to its JSON: self-contained (the CSP
     meta, no <script> or <link>, no src=/href= in a tag, no url( or @import
@@ -1434,6 +1476,13 @@ def check_all() -> int:
                      f"{report.get('incomplete_reasons')}"
                      for text in want_reasons if text not in report.get("incomplete_reasons", [])]
         failures += score_failures(fixture, report, fixture)  # (#209)
+
+    for fixture, (name, value, want_verdict, want_violations, want_reasons, want_results) in EXPECTED_LIMITS.items():
+        print(f"\n===== {fixture} ({name} = {value}) =====")
+        with lowered_limit(name, value):
+            report = run_sandboxed(PROJECT_ROOT / "test_servers" / fixture, POLICIES["no_network.v1"])
+        failures += check(fixture, report, want_verdict, want_violations)
+        failures += limit_failures(fixture, report, want_reasons, want_results)
 
     for fixture, (want_verdict, want_violations, want_coverage, want_stopped) in EXPECTED_TIMEOUTS.items():
         print(f"\n===== {fixture} (call timeout {FIXTURE_CALL_TIMEOUT_SECONDS} s) =====")
@@ -1790,7 +1839,7 @@ def check_all() -> int:
     if not failures:
         total = (len(EXPECTED) + len(EXPECTED_V04) + len(EXPECTED_POLICY_RUNS) + len(EXPECTED_HOSTILE)
                  + len(EXPECTED_OLD_DOCKER) + len(EXPECTED_TIMEOUTS) + len(EXPECTED_RUNTIME)
-                 + len(EXPECTED_MISSING_PROGRAM) + len(EXPECTED_PROCESS_FINGERPRINTS) + len(EXPECTED_DNS)
+                 + len(EXPECTED_LIMITS) + len(EXPECTED_MISSING_PROGRAM) + len(EXPECTED_PROCESS_FINGERPRINTS) + len(EXPECTED_DNS)
                  + len(EXPECTED_HOSTNAME)
                  + len(EXPECTED_COVERAGE_SUMMARY) + len(EXPECTED_SERVER_SETUP)
                  + len(EXPECTED_ENVIRONMENT) + len(EXPECTED_ENV_GATED) + len(EXPECTED_BLIND)

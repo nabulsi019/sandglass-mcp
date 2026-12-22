@@ -157,8 +157,8 @@ def test_the_whole_clone_runs_behind_the_syscall_filter(tmp_path):
 
 
 def test_clone_hardening_matches_the_npm_download_container(tmp_path):
-    """The clone container's flags are the npm container's, plus nothing but
-    the one named difference: a size limit on /tmp."""
+    """The clone container's flags are the npm container's, but for
+    the named differences: less memory and a smaller /tmp (#266)."""
     npm = scan.npm_download_container_command(parse_spec("npm:sandglass-test-notes@1.0.0"), tmp_path)[1]
     clone = _clone_args(tmp_path)
 
@@ -176,7 +176,8 @@ def test_clone_hardening_matches_the_npm_download_container(tmp_path):
                 pairs.add((options[i], None))
                 i += 1
         return pairs
-    differences = {("--tmpfs", "/tmp:rw,noexec,nosuid"): ("--tmpfs", "/tmp:rw,noexec,nosuid,size=1g")}
+    differences = {("--tmpfs", "/tmp:rw,noexec,nosuid,size=4g"): ("--tmpfs", "/tmp:rw,noexec,nosuid,size=1g"),
+                   ("--memory", "6g"): ("--memory", "4g"), ("--memory-swap", "6g"): ("--memory-swap", "4g")}
     expected = {differences.get(pair, pair) for pair in flags(npm)}
     assert flags(clone) == expected
     assert _value(npm, "-e")[0] == _value(clone, "-e")[0] == "HOME=/tmp/home"

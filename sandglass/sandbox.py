@@ -63,6 +63,38 @@ CONTAINER_USER = "10001:10001"
 # That user's home: a decoy with fake credentials, baked into the image from
 # sandbox/decoy_home/. The host's home is never mounted.
 CONTAINER_HOME = PurePosixPath("/home/sandglass")
+# (#266) Limits on what one container may use, so a server (or an install) that
+# forks or fills memory without end can't take the whole machine down.
+# Generous on purpose: real servers shouldn't reach them (docs/how-it-works.md
+# has the reasons). compare.py names them in its INCOMPLETE reasons.
+PIDS_LIMIT = 1024         # processes AND threads
+CPU_LIMIT = 4
+SERVER_MEMORY = "4g"      # memory, including what is written to /tmp (a tmpfs)
+SERVER_TMP_SIZE = "1g"
+# pip writes the whole installed tree to /tmp first, and npm's download unpacks
+# node_modules there, so both get a bigger /tmp and the memory to hold it.
+INSTALL_MEMORY = "6g"
+INSTALL_TMP_SIZE = "4g"
+GIT_CLONE_MEMORY = "4g"
+CPU_PERIOD_MICROSECONDS = 100_000
+# No capabilities (a non-root user has none in use anyway), and no setuid
+# program can give any. strace needs neither: it traces its own children.
+NO_PRIVILEGES = ["--cap-drop", "ALL", "--security-opt", "no-new-privileges"]
+
+
+def limit_args(memory: str) -> list[str]:
+    """(#266) `docker run` options that limit one container's use of the machine.
+
+    --memory-swap is the total of memory and swap: the same value means no
+    swap (without it, Docker allows as much swap again).
+    The CPU limit is written as period and quota: exactly what `--cpus 4`
+    sets, but `--cpus 4` refuses to start where Docker has fewer than 4 CPUs.
+    """
+    return ["--pids-limit", str(PIDS_LIMIT), "--memory", memory, "--memory-swap", memory,
+            "--cpu-period", str(CPU_PERIOD_MICROSECONDS),
+            "--cpu-quota", str(CPU_LIMIT * CPU_PERIOD_MICROSECONDS)]
+
+
 # (#183) The hostname of every container that runs package code (the
 # server's and the install's), via `docker run --hostname`. Without it Docker
 # picks a random 12-hex id, so a lookup of it (git does one for its committer
@@ -300,7 +332,7 @@ def docker_command(server_script: Path, server_args: list[str] = (),
     mounts = [
         "-v", f"{PROJECT_ROOT}:{CONTAINER_PROJECT}:ro",
         # Cover reports/ (old reports, traces) with an empty, read-only folder.
-        "--mount", f"type=tmpfs,destination={CONTAINER_REPORTS},tmpfs-mode=0555",
+        "--mount", f"type=tmpfs,destination={CONTAINER_REPORTS},tmpfs-mode=0555,tmpfs-size=1m",
     ]
     return docker, _traced_run_args(str(to_container_path(server_script)), mounts,
                                     runtime_for(server_script),
@@ -357,7 +389,7 @@ def _traced_run_args(server_path: str, mounts: list[str], runtime: str, site_dir
         "--rm",                     # delete the container when it exits
         "--network", "none",        # no network interfaces except loopback
         "--read-only",              # container filesystem is read-only...
-        "--tmpfs", "/tmp",          # ...except a scratch /tmp in memory
+        "--tmpfs", f"/tmp:size={SERVER_TMP_SIZE}",  # ...except a scratch /tmp in memory
         "--user", CONTAINER_USER,   # never root inside the container
         "-e", f"HOME={CONTAINER_HOME}",  # the decoy home, never the host's
         # (#147) resolv.conf names only the DNS recorder the launcher starts
@@ -365,6 +397,7 @@ def _traced_run_args(server_path: str, mounts: list[str], runtime: str, site_dir
         # domain, so each lookup is one name, recorded as asked.
         "--dns", "127.0.0.1", "--dns-search", ".",
         "--hostname", CONTAINER_HOSTNAME,  # (#183) fixed and neutral, not Docker's random id
+        *limit_args(SERVER_MEMORY), *NO_PRIVILEGES,  # (#266)
         *env_args,
         *mounts,
         "-w", str(workdir),
@@ -458,7 +491,7 @@ def scan_install_command(volume: str, download_dir: Path, script: str, script_ar
         *(["--name", name] if name else []),  # so it can be removed if it runs too long
         "--network", "none",        # offline: everything comes from /download
         "--read-only",
-        "--tmpfs", "/tmp",
+        "--tmpfs", f"/tmp:size={INSTALL_TMP_SIZE}",
         "--user", CONTAINER_USER,
         "-e", f"HOME={CONTAINER_HOME}",
         # (#183) The same fixed hostname as the server's run: install scripts
@@ -466,6 +499,7 @@ def scan_install_command(volume: str, download_dir: Path, script: str, script_ar
         # container tell), and a fixed name keeps two scans' install phases
         # comparable in `sandglass diff` (#27).
         "--hostname", CONTAINER_HOSTNAME,
+        *limit_args(INSTALL_MEMORY), *NO_PRIVILEGES,  # (#266)
         *env_args,
         "-v", f"{download_dir}:{CONTAINER_DOWNLOAD}:ro",
         "-v", f"{volume}:{CONTAINER_PACKAGE}",   # the one writable mount
@@ -508,11 +542,10 @@ def npm_download_container_args(out_dir: Path, out_group: int, script: str, npm_
         "--name", name,              # so it can be removed if it runs too long
         "--network", network,        # the download step only; the sandbox stays --network none
         "--read-only",
-        "--tmpfs", "/tmp:rw,noexec,nosuid",
+        "--tmpfs", f"/tmp:rw,noexec,nosuid,size={INSTALL_TMP_SIZE}",
         "--user", CONTAINER_USER,    # never root
         "--group-add", str(out_group),
-        "--cap-drop", "ALL",
-        "--security-opt", "no-new-privileges",
+        *limit_args(INSTALL_MEMORY), *NO_PRIVILEGES,  # (#266)
         "-e", f"HOME={DOWNLOAD_HOME}",
         *env_args,
         "-v", f"{out_dir}:{CONTAINER_OUT}",  # the one writable mount
@@ -552,8 +585,7 @@ def git_clone_container_args(out_dir: Path, out_group: int, script: str, url: st
         "--tmpfs", GIT_CLONE_TMPFS,
         "--user", CONTAINER_USER,    # never root
         "--group-add", str(out_group),
-        "--cap-drop", "ALL",
-        "--security-opt", "no-new-privileges",
+        *limit_args(GIT_CLONE_MEMORY), *NO_PRIVILEGES,  # (#266)
         "-e", f"HOME={DOWNLOAD_HOME}",
         *env_args,
         "-v", f"{out_dir}:{CONTAINER_OUT}",  # the one writable mount

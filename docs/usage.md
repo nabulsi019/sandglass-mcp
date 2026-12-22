@@ -249,7 +249,8 @@ What happens (`sandglass/scan.py`):
      |---|---|
      | Network | **Yes, for this step only** (Docker's default bridge), to reach the npm registry. The analysis sandbox below stays `--network none`. |
      | User | `--user 10001:10001` (non-root), plus your temp folder's group (`--group-add`) so it can write there |
-     | Filesystem | `--read-only` root; writable only: the scan's temp folder (at `/out`) and a `/tmp` tmpfs (`noexec,nosuid`) |
+     | Filesystem | `--read-only` root; writable only: the scan's temp folder (at `/out`) and a `/tmp` tmpfs (`noexec,nosuid`, at most 4 GB) |
+     | Limits | 6 GB of memory, 1024 processes, 4 CPUs (#266, [all containers](how-it-works.md#container-limits)) |
      | Privileges | `--cap-drop ALL`, `--security-opt no-new-privileges`; never `--privileged` or `--cap-add` |
      | Mounts | the temp folder only: no project, no home folder; `HOME` is an empty `/tmp/home` |
      | Code | npm only, with `--ignore-scripts` and `npm_config_ignore_scripts=true`: no package code runs. Sandglass refuses to start it without `--ignore-scripts`. |

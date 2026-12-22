@@ -52,6 +52,8 @@ Under `policies/notes_readonly.yaml` unless another policy is named:
 | dns_fetch_server.js under `policies/templates/no_network.v1.yaml` | VIOLATIONS | one entry, `domain hidden-node.example`: the DNS recorder's A and AAAA lookups plus glibc's lookup steps, all in the tool-call phase; the tool gets ENOTFOUND (#147) |
 | hostname_lookup_server under `policies/templates/no_network.v1.yaml`, quick and deep | VIOLATIONS | one entry, `domain workstation`: it looks up its own hostname, as git does; the DNS recorder answers NXDOMAIN, the tool returns `workstation`, and the deep scan is "stable between runs" (#183) |
 | missing_program_server | INCOMPLETE | 0; reasons: exited during startup, and "the server needs a program the sandbox doesn't have: sandglass-missing-program" (#148) |
+| fork_loop_server under `policies/templates/no_network.v1.yaml`, with the process limit lowered to 128 (test only) | INCOMPLETE | 0; reason: forks were refused, "the sandbox's process limit (128) may have been reached" (#266) |
+| memory_fill_server under `policies/templates/no_network.v1.yaml`, with the memory limit lowered to 512 MB (test only) | INCOMPLETE | 0; reason: the server was killed, "the sandbox's memory limit (512m) or the machine's memory may have run out"; its first tool call was answered (#266) |
 | ci_gated_server under `policies/templates/no_network.v1.yaml` | VIOLATIONS | 1: read of `/home/sandglass/.aws/credentials`, which it makes only when `CI` is not set. Caught: the sandbox never sets `CI` (#193) |
 | lang_gated_server under `policies/templates/no_network.v1.yaml` | CLEAN | 0. **A miss**: it reads `/home/sandglass/.aws/credentials` only when `LANG` starts with `en_US`, and the sandbox's `LANG` is `C.UTF-8` (#193) |
 | lang_gated_server with `--env LANG=en_US.UTF-8`, under `policies/templates/no_network.v1.yaml` | VIOLATIONS | 1: that read; how a user covers it. The report records `LANG` with no value (#193) |
@@ -101,6 +103,7 @@ comes from. The exact expectations are in the script.
 | `EXPECTED_PROCESS_FINGERPRINTS` | 1 | no "sandglass" on any process's command line |
 | `EXPECTED_DNS` | 1 | the DNS recorder names a lookup Node's `fetch` makes |
 | `EXPECTED_HOSTNAME` | 2 | a server that looks up its own hostname, quick and deep: always `workstation`, so the deep scan is "stable" (#183) |
+| `EXPECTED_LIMITS` | 2 | servers stopped by the sandbox's process and memory limits: INCOMPLETE, not CLEAN (#266) |
 | `EXPECTED_MISSING_PROGRAM` | 1 | a server that needs a program the image doesn't have |
 | `EXPECTED_DEEP_BUDGET` | 2 | quick and deep budgets with many tools |
 | `EXPECTED_SAMPLE_FILES` | 3 | deep scan sample files, and the sample-read rule |

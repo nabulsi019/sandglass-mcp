@@ -28,6 +28,13 @@ Event kinds:
            pidfd_getfd, unshare, setns, userfaultfd (#155):
            ways out of strace's sight (#84), mode "evade"
   exit     a traced process exited ("+++ exited with 0 +++")
+Three more (LIMIT_KINDS, #266) only help compare.py tell whether the sandbox's
+memory or process limit was reached. They are never counted in a report:
+  kill          a process sent SIGKILL; the target is the pid it was sent to,
+                or ANY_PID when the call doesn't name one process
+  child-killed  a process was told (SIGCHLD) that SIGKILL ended its child;
+                the target is the child's pid
+  refused-fork  a fork or a new thread was refused with EAGAIN
 """
 
 import posixpath
@@ -96,6 +103,16 @@ UNTRACED_FLAG = "CLONE_UNTRACED"
 SEND_SYSCALLS = {"sendto", "sendmsg", "sendmmsg"}
 NETWORK_SYSCALLS = {"connect", "bind", "listen", "accept", "accept4"} | SEND_SYSCALLS
 
+# (#266) Kinds that are not behaviour to judge, see the top of this file.
+LIMIT_KINDS = ("kill", "child-killed", "refused-fork")
+FORK_SYSCALLS = {"fork", "vfork", "clone", "clone3"}
+# The syscalls that send a signal to a process named by its pid, always the
+# first argument (for tgkill and rt_tgsigqueueinfo the process, then the thread).
+KILL_SYSCALLS = {"kill", "tgkill", "rt_sigqueueinfo", "rt_tgsigqueueinfo"}
+# These name a thread or a pidfd instead, so the process can't be read off them.
+KILL_SYSCALLS_NO_PID = {"tkill", "pidfd_send_signal"}
+ANY_PID = "any"
+
 # Flags that mean an open() can modify the file.
 WRITE_FLAGS = ("O_WRONLY", "O_RDWR", "O_CREAT", "O_TRUNC", "O_APPEND")
 
@@ -112,6 +129,8 @@ CALL_RE = re.compile(r"^(\w+)\((.*)\)\s+=\s+(\S+)(?:\s+(E[A-Z0-9]+))?")
 RESUMED_RE = re.compile(r"^<\.\.\. (\w+) resumed>(.*)$")
 UNFINISHED = "<unfinished ...>"
 EXIT_RE = re.compile(r"^\+\+\+ (exited with \d+|killed by \w+.*) \+\+\+$")
+# (#266) What a parent sees when SIGKILL ended its child, whoever sent it.
+CHILD_KILLED_RE = re.compile(r"^--- SIGCHLD \{.*\bsi_code=CLD_KILLED, si_pid=(\d+),.*\bsi_status=SIGKILL\b")
 # A double-quoted strace string, allowing escaped characters inside.
 STRING_RE = re.compile(r'"((?:[^"\\]|\\.)*)"')
 # One escape inside a strace string: \xNN (hex), \NNN (octal), or one character (\n, \", ...).
@@ -125,7 +144,7 @@ ADDRESS_RE = re.compile(r"(?:^|, )0x[0-9a-f]+(?=,|$)")
 
 @dataclass
 class Event:
-    kind: str           # file | probe | process | network | io_uring | evasion | exit
+    kind: str           # file | probe | process | network | io_uring | evasion | exit | LIMIT_KINDS
     syscall: str        # e.g. "openat"
     pid: int
     timestamp: str      # HH:MM:SS.micro, from strace -tt
@@ -406,6 +425,32 @@ def _classify(syscall: str, args: str, cwd: str) -> tuple[str, str, str | None] 
     return None
 
 
+def _kill_target(syscall: str, args: str) -> str | None:
+    """(#266) Who a SIGKILL was sent to: a pid, or ANY_PID when the call names
+    a process group (0 or a negative pid), a thread or a pidfd. None: not a
+    SIGKILL."""
+    if not re.search(r"\bSIGKILL\b", args):
+        return None
+    if syscall in KILL_SYSCALLS_NO_PID:
+        return ANY_PID
+    if syscall not in KILL_SYSCALLS:
+        return None
+    pid = args.split(",", 1)[0].strip()
+    return pid if pid.isdigit() and pid != "0" else ANY_PID
+
+
+def _limit_event(syscall: str, args: str, errno: str | None) -> tuple[str, str] | None:
+    """(#266) (kind, target) if this call is a SIGKILL that was sent or a
+    refused fork, else None. `= ?` counts as sent: a process that kills
+    itself never sees the call return."""
+    target = _kill_target(syscall, args)
+    if target is not None and errno is None:
+        return "kill", target
+    if syscall in FORK_SYSCALLS and errno == "EAGAIN":
+        return "refused-fork", syscall
+    return None
+
+
 def parse_trace_file(path, cwd: str = "/project",
                      max_bytes: int = MAX_TRACE_BYTES) -> tuple[list[Event], bool]:
     """Parse a trace file one line at a time, never reading it whole (#83).
@@ -456,6 +501,12 @@ def parse_trace(text: str | Iterable[str], cwd: str = "/project") -> list[Event]
                                 None, True, None, line))
             continue
 
+        child = CHILD_KILLED_RE.match(body)
+        if child:  # (#266) the only signal line that matters
+            events.append(Event("child-killed", "SIGCHLD", pid, timestamp, child[1],
+                                None, True, None, line))
+            continue
+
         # With -f, a call in one thread can be interrupted by another thread's
         # output. strace then prints it in two halves; stitch them together.
         if body.endswith(UNFINISHED):
@@ -475,6 +526,10 @@ def parse_trace(text: str | Iterable[str], cwd: str = "/project") -> list[Event]
             continue  # signals ("--- SIGCHLD ---") and anything unrecognised
         syscall, args, result, errno = call[1], call[2], call[3], call[4]
 
+        limit_event = _limit_event(syscall, args, errno)
+        if limit_event is not None:
+            events.append(Event(limit_event[0], syscall, pid, timestamp, limit_event[1], None,
+                                errno is None, errno, line))
         classified = _classify(syscall, args, cwd)
         if classified is None:
             continue
@@ -491,5 +546,13 @@ def parse_trace(text: str | Iterable[str], cwd: str = "/project") -> list[Event]
             opened = _proc_self(target, _absolute(_unescape(returned[2]), cwd))
         events.append(Event(kind, syscall, pid, timestamp, target, mode,
                             succeeded, errno, line, link_target, opened))
+
+    # (#266) A process that kills itself may never get the second half of its
+    # kill() line. The signal was sent all the same.
+    for pid, (line, body) in pending.items():
+        syscall, _, args = body.partition("(")
+        target = _kill_target(syscall, args)
+        if target is not None:
+            events.append(Event("kill", syscall, pid, LINE_RE.match(line)[2], target, None, True, None, line))
 
     return events

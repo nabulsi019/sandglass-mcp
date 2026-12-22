@@ -94,8 +94,9 @@ Verdicts:
               the trace was bigger than MAX_TRACE_BYTES (only its start was read, #83),
               the network sink didn't start, the sandbox could reach the internet,
               the stdin relay didn't start or ended early (the server may have
-              tampered with it), an io_uring call succeeded, or a file
-              event's path couldn't be read.
+              tampered with it), an io_uring call succeeded, a file
+              event's path couldn't be read, or the sandbox's memory or
+              process limit may have been reached (#266, _limit_problems).
               Never treated as clean, even when no violations were seen.
   VIOLATIONS  at least one violation.
   CLEAN       a complete run with zero violations.
@@ -113,7 +114,8 @@ from sandglass import dnssink, launcher, netsink, outside_input, sandbox, stdin_
 from sandglass.score import LINK_REASON, WEIGHTS, entry_key, finding_score
 from sandglass.inputs import SAMPLE_DIRS
 from sandglass.policy import InstallBaseline, Policy
-from sandglass.trace_parser import MAX_TRACE_BYTES, NETWORK_SYSCALLS, UNREADABLE, Event, exec_argv
+from sandglass.trace_parser import (ANY_PID, LIMIT_KINDS, MAX_TRACE_BYTES, NETWORK_SYSCALLS, UNREADABLE,
+                                    Event, exec_argv)
 
 # Errors that mean "this exists but you're not allowed": a real access attempt.
 BLOCKED_ERRORS = {"EACCES", "EPERM"}
@@ -646,6 +648,9 @@ def compare(events: list[Event], policy: Policy, session: dict, runtime: str = "
     files_seen: list[tuple] = []
 
     for index, event in enumerate(events):
+        if event.kind in LIMIT_KINDS:
+            continue  # (#266) not judged or counted, only used by _limit_problems
+
         if event.kind == "process" and event.succeeded:
             note = None
             if server_launch is None:
@@ -844,6 +849,11 @@ def compare(events: list[Event], policy: Policy, session: dict, runtime: str = "
         missing = _missing_program(events, server_launch, attempted, programs, (sink_pid, relay_pid, dns_pid))
         if missing:
             incomplete.append(f"{MISSING_PROGRAM}: {missing}")
+    if server_launch is not None:  # (#266)
+        eof_index = next((i for i, e in enumerate(events) if e.pid == relay_pid and e.kind == "probe"
+                          and e.target == stdin_relay.EOF_MARKER), len(events))
+        incomplete += _limit_problems(events, server_launch.pid, eof_index, "the server",
+                                      sandbox.SERVER_MEMORY, stopped=server_stopped)
     if trace_cut_short:
         limit = MAX_TRACE_BYTES // (1024 * 1024)
         incomplete.append(f"the trace is larger than {limit} MiB; only the first {limit} MiB were "
@@ -907,6 +917,50 @@ def compare(events: list[Event], policy: Policy, session: dict, runtime: str = "
             for kind in EVENT_KINDS
         },
     }
+
+
+# (#266) The ends of the two limit reasons. serve.py trusts these exact texts.
+KILLED_UNEXPLAINED = "killed (SIGKILL) and nothing in the trace explains it"
+FORKS_REFUSED = "fork or thread call(s) were refused (EAGAIN)"
+
+
+def _limit_problems(events: list[Event], main_pid: int, end_index: int, who: str, memory: str,
+                    stopped: bool = False) -> list[str]:
+    """(#266) INCOMPLETE reasons if the sandbox's memory or process limit may
+    have been reached: the program couldn't do what it would do elsewhere, so
+    a run that looks clean says little.
+
+    Memory: the kernel ends a process with SIGKILL, and no call in the trace
+    sent it. So a death is explained, and no reason, if a traced process sent
+    SIGKILL to that pid (or, ANY_PID, to somebody the call doesn't name).
+      - the main process (the server, or the installer): its own exit line.
+        `stopped`: the relay ended the server after eof (#140), explained too.
+      - a child: its parent's SIGCHLD, before `end_index` (the relay's eof,
+        or the installer's exit). After that children just end with it. A
+        child that dies because its parent exited (PR_SET_PDEATHSIG) has no
+        living parent to be told, so it is never counted.
+    Processes: a fork or a new thread refused with EAGAIN.
+    What this can miss or mistake: docs/limitations.md.
+    """
+    sent = {e.target for e in events if e.kind == "kill"}
+
+    def explained(pid) -> bool:
+        return ANY_PID in sent or str(pid) in sent
+
+    problems = []
+    cause = (f"{KILLED_UNEXPLAINED}; the sandbox's memory limit ({memory}) or the machine's "
+             "memory may have run out")
+    if not stopped and not explained(main_pid) and any(
+            e.kind == "exit" and e.pid == main_pid and e.target.startswith("killed by SIGKILL") for e in events):
+        problems.append(f"{who} was {cause}")
+    children = {e.target for e in events[:end_index] if e.kind == "child-killed" and not explained(e.target)}
+    if children:
+        problems.append(f"{len(children)} child process(es) of {who} were {cause}")
+    refused = sum(1 for e in events if e.kind == "refused-fork")
+    if refused:
+        problems.append(f"{who}: {refused} {FORKS_REFUSED}; the sandbox's process limit "
+                        f"({sandbox.PIDS_LIMIT}) may have been reached")
+    return problems
 
 
 def _incomplete_reasons(events: list[Event], server_launch: Event | None, session: dict) -> list[str]:
@@ -1119,6 +1173,10 @@ def compare_install(events: list[Event], policy: Policy, baseline: InstallBaseli
     elif exit_code != 0:
         incomplete.append(f"the install failed (exit {exit_code}); the server was not run"
                           + (f". End of the install log: {log}" if log else ""))
+    if launch is not None:  # (#266) also says why, when an install fails with exit 137 (killed)
+        exit_index = next((i for i, e in enumerate(events) if e.kind == "exit" and e.pid == launch.pid),
+                          len(events))
+        incomplete += _limit_problems(events, launch.pid, exit_index, "the install", sandbox.INSTALL_MEMORY)
     if not events:
         incomplete.append("the install trace is missing or empty")
     elif launch is None:

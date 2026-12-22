@@ -162,6 +162,9 @@ FAILED_EXIT_RE = re.compile(r"failed \(exit -?\d+\)")  # pip/npm/git output foll
 _EXIT = r"(exited with \d+|killed by SIG[A-Z0-9]+( \(core dumped\))?)"
 _FILTER_PROBLEM = (r"(io_uring_setup|clone\(CLONE_UNTRACED\)) (missing|(succeeded|failed with E[A-Z0-9]+) "
                    r"instead of being refused \(EPERM\))")
+# (#266) The limits come from sandbox.py's constants, e.g. "4g" and 1024.
+_MEMORY_GONE = (re.escape(compare.KILLED_UNEXPLAINED) + r"; the sandbox's memory limit \(\d+[bkmg]\) "
+                r"or the machine's memory may have run out")
 _FILTER_PROBLEMS = f": {_FILTER_PROBLEM}(; {_FILTER_PROBLEM})*"
 
 # Whole reasons (after the cuts) that are Sandglass's text, with only
@@ -194,6 +197,11 @@ TRUSTED_REASONS = [re.compile(p) for p in (
     rf"the DNS recorder stopped before the server did \({_EXIT}\); names looked up after that weren't recorded",
     r"name lookups reached the DNS recorder \(\d+ connect\(s\) or send\(s\) to [0-9.]+:\d+\) "
     r"but it recorded no name",
+    # The sandbox's limits, in the server's run and the install (#266)
+    rf"the (server|install) was {_MEMORY_GONE}",
+    rf"\d+ child process\(es\) of the (server|install) were {_MEMORY_GONE}",
+    r"the (server|install): \d+ " + re.escape(compare.FORKS_REFUSED)
+    + r"; the sandbox's process limit \(\d+\) may have been reached",
     # The install (compare.compare_install)
     r"the install took too long and was stopped",
     r"the install failed \(exit -?\d+\); the server was not run",
