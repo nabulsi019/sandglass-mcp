@@ -112,9 +112,10 @@ style, no scripts, no external CSS, fonts or images, and a
 Content-Security-Policy (`default-src 'none'`) so it can't load or run
 anything. Its five sections:
 
-1. **Summary**: the verdict (with the coverage summary), depth, duration,
-   counts, the [finding score](#finding-score-209), the
-   [exercise level](#exercise-rate-272), the INCOMPLETE reasons and the notes.
+1. **Summary**: the verdict (with the coverage summary), the INCOMPLETE
+   reasons, the first 5 violation entries and how many more there are (#297),
+   depth, duration, counts, the [finding score](#finding-score-209), the
+   [exercise level](#exercise-rate-272) and the notes.
 2. **Policy applied**: the policy's name, description and every list in it,
    and the container baseline.
 3. **What was checked**: the tool calls and their inputs, coverage, the
