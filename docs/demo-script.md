@@ -162,5 +162,5 @@ not run for this script.
 
 Say: "Sandglass only sees what happens while it watches. A server that
 waits, needs a setting or a special input can still get CLEAN: in our blind
-test it missed all 5 such servers. It gives a person evidence; the person
+test it missed 4 of 5 hostile servers. It gives a person evidence; the person
 decides."

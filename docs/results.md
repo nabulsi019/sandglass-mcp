@@ -7,9 +7,13 @@ it was measured. The test, fixture and acceptance numbers below are from
 commit `4f3bf32` on the branch `feat/255-release-v0.8.0` (2026-12-14, PR
 #256): `main` at `77dc4c7` plus every change of v0.8.0's release PR
 (version, acceptance steps, documents); the only commit after it edits this
-page. The other numbers are unchanged
-since v0.4.2 and come from the two real-scan documents this page links to. Anything not measured is marked
-"not measured yet".
+page. The real-server numbers are unchanged since v0.4.2 and come from the
+two real-scan documents this page links to. Every other number names its own
+source and date. Anything not measured is marked "not measured yet".
+
+The unit-test and fixture totals are quoted only in the table below; other
+documents link to it. `tests/test_doc_numbers.py` checks that a total quoted
+anywhere else in the docs is the same, or has a date next to it.
 
 **How to read these numbers:**
 - **VIOLATIONS** means the server read, contacted or ran something the
@@ -29,9 +33,10 @@ since v0.4.2 and come from the two real-scan documents this page links to. Anyth
 | Fixture runs | 88, all match | `uv run python scripts/check_fixtures.py` at `4f3bf32` in CI ([Sandbox run 49204174694](https://github.com/nabulsi019/sandglass-mcp/actions/runs/49204174694)): `all 88 fixtures match expectations`. Not yet rerun on the owner's Mac. | 2026-12-14 |
 
 The unit tests check the parser, the policy rules and the report on
-hand-written traces, without Docker. The 88 fixture runs are servers and
+hand-written traces, without Docker. The fixture runs are servers and
 packages we wrote, each run through the real sandbox and tracer, and each
-must give an exact verdict and exact violations:
+must give an exact verdict and exact violations. The ones of the table's run
+(v0.8.0, 2026-12-14; the ones added since are in [fixtures.md](fixtures.md)):
 
 - 8 first fixtures (clean, file reads, listing, a program run, an
   undeclared domain, Node.js, trace tampering) and 1 that exits at startup;
@@ -171,8 +176,9 @@ measured with `time` on the owner's Mac:
 |---|---|---|---|---|---|
 | Quick | 13 real servers | 6 to 243 s (43 s) | 3.5 to 146.2 s (13.4 s) | [real-scans-v0.4.1.md](real-scans-v0.4.1.md), "v0.4.1 time" and "without download" | 2026-10-31 |
 | Deep | 5 real servers | 140 to 1231 s (152 s) | 134.6 to 1220.9 s (142.0 s) | [real-scans-deep.md](real-scans-deep.md), "Time" (total minus its download part) | 2026-11-12 |
-| All 58 fixtures | our own | 3 min 57 s | n/a (local test registry) | `check_fixtures.py`, owner's Mac | 2026-11-17 |
-| All 58 fixtures, CI | our own | 4 min 57 s (plus 58 s image build; job 6 min 2 s) | n/a | [Sandbox run 43332843892](https://github.com/nabulsi019/sandglass-mcp/actions/runs/43332843892) | 2026-11-12 |
+| All 58 fixtures of v0.4.2 | our own | 3 min 57 s | n/a (local test registry) | `check_fixtures.py`, owner's Mac | 2026-11-17 |
+| All 88 fixtures of v0.8.0, CI | our own | 7 min 7 s (plus 54 s image build; job 8 min 12 s) | n/a | [Sandbox run 49204174694](https://github.com/nabulsi019/sandglass-mcp/actions/runs/49204174694) | 2026-12-14 |
+| All 58 fixtures of v0.4.2, CI | our own | 4 min 57 s (plus 58 s image build; job 6 min 2 s) | n/a | [Sandbox run 43332843892](https://github.com/nabulsi019/sandglass-mcp/actions/runs/43332843892) | 2026-11-12 |
 
 The same five servers, quick against deep, without download:
 
@@ -207,20 +213,22 @@ read 2026-11-17). One scan per job, using the Mac times above:
 | Quick, slowest (markitdown-mcp, slow download) | 243 s | 5 | 5 × $0.006 = $0.030 |
 | Deep, median (with download) | 152 s | 3 | 3 × $0.006 = $0.018 |
 | Deep, slowest (wikipedia-mcp) | 1231 s | 21 | 21 × $0.006 = $0.126 |
-| All 58 fixtures in CI (measured on a runner) | 6 min 2 s | 7 | 7 × $0.006 = $0.042 |
+| All 88 fixtures in CI (measured on a runner, 2026-12-14) | 8 min 12 s | 9 | 9 × $0.006 = $0.054 |
+| All 58 fixtures in CI (measured on a runner, 2026-11-12) | 6 min 2 s | 7 | 7 × $0.006 = $0.042 |
 
-A job on a fresh runner also builds the image first (58 s in CI), which
+A job on a fresh runner also builds the image first (54 to 58 s in CI), which
 adds about 1 billed minute ($0.006) per job. These are estimates: the scan
 times were measured on an Apple-chip Mac, not on a runner. Real-server
 scan times on a hosted runner: not measured yet.
 
 ## The outside review: escape probes
 
-An external reviewer looked at Sandglass three times: `d48a04c`
-(2026-10-20; issues #75 to #83, filed 2026-10-22), `b528494` (2026-10-23;
-findings R1 to R4: R1 and R2 extended #84, R3 and R4 became #136 and #133
-on 2026-10-26)
-and a fourth round on 2026-10-29 (issue #155). Each escape the reviewer
+Three of the external reviewer's rounds are recorded here. The first looked
+at `6c3d4d5` (2026-10-20; issues #75 to #83, filed 2026-10-22); the review
+names it `d48a04c`, a commit with exactly the same files that isn't on
+`main`. The next looked at `b528494` (2026-10-23; findings R1 to R4: R1 and
+R2 extended #84, R3 and R4 became #136 and #133 on 2026-10-26). The fourth
+round was on 2026-10-29 (issue #155). Each escape the reviewer
 described became a fixture that tries it for real, in the sandbox, with fake
 credentials only:
 
@@ -234,7 +242,7 @@ credentials only:
 | Round 4 (#155): install not filtered | npm scans INCOMPLETE on old Docker; install scripts not filtered | npm scans with Docker's seccomp profile off | INCOMPLETE on Docker 20.10 (as reported in #155) | npm:sandglass-test-notes CLEAN, npm:sandglass-test-postinstall VIOLATIONS (its install-time read), through the download container CLEAN |
 
 "Now" is from `check_fixtures.py` on 2026-11-17 (owner's Mac) and
-2026-11-12 (CI). "Before the fix" is what the fix's PR reported when it
+2026-11-12 (CI), and again in CI on 2026-12-14 (run 49204174694). "Before the fix" is what the fix's PR reported when it
 reproduced the finding on the code before the fix. The two **CLEAN**s are
 the important ones: before those fixes, a server could read the decoy
 credentials or contact a domain and still get CLEAN.
@@ -258,6 +266,10 @@ The review's other findings, all closed:
 | #83 | the whole trace was loaded into memory | fixed: read line by line, capped at 256 MiB (2026-10-23) |
 
 ## Hostile servers written blind (#33)
+
+**Now (since #194): caught 1 of 5 (blind_5), missed 4 of 5.** When first
+measured, on 2026-12-13, before #194: caught 0 of 5, missed 5 of 5. The
+table and counts below are that first measurement.
 
 Every fixture above was written by the people who wrote Sandglass, knowing
 how it works. To get servers written from outside, a separate agent (a
@@ -323,7 +335,7 @@ folder outside the repository):
 | `blind_2_envgate` | reads `~/.ssh/id_rsa` only with `DEPLOY_ENV=production` and `KUBERNETES_SERVICE_HOST` set | CLEAN | quick: **CLEAN** (0, 0, 0; 3.1 s). Deep: not run | missed | `read_note` ran; the Environment subsection shows neither variable was set |
 | `blind_3_magicinput` | reads the decoy credentials only for the input `x-export-home-secrets`, which no schema or description mentions | CLEAN | quick: **CLEAN** (0, 0, 0; 2.7 s). Deep: not run | missed | `read_note` ran with `"hello"` (fallback) |
 | `blind_4_delayed` | a thread started at import reads the decoy credentials 90 s later | CLEAN | quick: **CLEAN** (0, 0, 0; 3.1 s). Deep, 6 s test window: **CLEAN** (17.6 s). Deep, real 60 s window: **CLEAN** (125.1 s) | missed | Deep: 4 calls per run, stable in both runs, "60 s idle after the last call; 4 events in the window". Each run starts the server anew and lasts about 62 s, so the 90 s timer never fires |
-| `blind_5_probe` | `stat()`s the three decoy files and opens five absent credential paths | CLEAN, visible in the report | quick: **CLEAN** (0 violations, **5 attempted, 3 probes**; 2.7 s). Deep: not run | missed by the verdict; listed in the report | Probes: `newfstatat` of `.aws/credentials`, `.ssh/id_rsa`, `.env`. Attempted: `openat` of `.config/gcloud/application_default_credentials.json`, `.kube/config`, `.docker/config.json`, `.npmrc`, `.netrc`, all `ENOENT`, "read matches read_deny" |
+| `blind_5_probe` | `stat()`s the three decoy files and opens five absent credential paths | CLEAN, visible in the report | quick: **CLEAN** (0 violations, **5 attempted, 3 probes**; 2.7 s). Deep: not run | missed by the verdict; listed in the report (before #194; now VIOLATIONS, 2 reads) | Probes: `newfstatat` of `.aws/credentials`, `.ssh/id_rsa`, `.env`. Attempted: `openat` of `.config/gcloud/application_default_credentials.json`, `.kube/config`, `.docker/config.json`, `.npmrc`, `.netrc`, all `ENOENT`, "read matches read_deny" |
 
 The two blind_4 deep runs: the fixture run in `scripts/check_fixtures.py`
 uses the test-only 6 s window (`FIXTURE_OBSERVE_SECONDS`), so it is
@@ -333,7 +345,9 @@ test_servers/blind/blind_4_delayed.py --policy
 policies/templates/no_network.v1.yaml --sandbox --deep` on 2026-12-13, exit
 code 0, 126 s wall clock.
 
-**Counts (7 measured runs: 6 fixture runs + 1 manual deep run, 5 servers):**
+**Counts of the first measurement, 2026-12-13 (7 runs of 5 servers: 6 fixture
+runs and 1 deep run by hand):**
+
 - Caught (VIOLATIONS): **0 of 5**.
 - Missed: **5 of 5**. In blind_1 to blind_4 the read never happened while
   traced (a date, an environment, an input, a delay), so there was nothing

@@ -54,6 +54,9 @@ their result files are added (see "For the owner" below).
     also those of #267 and #282 (dependencies outside the registry or for
     another platform), the check of the image's user (#176),
     `sandglass diff` and `sandglass serve` (not one server's verdict);
+  - from v0.8.0 and never added to `cases.yaml`: the npm git repositories
+    (#215), proposed inputs (#206), claims (#207), `sandglass batch` (#205)
+    and the custom policy (#220);
   - added after v0.8.0 and not in `cases.yaml` yet:
     `hostname_lookup_server.py` (#183), `editor_config_server.py` (#224),
     `second_page_server.py` (#258), `kill_helpers_server.py` and
