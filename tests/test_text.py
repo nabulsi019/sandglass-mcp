@@ -46,6 +46,7 @@ def test_terminal_lines_marks_every_line_after_the_first():
     (r"\[x](y)", "&#92;&#91;x](y)", r"`\[x](y)`"),
     (r"\<b>", "&#92;&lt;b>", r"`\<b>`"),
     ("a`b\nc", "a&#96;b c", "`ab c`"),
+    ("ok &#x202e;NAELC&#8203; &lt;b>", "ok &amp;#x202e;NAELC&amp;#8203; &amp;lt;b>", "`ok &#x202e;NAELC&#8203; &lt;b>`"),
     ("plain text (1.0)", "plain text (1.0)", "`plain text (1.0)`"),
 ])
 def test_markdown_escapes(value, plain, cell):

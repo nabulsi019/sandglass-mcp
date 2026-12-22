@@ -392,14 +392,16 @@ def build_inputs(input_schema: dict, tool_description: str | None = None,
     schema = input_schema or {"type": "object"}
     with _input_errors_only():
         if mode == "minimal":
-            return _minimal_inputs(schema, limits)
-        if mode == "described":
-            return _described_inputs(schema, tool_description or "", limits)
-        # schema mode: today's values (#22), unchanged; only the sources are worked out.
-        args = build_arguments(input_schema, limits)
-        properties = schema.get("properties", {})
-        return {name: {"value": value, "source": _schema_source(properties.get(name), schema, limits)}
-                for name, value in args.items()}
+            inputs = _minimal_inputs(schema, limits)
+        elif mode == "described":
+            inputs = _described_inputs(schema, tool_description or "", limits)
+        else:  # schema mode: today's values (#22), unchanged; only the sources are worked out.
+            args = build_arguments(input_schema, limits)
+            properties = schema.get("properties", {})
+            inputs = {name: {"value": value, "source": _schema_source(properties.get(name), schema, limits)}
+                      for name, value in args.items()}
+        json.dumps(arguments_of(inputs))  # what can't be sent (a number of 4,301 digits) fails here
+        return inputs
 
 
 def arguments_of(inputs: dict) -> dict:

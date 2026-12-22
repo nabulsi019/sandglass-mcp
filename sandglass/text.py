@@ -58,8 +58,9 @@ def code(text) -> str:
 
 
 # Written as HTML entities, which Markdown shows as the plain character. A
-# backslash too: in front of an escaped character it would undo the escape.
-MD_ENTITIES = str.maketrans({"\\": "&#92;", "`": "&#96;", "<": "&lt;", "[": "&#91;", "|": "&#124;"})
+# backslash too: in front of an escaped character it would undo the escape. And
+# "&", or the text could write an unsafe character as an entity: "&#x202e;".
+MD_ENTITIES = str.maketrans({"&": "&amp;", "\\": "&#92;", "`": "&#96;", "<": "&lt;", "[": "&#91;", "|": "&#124;"})
 
 
 def md(text) -> str:
