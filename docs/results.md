@@ -77,11 +77,18 @@ must give an exact verdict and exact violations:
   `sandglass serve` (#220, counted twice).
 
 The benchmark harness (#49) runs 53 of these cases and tabulates them in
-[benchmark/results.md](../benchmark/results.md): caught 25, missed 6 (all
-recorded misses), false positives 0, correct 14, INCOMPLETE 8 (Sandglass
-0.8.0 plus #224, run 2026-12-21: the config planter moved from missed to
-caught). Other scanners' columns are
-empty until the owner adds them (benchmark/README.md).
+[benchmark/results.md](../benchmark/results.md). Run on 2026-12-22 on a
+Linux build machine with Sandglass 0.8.0 plus everything merged into `main`
+before #287: of the 35 cases that misbehave,
+caught 25 (71%), missed 6 (17%), refused before install 4 (11%), other
+INCOMPLETE 0; of the 18 that don't, false positives 0, correct 14,
+INCOMPLETE 4. "Caught" means every violation `check_fixtures.py` expects was
+found, not just any VIOLATIONS verdict (#265). The 6 misses are all recorded
+misses (the config planter is caught since #224). The 4 refused packages (a wrong hash, three hostile archives) never
+ran, so they aren't catches. Most cases are regression tests we wrote for
+Sandglass, so these shares say nothing about how much it catches in real
+servers. Other scanners' columns are empty until the owner adds them
+([benchmark/README.md](../benchmark/README.md)).
 
 The full list, with every expected verdict, is in [fixtures.md](fixtures.md).
 
@@ -219,7 +226,7 @@ credentials only:
 
 | Finding | What a server could do | Probe | Before the fix | Now |
 |---|---|---|---|---|
-| R1 (#75, #84): io_uring | read files with no `openat` in the trace (Docker before 25) | `iouring_node_server.js`, also with Docker's seccomp profile off | INCOMPLETE with Docker's seccomp profile off (PR #135) | VIOLATIONS: 1 read of the decoy credentials; io_uring refused, the read seen; the same with Docker's profile off |
+| R1 (#75, #84): io_uring | read files with no `openat` in the trace (Docker before 25) | `iouring_node_server.js`, also with Docker's seccomp profile off | INCOMPLETE with Docker's seccomp profile off (PR #135) | VIOLATIONS: 1 read of the decoy credentials; io_uring refused, the read seen; the same with Docker's profile off. Its refused calls all come while Node starts; a refused `io_uring_setup` during a tool call is `iouring_call_server` (#260, added later) |
 | R2 (#84): `clone(CLONE_UNTRACED)` | a child strace doesn't follow reads the credentials | `untraced_clone_server.py`, also with Docker's profile off | **CLEAN** (a prototype server, PR #135) | VIOLATIONS: 2, the refused clone ("tried to evade tracing") and the read by the fallback child |
 | #84: `ptrace`, `process_vm_readv`/`writev` | act through, or read and write, another process | `ptrace_server.py` | not measured yet (the probe was written with the fix) | VIOLATIONS: 3, all refused |
 | R3 (#136): stalled sink connection | hide a domain behind a stalled request | `stall_sink_server.py` under `listed_domains_only.v1` | **CLEAN**, only `api.example.com` recorded (PR #137) | VIOLATIONS: 1, `hidden.example` |

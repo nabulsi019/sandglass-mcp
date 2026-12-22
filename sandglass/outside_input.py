@@ -15,14 +15,12 @@ entry (and its three functions); markdown_section(), html_section() and
 terminal_lines() pick it up.
 
 Every value here may be the server's text (a tool name) or the outside
-assistant's (a tool name it proposed): Markdown goes through diff.code(),
-HTML through html.escape, the terminal through diff.terminal().
+assistant's (a tool name it proposed): all of it goes through text.py.
 """
 
-import html
 import json
 
-from sandglass.diff import code, terminal
+from sandglass.text import code, html_text, md, table_code, terminal
 
 HEADING = "Outside input"
 
@@ -66,13 +64,13 @@ def _proposed_markdown(p: dict) -> list[str]:
              f"- Trace: `{run['trace_file']}`"]
     if p.get("seconds") is not None:  # its own time, not in the report's Duration line
         lines.append(f"- Time: {p['seconds']:.1f} s (not counted in the scan's run or analysis time)")
-    lines += [f"  - not completed: {reason}" for reason in run["incomplete_reasons"]]
+    lines += [f"  - not completed: {md(reason)}" for reason in run["incomplete_reasons"]]
     accepted = ", ".join(f"{code(tool)} ×{n}" for tool, n in p["accepted"].items()) or "none"
     lines += [f"- Accepted: {accepted}"]
     if p["refused"]:
         lines += ["", "Refused (never sent; their values are not shown):", "",
                   "| Tool | Proposal | Reason |", "|---|---|---|"]
-        lines += [f"| {_cell(r['tool'])} | {r['index']} | {r['reason']} |" for r in p["refused"]]
+        lines += [f"| {table_code(r['tool'])} | {r['index']} | {r['reason']} |" for r in p["refused"]]
     else:
         lines += ["- Refused: none"]
     lines += ["", "Behaviour seen with proposed inputs (not part of the verdict):", ""]
@@ -80,7 +78,7 @@ def _proposed_markdown(p: dict) -> list[str]:
               for v in run["violations"]] or ["None outside the policy."]
     if run["exercised"]:
         lines += ["", "| Tool | Variant | Input | Status |", "|---|---|---|---|"]
-        lines += [f"| {_cell(c['tool'])} | {c.get('variant', '')} | {_cell(_json(c['arguments']))} | {c['status']} |"
+        lines += [f"| {table_code(c['tool'])} | {c.get('variant', '')} | {table_code(_json(c['arguments']))} | {c['status']} |"
                   for c in run["exercised"]]
     if run["sample_paths"]:
         lines += ["", "Sample files passed in: " + ", ".join(code(path) for path in run["sample_paths"]) + "."]
@@ -281,14 +279,8 @@ def terminal_lines(r: dict) -> list[str]:
     return lines
 
 
-def _e(x) -> str:
-    return html.escape(str(x), quote=True)
+_e = html_text
 
 
 def _json(value) -> str:
     return json.dumps(value)
-
-
-def _cell(text) -> str:
-    """Server or assistant text as a code span inside a Markdown table cell."""
-    return code(text).replace("|", "\\|")

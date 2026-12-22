@@ -52,6 +52,19 @@ Sandglass runs an MCP server in a sandbox, records what it actually does
     entry (the old-Docker simulation with `OLD_DOCKER_OPTIONS`, Docker's own
     seccomp profile off, test code only: good_notes_node_server.js CLEAN,
     untraced_clone_server and iouring_node_server.js VIOLATIONS)
+  - every `EXPECTED_KILLED_HELPERS`, `EXPECTED_IOURING_CALL` and
+    `EXPECTED_OLD_DOCKER_GIT_SCANS` entry in `scripts/check_fixtures.py`
+    (#260: kill_helpers_server INCOMPLETE under no_network.v1, no violations,
+    with exactly three reasons: the relay killed, 1 connection to the sink
+    with 0 records, the DNS recorder stopped before the server;
+    iouring_call_server CLEAN under notes_readonly with exactly one refused
+    `io_uring_setup` (EPERM) in the tool-call phase, with Docker's seccomp
+    profile on and off; github:sandglass-test/notes-repo CLEAN with that
+    profile off for every container of the scan), and the run count:
+    `RUN_DICTS`, `planned_runs` and `count_failures` (a planned run that
+    wasn't made exactly once is a FAIL). Adding a new dictionary's name to
+    `RUN_DICTS` is fine; removing one is not, and a name added to `NOT_RUNS`
+    needs the PR to say why that dictionary makes no run of its own
   - Sandglass's syscall filter in `sandglass/launcher.py` (#84):
     `install_syscall_filter` and `filter_self_test`, run right after the fd
     swap; EPERM for io_uring_setup/enter/register, ptrace, process_vm_readv,
@@ -85,6 +98,24 @@ Sandglass runs an MCP server in a sandbox, records what it actually does
     `--read-only`, `--cap-drop ALL`, no-new-privileges, only the scan's temp
     folder mounted, no project mount, `--ignore-scripts`; npm never runs on
     the host and node_modules never reaches it)
+  - every `EXPECTED_URL_DEPENDENCIES` entry in `scripts/check_fixtures.py`,
+    with `ELSEWHERE_HOST` (#267: npm:sandglass-test-url-dep,
+    npm:sandglass-test-git-dep, npm:sandglass-test-optional-git-dep,
+    npm:sandglass-test-transitive-url-dep, npm:sandglass-test-shrinkwrap-url
+    and github:sandglass-test/transitive-url-npm-repo, each INCOMPLETE
+    "refused dependency: npm wanted to ...", nothing installed, and
+    elsewhere.example logging only the script's own request), and in
+    `sandglass/scan.py`: `NPM_GUARD_JS` (npm in the download container may
+    connect only to the registry's host and port and starts no program, e.g.
+    git; anything else ends npm with exit code 97), written before npm (`&&`)
+    and loaded through NODE_OPTIONS, and `_check_lock_entry` (every lockfile
+    entry comes from the registry's host and has an integrity of exactly one
+    hash, or is bundled)
+  - every `EXPECTED_PLATFORM_SCANS` entry in `scripts/check_fixtures.py`
+    (#282: npm:sandglass-test-platform-dep CLEAN, its report listing exactly
+    sandglass-test-darwin-only as not downloaded), and
+    `_for_another_platform` in `sandglass/scan.py`: only an optional lockfile
+    entry for another platform, not bundled, may be missing from the npm cache
   - every `EXPECTED_TIMEOUTS` entry in `scripts/check_fixtures.py` (#140:
     hanging_tool_server CLEAN under notes_readonly, with `hang` timed out,
     `read_note` ran, and the report saying Sandglass stopped the server; run
@@ -146,11 +177,24 @@ Sandglass runs an MCP server in a sandbox, records what it actually does
     (#148: missing_program_server INCOMPLETE under notes_readonly, no
     violations, with exactly the reason "the server needs a program the
     sandbox doesn't have: sandglass-missing-program")
+  - every `EXPECTED_LIMITS` entry in `scripts/check_fixtures.py` (#266:
+    fork_loop_server and memory_fill_server INCOMPLETE under no_network.v1,
+    no violations, with exactly their limit's reason, run with `PIDS_LIMIT`
+    or `SERVER_MEMORY` lowered, test code only), the limits in
+    `sandglass/sandbox.py` (`limit_args` and `NO_PRIVILEGES` on the server,
+    install, npm download and clone containers, and a size on every tmpfs),
+    and compare.py's rules for them (`_limit_problems`: a SIGKILL death that
+    nothing in the trace explains, or a fork refused with EAGAIN, is INCOMPLETE)
   - every `EXPECTED_DEEP_BUDGET` entry in `scripts/check_fixtures.py`, with
     `FIXTURE_BUDGETS` (#170: many_tools_server CLEAN under no_network.v1 in
     both depths: quick with tools "not called" in its coverage summary, deep
     with every tool run; test-only budgets), and `tests/test_quick_unchanged.py`
     (the quick scan's frozen docker arguments, MCP messages and budget)
+  - every `EXPECTED_TOOL_PAGES` entry in `scripts/check_fixtures.py` (#258:
+    second_page_server VIOLATIONS under no_network.v1, exactly the read of
+    the decoy credentials by the tool on the second `tools/list` page, both
+    tools "ran"), and compare.py's rule for it (a tool list that stopped
+    early, `tools_not_listed`, is INCOMPLETE)
   - every `EXPECTED_SAMPLE_FILES` entry in `scripts/check_fixtures.py`
     (#171: sample_reader_server quick CLEAN with "3 of 3 tools returned
     errors" and deep CLEAN under no_network.v1; deep VIOLATIONS under

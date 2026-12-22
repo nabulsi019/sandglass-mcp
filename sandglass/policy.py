@@ -33,6 +33,7 @@ exec_exact (one program with one exact argv, still listed as a program run).
 """
 
 import posixpath
+import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
@@ -273,9 +274,42 @@ def _domains(network: dict) -> list[str]:
     return [d.lower() for d in domains]
 
 
+# A quoted token in PyYAML's problem text ('alias', "tag", '\t'): text from the file.
+QUOTED_RE = re.compile(r"'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\"")
+# What may remain of PyYAML's own words once quoted tokens are gone.
+UNSAFE_PROBLEM_RE = re.compile(r"[^A-Za-z0-9 <>,.:()-]")
+
+
+def yaml_error(exc: yaml.YAMLError) -> str:
+    """A YAML error as the problem and where it is, never the file's text:
+    PyYAML's message quotes the lines around the error, and its problem
+    can quote a token from the file (an alias, anchor or tag name), so
+    quoted tokens become "(text from the file)" and anything else odd goes."""
+    problem = getattr(exc, "problem", None) or "the file can't be parsed"
+    problem = QUOTED_RE.sub("(text from the file)", str(problem))
+    problem = " ".join(UNSAFE_PROBLEM_RE.sub(" ", problem).split())[:120]
+    mark = getattr(exc, "problem_mark", None)
+    where = f" (line {mark.line + 1}, column {mark.column + 1})" if mark else ""
+    return f"not valid YAML: {problem}{where}"
+
+
 def _read_yaml(path: str | Path) -> dict:
+    """The file's YAML mapping. Whatever is wrong with the file is a
+    PolicyError with a readable text (#259), so no command shows a traceback
+    for it (Python's exit code for one is 1, which means VIOLATIONS)."""
     with open(path, encoding="utf-8") as f:
-        data = yaml.safe_load(f)  # safe_load: never constructs arbitrary objects
+        try:
+            data = yaml.safe_load(f)  # safe_load: never constructs arbitrary objects
+        except UnicodeDecodeError as exc:
+            raise PolicyError(str(exc)) from None
+        except yaml.YAMLError as exc:
+            raise PolicyError(yaml_error(exc)) from None
+        except RecursionError:
+            raise PolicyError("not valid YAML: nested too deeply") from None
+        except OSError:
+            raise
+        except Exception:  # PyYAML's own errors for a value like 2020-99-99 or "!!int ''"
+            raise PolicyError("not valid YAML: a value can't be read") from None
     if not isinstance(data, dict):
         raise PolicyError(f"{path}: must be a YAML mapping at the top level")
     return data

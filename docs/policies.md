@@ -251,6 +251,7 @@ never the file's text.
 |---|---|
 | a `read_allow` entry equal to, inside or above `/home`, `/root` or the sandbox's home `/home/user`, not covered by `read_deny` (`/`, `/home/`, `//home` and `/data/../home` all count) | home folders hold credentials: reading the decoy ones would not be a violation |
 | `read_allow: /` with no `read_deny` | every file in the sandbox may be read |
+| `write_allow: /` | the server may write anywhere the sandbox lets it |
 | `agent_config_exempt` naming a file, or `"all"` (#224) | writes to an AI agent's config file are then judged like any other write; an install's writes to one in `/package` or `/tmp/work` aren't reported |
 | a `*.` domain in `allow_domains` | every subdomain is allowed |
 | `network.allow: true` | direct connections are not judged at all |

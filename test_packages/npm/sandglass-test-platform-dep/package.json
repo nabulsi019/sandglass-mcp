@@ -1,0 +1,13 @@
+{
+  "name": "sandglass-test-platform-dep",
+  "version": "1.0.0",
+  "description": "Sandglass test package (#282): sandglass-test-notes' server, with an optional dependency for macOS only. Never published.",
+  "license": "Apache-2.0",
+  "private": true,
+  "bin": {
+    "sandglass-test-platform-dep": "server.js"
+  },
+  "optionalDependencies": {
+    "sandglass-test-darwin-only": "1.0.0"
+  }
+}

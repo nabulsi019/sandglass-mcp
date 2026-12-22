@@ -27,6 +27,12 @@ checkout (nothing there may end up in a commit). The reports still go to the
 checkout's `reports/`, which git ignores; the dataset's `report` field points
 at each one.
 
+A list made by `scripts/select_servers.py`
+([selection.md](selection.md#running-it)) comes with a folder of the registry
+answers it was made from, `<list>.responses/`: keep the two together, here.
+The folder holds maintainers' names and email addresses, so look before
+sharing it.
+
 ## 1. Set up
 
 ```bash

@@ -1,0 +1,13 @@
+{
+  "name": "sandglass-test-url-dep",
+  "version": "1.0.0",
+  "description": "Sandglass test package (#267): depends on a tarball at a URL outside the registry. Never published.",
+  "license": "Apache-2.0",
+  "private": true,
+  "bin": {
+    "sandglass-test-url-dep": "server.js"
+  },
+  "dependencies": {
+    "elsewhere-tarball": "http://elsewhere.example:8000/elsewhere-tarball-1.0.0.tgz"
+  }
+}

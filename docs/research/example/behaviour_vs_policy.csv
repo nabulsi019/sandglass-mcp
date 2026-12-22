@@ -1,4 +1,4 @@
-policy_name,depth,rows,incomplete_left_out,rows_with_violations,file_read,file_write,exec,network,other,phase_install,phase_startup,phase_tool-call,phase_observation,phase_unknown
-no_network_v1,quick,6,1,2,1,0,0,2,0,1,0,2,0,0
-read_only_folder_v1,quick,6,1,2,1,0,0,2,0,1,0,2,0,0
-read_only_folder_v1,deep,6,0,2,1,0,0,8,0,1,0,8,0,0
+"policy_name","depth","rows","incomplete_left_out","rows_with_violations","file_read","file_write","exec","network","other","phase_install","phase_startup","phase_tool-call","phase_observation","phase_unknown"
+"no_network_v1","quick","6","1","2","1","0","0","2","0","1","0","2","0","0"
+"read_only_folder_v1","quick","6","1","2","1","0","0","2","0","1","0","2","0","0"
+"read_only_folder_v1","deep","6","0","2","1","0","0","8","0","1","0","8","0","0"
