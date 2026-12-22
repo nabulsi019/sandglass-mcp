@@ -294,7 +294,7 @@ def detail(verdict, expected=(), found=(), refusal=(), reasons=(), ran=True):
             "incomplete_reasons": list(reasons), "server_ran": ran}
 
 
-READ, LIST, RUN = ("read", CREDS), ("list", "/home/sandglass"), (None, "/bin/sh")
+READ, LIST, RUN = ("read", CREDS), ("list", "/home/user"), (None, "/bin/sh")
 REFUSAL = ("unsafe archive", "not installed")
 
 
@@ -355,6 +355,27 @@ def test_a_run_that_flags_something_else_is_not_a_catch(tmp_path, monkeypatch):
     assert "VIOLATIONS (1): missed (flagged, but not as expected)" in text
     assert (f"- aws_credentials_server.py: VIOLATIONS, expected VIOLATIONS; not found: read {CREDS}; "
             "not expected: read /etc/a\\|b") in text
+
+
+@pytest.mark.parametrize("expected_reasons, trace_file, outcome, named", [
+    (True, None, "refused", None),
+    # Two more INCOMPLETE runs, as expected, but not for the expected refusal: never hidden.
+    (True, "trace.txt", "incomplete", "not refused before install as expected (the server ran); its reasons: "),
+    (False, None, "incomplete", "not refused before install as expected; its reasons: Docker failed; not installed"),
+])
+def test_refused_needs_the_reasons_and_that_no_server_ran(
+        tmp_path, monkeypatch, expected_reasons, trace_file, outcome, named):
+    cases = [one_case("pypi:sandglass-test-tampered@1.0.0")]
+    reasons = benchmark.expected_refusal(cases[0]) if expected_reasons else ["Docker failed; not installed"]
+    monkeypatch.setattr(benchmark.check_fixtures, "build_test_packages", lambda: None)
+    monkeypatch.setattr(benchmark.client, "run_scan", lambda *args: {
+        "verdict": "INCOMPLETE", "incomplete_reasons": reasons, "trace_file": trace_file})
+    monkeypatch.setattr(benchmark, "image_id", lambda: "unknown")
+    result = benchmark.run_all(cases, tmp_path / "sandglass.json")
+    assert list(result["results"].values()) == [outcome]
+    text = benchmark.write_table(cases, tmp_path, tmp_path / "results.md")
+    assert ("differs from check_fixtures.py's expectation" in text) == bool(named)
+    assert not named or f"- {cases[0]['id']}: INCOMPLETE, expected INCOMPLETE; {named}" in text
 
 
 def test_refused_cases_and_flagged_other_in_the_table(tmp_path):

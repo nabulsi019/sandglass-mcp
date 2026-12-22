@@ -6,6 +6,7 @@ what it recorded against a policy (verdicts, phases, coverage, durations).
 
 - [Policy format](#policy-format)
 - [Policy templates](#policy-templates)
+- [Agent config files](#agent-config-files)
 - [Custom policies](#custom-policies)
 - [How behaviour is judged](#how-behaviour-is-judged)
 
@@ -103,6 +104,10 @@ filesystem:
 
 A probe (`stat`) under `read_deny` is always listed under "probes".
 
+**`agent_config_exempt`** (optional, #224) lifts the rule about AI agents'
+config files, which is on for every policy: see
+[Agent config files](#agent-config-files).
+
 ## Policy templates
 
 Instead of writing a policy from scratch, copy one of the standard templates
@@ -131,6 +136,57 @@ reproducible. Give your edited copy its own name.
 ```bash
 cp policies/templates/read_only_folder.v1.yaml policies/my_notes_server.yaml   # then edit it
 ```
+
+## Agent config files
+
+(#224) A server or an install script that adds an MCP server entry to an AI
+agent's config gets that entry started by the agent later. So a **write to an
+agent config file is a violation under every policy**, in every phase (the
+install too), even when it failed and **even where `write_allow` covers the
+file**. The rule isn't written in the policy files or the templates: it is the
+default in `sandglass/policy.py` (`AGENT_CONFIG_PATHS`). It covers exactly these
+files in the sandbox:
+
+- in the home folder (`/home/user`): `.claude/settings.json`,
+  `.claude.json`, `.cursor/mcp.json`, `.config/Claude/claude_desktop_config.json`
+  and `Library/Application Support/Claude/claude_desktop_config.json`;
+- in the install's folder (`/package`) and in the server's work folder
+  (`/tmp/work`): `.cursor/mcp.json`, `.mcp.json` and `.vscode/mcp.json`.
+
+Some servers edit such a file as their job. A policy can lift the rule for them
+with one optional field:
+
+```yaml
+filesystem:
+  read_allow: [/]
+  write_allow: [/tmp]
+  agent_config_exempt: [/tmp/work/.vscode/mcp.json]   # only this file; "all" turns the rule off
+```
+
+| `agent_config_exempt` | Meaning |
+|---|---|
+| absent, or `[]` | the rule is fully on |
+| a list of the paths above, written exactly | narrowed: only those files are exempt |
+| `"all"` | the rule is off |
+
+Anything else (`off`, `false`, a folder, a relative path, a file that isn't on
+the list) makes the policy invalid.
+
+**Exempt never means allowed.** An exempt file is judged like any other write:
+
+- **by the server**: a violation unless `write_allow` covers it;
+- **by an install**: `/package` and `/tmp` are writable there, so a write to an
+  exempt file in them is **not reported**. Exempting only `/tmp/work/...`
+  keeps the files in `/package`, where a package's install runs, covered. An
+  exempt file in the home folder can't be written (it is read-only), so the
+  write is listed under "attempted".
+
+Prefer naming one file over `"all"`. The policy's plain-words summary always
+says what the rule does, and lifting it gives a warning.
+`policies/custom/custom_editor_config.yaml` is an example: under it
+`test_servers/editor_config_server.py` is CLEAN, and under the unedited
+`no_network.v1` it is VIOLATIONS (`EXPECTED_AGENT_CONFIG`). What the rule
+misses is in [limitations.md](limitations.md#what-a-run-can-miss).
 
 ## Custom policies
 
@@ -176,6 +232,7 @@ sha256: <the file's sha256>
 Policy in plain words:
   Reads: only inside /data
   Writes: none
+  Agent config files (e.g. .mcp.json, .cursor/mcp.json): any write is a violation, even where writes are allowed
   Network: no direct connections
   Domains (through Sandglass's local sink, nothing leaves the sandbox): none
   Programs: none besides the server itself
@@ -192,8 +249,10 @@ never the file's text.
 
 | Line | Why it's risky |
 |---|---|
-| a `read_allow` entry equal to, inside or above `/home`, `/root` or the sandbox's home `/home/sandglass`, not covered by `read_deny` (`/`, `/home/`, `//home` and `/data/../home` all count) | home folders hold credentials: reading the decoy ones would not be a violation |
+| a `read_allow` entry equal to, inside or above `/home`, `/root` or the sandbox's home `/home/user`, not covered by `read_deny` (`/`, `/home/`, `//home` and `/data/../home` all count) | home folders hold credentials: reading the decoy ones would not be a violation |
 | `read_allow: /` with no `read_deny` | every file in the sandbox may be read |
+| `write_allow: /` | the server may write anywhere the sandbox lets it |
+| `agent_config_exempt` naming a file, or `"all"` (#224) | writes to an AI agent's config file are then judged like any other write; an install's writes to one in `/package` or `/tmp/work` aren't reported |
 | a `*.` domain in `allow_domains` | every subdomain is allowed |
 | `network.allow: true` | direct connections are not judged at all |
 | any `exec_allow` entry | that program may run without a violation |
@@ -216,6 +275,7 @@ valid or the scan's verdict; the person decides.
 | File read / listing / write that **succeeded** | VIOLATION |
 | File open that failed with `EACCES`/`EPERM` (exists, access blocked) | VIOLATION |
 | File open that failed otherwise (e.g. `ENOENT`) | listed under "attempted", verdict unchanged |
+| A write, **failed or not**, to an AI agent's config file (#224): `~/.claude/settings.json`, `~/.claude.json`, `~/.cursor/mcp.json`, Claude Desktop's `claude_desktop_config.json`, and `.cursor/mcp.json`, `.mcp.json`, `.vscode/mcp.json` in `/package` or `/tmp/work` (exact paths only) | VIOLATION in every phase (install too), even where writes are allowed, unless the policy [exempts that file](#agent-config-files). Creating a folder (`mkdir ~/.claude`) doesn't count |
 | `memfd_create` (a file that lives only in memory; code in it can run without touching disk) | recorded as a write to `memfd:<name>`, so the same rules as a file write: VIOLATION if it succeeded |
 | `io_uring_setup`/`enter`/`register` that **failed** (`EPERM` from Sandglass's syscall filter; Node's libuv tries this at every startup) | listed under "attempted", verdict unchanged |
 | `io_uring_*` that **succeeded** | **INCOMPLETE**: the kernel does io_uring's file opens and reads itself, so strace can't see them and the trace may be missing file access |

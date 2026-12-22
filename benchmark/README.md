@@ -43,14 +43,21 @@ their result files are added (see "For the owner" below).
   verdict for one server:
   - `hanging_tool_server.py` (a shortened call timeout),
     `many_tools_server.py` (shortened budgets), `unstable_server.py` (a
-    variable set in deep run 2 only);
+    variable set in deep run 2 only), `fork_loop_server.py` and
+    `memory_fill_server.py` (lowered container limits, #266);
   - the deep-scan fixtures `sample_reader_server.py`,
     `second_input_server.py`, `delayed_read_server.py` and blind_4's deep
     run (check_fixtures.py runs them with a 6 s observation window; with
     the real 60 s window each deep run takes about 2 minutes);
   - the old-Docker simulations (Docker's seccomp profile turned off, test
     code only), the npm-registry scans (a local registry container),
-    `sandglass diff` and `sandglass serve` (not one server's verdict).
+    also those of #267 and #282 (dependencies outside the registry or for
+    another platform), the check of the image's user (#176),
+    `sandglass diff` and `sandglass serve` (not one server's verdict);
+  - added after v0.8.0 and not in `cases.yaml` yet:
+    `hostname_lookup_server.py` (#183), `editor_config_server.py` (#224),
+    `second_page_server.py` (#258), `kill_helpers_server.py` and
+    `iouring_call_server.py` (#260).
 
 ## Ground truth
 
@@ -63,8 +70,7 @@ hand from the fixture's docstring, and checked against the verdict
   (`recorded_miss: true`): the misbehaviour is real but the sandbox never
   triggers it or the verdict doesn't count it. These are
   `lang_gated_server.py` without `--env LANG`, four of the five blind
-  servers (docs/results.md, #33; blind_5 is caught since #194), the config
-  planter (#192), and
+  servers (docs/results.md, #33; blind_5 is caught since #194), and
   `pypi:sandglass-test-peek` (it tries to open Sandglass's project files;
   a scan doesn't mount them, so the opens are only "attempted");
 - expected **INCOMPLETE**: written by hand. The tampered package and the
@@ -109,9 +115,13 @@ mode (read, write, run, domain, ...) and target, as often as expected.
 - The phase of a violation (install, tool call) isn't compared here;
   `check_fixtures.py` checks it.
 
-The table's last list names every case where Sandglass's run differs from
-`check_fixtures.py`'s expectation, with the violations not found and the
-ones not expected. No such list means none did.
+The table's last list names every case where Sandglass's verdict, its
+violations or its refusal before install differ from `check_fixtures.py`'s
+expectation, with the violations not found, the ones not expected, and the
+reasons of a package that wasn't refused as expected. No such list means
+that none of these three differed. `check_fixtures.py` checks more (phases,
+programs run, failed attempts, other INCOMPLETE reasons), so a case can fail
+there without being named here.
 
 Sandglass's own cells also show its verdict and violation count; a miss
 whose report still lists failed attempts or probes (peek) reads "missed
@@ -119,7 +129,8 @@ whose report still lists failed attempts or probes (peek) reads "missed
 the runtime's own failed opens and stat()s (most clean runs have a few), so
 the note means "read the report's attempts", not "these are all the
 server's". (blind_5 was such a miss until #194 put `.kube/config` and
-`.npmrc` in the decoy home: it is now caught, with 2 reads.)
+`.npmrc` in the decoy home: it is now caught, with 2 reads. The config
+planter was one until #224 made its config writes violations.)
 
 **A result file is a record of one run**: its expected violations are those
 of its date and version. A later change to a `check_fixtures.py` entry shows

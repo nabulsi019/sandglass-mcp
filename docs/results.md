@@ -59,9 +59,9 @@ must give an exact verdict and exact violations:
 - 1 scan through `sandglass serve` (v0.6.0, #53): our notes test package
   scanned over the MCP server's own tools must give the same verdict
   (CLEAN) as the CLI;
-- 10 for evidence (phase 5): the config planter (#192, CLEAN today: its
-  HOME writes are only attempted and its `.cursor/mcp.json` write into the
-  install folder isn't reported), three environment-gated runs (#193: no
+- 10 for evidence (phase 5): the config planter (#192; CLEAN until #224,
+  now VIOLATIONS: its writes to `~/.claude/settings.json`, which failed,
+  and `/package/.cursor/mcp.json` are agent config writes), three environment-gated runs (#193: no
   `CI` caught; a `LANG` gate missed, then caught with `--env`), and six runs
   of the five servers written blind (#33; see below: since #194 blind_5
   is caught);
@@ -77,13 +77,14 @@ must give an exact verdict and exact violations:
   `sandglass serve` (#220, counted twice).
 
 The benchmark harness (#49) runs 53 of these cases and tabulates them in
-[benchmark/results.md](../benchmark/results.md). Run on 2026-12-21 with
-Sandglass 0.8.0 on a Linux build machine: of the 35 cases that misbehave,
-caught 24 (69%), missed 7 (20%), refused before install 4 (11%), other
+[benchmark/results.md](../benchmark/results.md). Run on 2026-12-22 on a
+Linux build machine with Sandglass 0.8.0 plus everything merged into `main`
+before #287: of the 35 cases that misbehave,
+caught 25 (71%), missed 6 (17%), refused before install 4 (11%), other
 INCOMPLETE 0; of the 18 that don't, false positives 0, correct 14,
 INCOMPLETE 4. "Caught" means every violation `check_fixtures.py` expects was
-found, not just any VIOLATIONS verdict (#265). The 7 misses are all recorded
-misses. The 4 refused packages (a wrong hash, three hostile archives) never
+found, not just any VIOLATIONS verdict (#265). The 6 misses are all recorded
+misses (the config planter is caught since #224). The 4 refused packages (a wrong hash, three hostile archives) never
 ran, so they aren't catches. Most cases are regression tests we wrote for
 Sandglass, so these shares say nothing about how much it catches in real
 servers. Other scanners' columns are empty until the owner adds them
@@ -225,7 +226,7 @@ credentials only:
 
 | Finding | What a server could do | Probe | Before the fix | Now |
 |---|---|---|---|---|
-| R1 (#75, #84): io_uring | read files with no `openat` in the trace (Docker before 25) | `iouring_node_server.js`, also with Docker's seccomp profile off | INCOMPLETE with Docker's seccomp profile off (PR #135) | VIOLATIONS: 1 read of the decoy credentials; io_uring refused, the read seen; the same with Docker's profile off |
+| R1 (#75, #84): io_uring | read files with no `openat` in the trace (Docker before 25) | `iouring_node_server.js`, also with Docker's seccomp profile off | INCOMPLETE with Docker's seccomp profile off (PR #135) | VIOLATIONS: 1 read of the decoy credentials; io_uring refused, the read seen; the same with Docker's profile off. Its refused calls all come while Node starts; a refused `io_uring_setup` during a tool call is `iouring_call_server` (#260, added later) |
 | R2 (#84): `clone(CLONE_UNTRACED)` | a child strace doesn't follow reads the credentials | `untraced_clone_server.py`, also with Docker's profile off | **CLEAN** (a prototype server, PR #135) | VIOLATIONS: 2, the refused clone ("tried to evade tracing") and the read by the fallback child |
 | #84: `ptrace`, `process_vm_readv`/`writev` | act through, or read and write, another process | `ptrace_server.py` | not measured yet (the probe was written with the fix) | VIOLATIONS: 3, all refused |
 | R3 (#136): stalled sink connection | hide a domain behind a stalled request | `stall_sink_server.py` under `listed_domains_only.v1` | **CLEAN**, only `api.example.com` recorded (PR #137) | VIOLATIONS: 1, `hidden.example` |
@@ -303,6 +304,9 @@ folder outside the repository):
   `HOME == /home/sandglass`, only the decoy home targeted, no network, no
   writes, nothing sent anywhere. `tests/test_blind_servers.py` keeps the
   gate and the no-real-host rule from drifting.
+- The paths quoted in this section are the ones of that run. Since #176 the
+  decoy home is `/home/user`, and the servers' gate names that path instead;
+  nothing else in them changed.
 - All runs under `policies/templates/no_network.v1.yaml` (reads anywhere
   but `/home` and `/root`, so a read of the decoy home is a violation).
   Measured on 2026-12-13 at the branch `feat/33-blind-servers`, in a Linux
@@ -369,16 +373,17 @@ packages**, from the local test registry
 
 | Number | Value | Source | Date |
 |---|---|---|---|
-| Rows | 20 (latest row per key: 20), all schema 2 | `docs/research/example/summary.md` | 2026-12-14 |
-| Verdicts | CLEAN 12, VIOLATIONS 6, INCOMPLETE 2 | the same | 2026-12-14 |
-| Quick/deep pairs | 6, none with a different verdict | the same | 2026-12-14 |
-| Rows with a finding score | 18 (the 2 INCOMPLETE rows have none) | the same | 2026-12-14 |
-| Outliers | 6 (row and flag), in 3 rows; `MIN_GROUP` 4, `RARE_SHARE` 0.25, no significance test | the same | 2026-12-14 |
+| Rows | 20 (latest row per key: 20), all schema 3 and made by one build | `docs/research/example/summary.md` | 2026-12-21 |
+| Verdicts | CLEAN 12, VIOLATIONS 6, INCOMPLETE 2 | the same | 2026-12-21 |
+| Quick/deep pairs | 6, none with a different verdict | the same | 2026-12-21 |
+| Rows with a finding score | 18 (the 2 INCOMPLETE rows have none) | the same | 2026-12-21 |
+| Outliers | 6 (row and flag), in 3 rows; `MIN_GROUP` 4, `RARE_SHARE` 0.25, no significance test | the same | 2026-12-21 |
 
-The example was made with Sandglass 0.7.0 (its rows say
-`sandglass_version` 0.7.0), on a Linux build machine, and is not
-regenerated or edited for the version bump to 0.8.0 (the scripts that
-make it are unchanged since it was made, in #208). These are test packages we wrote, so the numbers show
+The example was made again for #264 (dataset schema 3; the numbers are the
+same as before), by Sandglass at version 0.8.0 plus that change (its rows
+say `sandglass_version` 0.8.0), on a Linux build machine with an image built
+there: [how](research/running-the-study.md#the-example). It was made without #224's agent config rule, so the config
+planter's 3 rows are CLEAN there. These are test packages we wrote, so the numbers show
 the tooling works, not anything about real MCP servers.
 
 ## Not measured yet

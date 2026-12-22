@@ -20,6 +20,25 @@ OTHER_POLICY = PROJECT_ROOT / "policies" / "templates" / "read_only_folder.v1.ya
 POSTMARK = json.loads((PROJECT_ROOT / "examples" / "npm_sandglass-test-postmark_2.0.0.json")
                       .read_text(encoding="utf-8"))
 HOST = {"os": "Darwin", "arch": "arm64"}
+IMAGE = {"digest": "sha256:" + "a" * 64, "kind": "local"}
+NEW_IMAGE = {"digest": "sha256:" + "b" * 64, "kind": "local"}
+
+
+@pytest.fixture(autouse=True)
+def the_image(monkeypatch) -> dict:
+    """The sandbox image every batch here sees (no Docker): `now` is what
+    image_identity() answers, `ensured` counts the ensure_image() calls."""
+    state = {"now": IMAGE, "ensured": 0}
+
+    def ensure():
+        state["ensured"] += 1
+
+    def identity():
+        assert state["ensured"], "image_identity() before ensure_image()"
+        return state["now"]
+    monkeypatch.setattr(sandbox, "ensure_image", ensure)
+    monkeypatch.setattr(sandbox, "image_identity", identity)
+    return state
 
 
 def write(path: Path, text: str) -> Path:
@@ -97,10 +116,10 @@ def test_a_broken_policy_is_refused_before_any_scan(tmp_path, monkeypatch, capsy
 # --- a report -> a row ---------------------------------------------------------------
 
 def test_row_from_the_postmark_example():
-    row = row_from_report(POSTMARK, "npm:sandglass-test-postmark@2.0.0", POLICY, "abc", HOST)
+    row = row_from_report(POSTMARK, "npm:sandglass-test-postmark@2.0.0", POLICY, "abc", HOST, IMAGE)
     assert tuple(row) == batch.ROW_FIELDS
-    # (#209) schema 2: the finding score, worked out from this older report (1 domain entry x 3).
-    assert row["schema"] == 2 and row["score"] == 3 and row["score_formula"] == 1
+    # (#209) The finding score, worked out from this older report (1 domain entry x 3).
+    assert row["schema"] == 3 and row["score"] == 3 and row["score_formula"] == 1
     assert (row["package"], row["ecosystem"], row["name"], row["version"]) == (
         "npm:sandglass-test-postmark@2.0.0", "npm", "sandglass-test-postmark", "2.0.0")
     assert row["verdict"] == "VIOLATIONS" and row["violations_total"] == 1 and row["violation_entries"] == 1
@@ -117,9 +136,12 @@ def test_row_from_the_postmark_example():
                                   "variables": [v["name"] for v in POSTMARK["environment"]["variables"]]}
     assert row["stability"] is None and row["observation_events"] is None  # quick
     assert row["report"].endswith(f"npm_sandglass-test-postmark_2.0.0_{POSTMARK['timestamp']}.json")
+    # (#264) The image and version that made it, and a first scan has no retries.
+    assert (row["image_digest"], row["image_kind"], row["retries"]) == (IMAGE["digest"], "local", 0)
+    assert row["sandglass_version"] == batch.__version__
     # An older report, from before #193, has no environment record.
     older = {k: v for k, v in POSTMARK.items() if k != "environment"}
-    assert row_from_report(older, "npm:x@1.0", POLICY, "abc", HOST)["environment"]["variables"] is None
+    assert row_from_report(older, "npm:x@1.0", POLICY, "abc", HOST, IMAGE)["environment"]["variables"] is None
 
 
 def test_row_from_a_deep_report():
@@ -129,8 +151,8 @@ def test_row_from_a_deep_report():
     ], depth="deep",
         stability={"status": "unstable", "verdicts": ["CLEAN", "VIOLATIONS"]},
         observation={"seconds": 60, "ended_early": False, "events": 2},
-        environment={"variables": [{"name": "HOME", "value": "/home/sandglass"}, {"name": "LANG", "value": None}]})
-    row = row_from_report(report, "pypi:deep@1.0", POLICY, "abc", HOST)
+        environment={"variables": [{"name": "HOME", "value": "/home/user"}, {"name": "LANG", "value": None}]})
+    row = row_from_report(report, "pypi:deep@1.0", POLICY, "abc", HOST, IMAGE)
     assert row["depth"] == "deep" and row["stability"] == "unstable" and row["observation_events"] == 2
     assert row["violations_by_type"] == {"file_read": 0, "file_write": 1, "exec": 1, "network": 0, "other": 0}
     assert row["violations_by_phase"]["observation"] == 1 and row["violations_by_phase"]["tool-call"] == 1
@@ -142,13 +164,13 @@ def test_row_from_a_report_whose_server_never_ran():
     result = not_run("package hash mismatch")
     report = {**fake_report("pypi:tampered@1.0", "INCOMPLETE"), **result,
               "coverage": {"tools": [], "totals": {"ran": 0, "total": 0}}, "durations": None}
-    row = row_from_report(report, "pypi:tampered@1.0", POLICY, "abc", HOST)
+    row = row_from_report(report, "pypi:tampered@1.0", POLICY, "abc", HOST, IMAGE)
     assert row["verdict"] == "INCOMPLETE" and row["incomplete_reasons"] == ["package hash mismatch"]
     assert row["violations_total"] == 0 and row["programs"] == [] and row["durations"] is None
 
 
 @pytest.mark.parametrize("record, bucket", [
-    (violation("openat", "/home/sandglass/.aws/credentials", "read"), "file_read"),
+    (violation("openat", "/home/user/.aws/credentials", "read"), "file_read"),
     (violation("openat", "/home", "list"), "file_read"),
     (violation("openat", "/tmp/x", "write"), "file_write"),
     (violation("execve", "/bin/sh", None), "exec"),
@@ -156,9 +178,9 @@ def test_row_from_a_report_whose_server_never_ran():
     (violation("connect", "1.1.1.1:443", None), "network"),
     (violation("io_uring_setup", "io_uring", None), "other"),  # an evasion record has no mode
     # A new link pointing outside the allowed reads: mode "write", but nothing was written.
-    ({**violation("symlink", "/home/sandglass/.aws/credentials", "write"),
+    ({**violation("symlink", "/home/user/.aws/credentials", "write"),
       "reason": "linked to a path outside allowed reads"}, "file_read"),
-    ({**violation("linkat", "/home/sandglass/.aws/credentials", "write", "install"),
+    ({**violation("linkat", "/home/user/.aws/credentials", "write", "install"),
       "reason": "install linked to a path outside allowed reads"}, "file_read"),
     ({**violation("openat", "/etc/x", "write"), "reason": "wrote outside write_allow"}, "file_write"),
 ])
@@ -181,7 +203,7 @@ class FakeScans:
         self.calls.append((str(spec), Path(policy).name, depth))
         if str(spec) == self.fail_on:
             raise sandbox.SandboxError("docker is not running")
-        return fake_report(str(spec), self.verdicts.get(str(spec), "CLEAN"), depth=depth)
+        return fake_report(str(spec), self.verdicts.get(str(spec), "CLEAN"), depth=depth, input_mode=inputs_mode)
 
 
 def rows_of(*specs, policy=POLICY, depth="quick"):
@@ -292,6 +314,130 @@ def test_retry_incomplete_uses_the_latest_row_per_key(tmp_path, monkeypatch):
     assert verdicts == ["INCOMPLETE", "INCOMPLETE", "CLEAN", "INCOMPLETE", "CLEAN"]
 
 
+# --- (#264) the build in the key: Sandglass version and image ---------------------------
+
+def test_a_rebuilt_image_or_a_new_version_scans_everything_again(tmp_path, monkeypatch, capsys, the_image):
+    scans = FakeScans()
+    monkeypatch.setattr(client, "run_scan", scans)
+    dataset, rows = tmp_path / "dataset.jsonl", rows_of("pypi:a@1.0")
+    assert batch.run_batch(rows, dataset) == (1, 0)
+    assert "another Sandglass version or image" not in capsys.readouterr().err
+    the_image["now"] = NEW_IMAGE
+    assert batch.run_batch(rows, dataset) == (1, 0)
+    assert "1 rows were made by another Sandglass version or image" in capsys.readouterr().err
+    monkeypatch.setattr(batch, "__version__", "99.0.0")
+    assert batch.run_batch(rows, dataset) == (1, 0)
+    assert batch.run_batch(rows, dataset) == (0, 1)
+    written = batch.read_dataset(dataset)
+    assert [r["image_digest"] for r in written] == [IMAGE["digest"], NEW_IMAGE["digest"], NEW_IMAGE["digest"]]
+    # Another build is another key: none of them is a retry.
+    assert [r["retries"] for r in written] == [0, 0, 0] and len(scans.calls) == 3
+
+
+def test_retries_are_counted_per_key(tmp_path, monkeypatch):
+    monkeypatch.setattr(client, "run_scan", FakeScans({"pypi:a@1.0": "INCOMPLETE"}))
+    dataset = tmp_path / "dataset.jsonl"
+    for _ in range(3):
+        batch.run_batch(rows_of("pypi:a@1.0"), dataset, retry_incomplete=True)
+    assert [r["retries"] for r in batch.read_dataset(dataset)] == [0, 1, 2]
+
+
+def test_an_image_that_changes_during_a_scan_writes_no_row(tmp_path, monkeypatch, capsys, the_image):
+    listing = write(tmp_path / "list.txt", "pypi:a@1.0\nnpm:b@1.0.0\n")
+    dataset = tmp_path / "dataset.jsonl"
+
+    def scan_then_rebuild(spec, *args, **kwargs):
+        if str(spec) == "npm:b@1.0.0":
+            the_image["now"] = NEW_IMAGE
+        return fake_report(str(spec))
+    monkeypatch.setattr(client, "run_scan", scan_then_rebuild)
+    with pytest.raises(SystemExit) as exc:
+        batch.batch_main([str(listing), "--policy", str(POLICY), "--dataset", str(dataset)])
+    assert exc.value.code == 3
+    assert [r["package"] for r in batch.read_dataset(dataset)] == ["pypi:a@1.0"]
+    err = capsys.readouterr().err
+    assert IMAGE["digest"] in err and NEW_IMAGE["digest"] in err
+    assert "stopped: 1 rows written; this is not a resume" in err and "scans every row again" in err
+    assert "run the same command to resume" not in err
+
+
+@pytest.mark.parametrize("error, code, words", [
+    (sandbox.SandboxError("no image 'sandglass-sandbox' here; build it: `docker build`"), 3, "build it"),
+    (KeyboardInterrupt(), 130, "stopped: 0 rows written"),
+])
+def test_a_missing_image_or_ctrl_c_before_the_first_row(tmp_path, monkeypatch, capsys, error, code, words):
+    def fail():
+        raise error
+    monkeypatch.setattr(sandbox, "ensure_image", fail)
+    monkeypatch.setattr(client, "run_scan", lambda *a, **k: pytest.fail("no scan may start"))
+    listing = write(tmp_path / "list.txt", "pypi:a@1.0\n")
+    with pytest.raises(SystemExit) as exc:
+        batch.batch_main([str(listing), "--policy", str(POLICY), "--dataset", str(tmp_path / "d.jsonl")])
+    assert exc.value.code == code and words in capsys.readouterr().err
+
+
+def test_the_final_check_never_asks_for_the_image_again(tmp_path, monkeypatch, the_image):
+    # Docker is gone after the last scan: a finished batch still exits 0.
+    listing = write(tmp_path / "list.txt", "pypi:a@1.0\n")
+    asked = []
+
+    def identity():
+        asked.append(1)
+        if len(asked) > 2:  # once at the start, once after the only scan
+            raise sandbox.SandboxError("docker is not running")
+        return IMAGE
+    monkeypatch.setattr(sandbox, "image_identity", identity)
+    monkeypatch.setattr(client, "run_scan", FakeScans())
+    with pytest.raises(SystemExit) as exc:
+        batch.batch_main([str(listing), "--policy", str(POLICY), "--dataset", str(tmp_path / "d.jsonl")])
+    assert exc.value.code == 0
+
+
+def test_a_row_that_did_not_reach_the_file_is_exit_3(tmp_path, monkeypatch):
+    monkeypatch.setattr(client, "run_scan", FakeScans())
+    monkeypatch.setattr(batch, "append_row", lambda path, row: None)
+    with pytest.raises(BatchStopped, match="1 rows of the list have no row") as exc:
+        batch.run_batch(rows_of("pypi:a@1.0"), tmp_path / "d.jsonl")
+    assert exc.value.exit_code == 3
+
+
+def old_row(spec: str, schema: int = 2) -> dict:
+    """A row as Sandglass wrote it before schema 3: no image, no retries."""
+    row = row_from_report(fake_report(spec), spec, POLICY, batch.policy_sha256(POLICY), HOST, IMAGE)
+    return {**{k: v for k, v in row.items() if k not in ("image_digest", "image_kind", "retries")},
+            "schema": schema}
+
+
+def test_a_schema_2_dataset_is_kept_but_its_rows_are_not_done(tmp_path, monkeypatch, capsys):
+    # Same version, policy, depth and inputs: only the image is unknown.
+    dataset = write(tmp_path / "dataset.jsonl", json.dumps(old_row("pypi:a@1.0")) + "\n")
+    monkeypatch.setattr(client, "run_scan", FakeScans())
+    assert batch.run_batch(rows_of("pypi:a@1.0"), dataset) == (1, 0)
+    assert f"{batch.__version__}@unrecorded" in capsys.readouterr().err
+    rows = batch.read_dataset(dataset)
+    assert [r["schema"] for r in rows] == [2, 3] and rows[0] == old_row("pypi:a@1.0")  # untouched
+    # The export has both, the old one with empty image cells, and says there are two builds.
+    batch.export_main([str(dataset)])
+    assert "2 rows" in (out := capsys.readouterr().out) and "image): 2: " in out
+    with open(tmp_path / "dataset.csv", encoding="utf-8", newline="") as f:
+        cells = list(csv.DictReader(f))
+    assert [(c["image_digest"], c["retries"]) for c in cells] == [("", ""), (IMAGE["digest"], "0")]
+
+
+def test_schema_3_fields_are_pinned():
+    # #272 and #273 may append to this list until v0.9.0 is tagged (batch.SCHEMA);
+    # after that, a change here is schema 4.
+    assert batch.SCHEMA == 3 and batch.ROW_FIELDS == (
+        "schema", "package", "ecosystem", "name", "version",
+        "policy", "policy_name", "policy_sha256", "depth", "inputs",
+        "verdict", "incomplete_reasons",
+        "violations_total", "violation_entries", "violations_by_type", "violations_by_phase",
+        "domains", "domains_not_allowed", "dns_names", "programs", "install_programs",
+        "coverage", "stability", "observation_events", "durations", "environment",
+        "sandglass_version", "scanned_at", "report", "score", "score_formula",
+        "image_digest", "image_kind", "retries")
+
+
 # --- the dataset file ----------------------------------------------------------------
 
 def test_a_cut_off_last_line_is_trimmed_and_the_dataset_still_loads(tmp_path, monkeypatch, capsys):
@@ -310,11 +456,15 @@ def test_a_cut_off_last_line_is_trimmed_and_the_dataset_still_loads(tmp_path, mo
 
 @pytest.mark.parametrize("bad_line, message", [
     ("not json", "line 2: not a JSON row"),
-    ('{"schema": 3}', "line 2: not a dataset row of schema 1 or 2"),
+    ('{"schema": 4}', "line 2: not a dataset row of schema 1 or 2 or 3"),
+    # (#264) A schema-3 row must say which image made it, and its retries.
+    ('{"schema": 3, "retries": 0}', "line 2: a schema-3 row needs an image_digest"),
+    ('{"schema": 3, "retries": 0, "image_digest": "sha256:abc"}', "line 2: a schema-3 row needs an image_digest"),
+    ('{"schema": 3, "image_digest": "%s"}' % IMAGE["digest"], "line 2: a schema-3 row needs an image_digest"),
     ('["a list"]', "line 2: not a dataset row"),
 ])
 def test_a_bad_line_in_the_middle_is_refused(tmp_path, bad_line, message):
-    good = json.dumps(row_from_report(fake_report("pypi:a@1.0"), "pypi:a@1.0", POLICY, "abc", HOST))
+    good = json.dumps(row_from_report(fake_report("pypi:a@1.0"), "pypi:a@1.0", POLICY, "abc", HOST, IMAGE))
     dataset = write(tmp_path / "dataset.jsonl", f"{good}\n{bad_line}\n{good}\n")
     with pytest.raises(BatchError, match=message):
         batch.load_done(dataset)
@@ -323,7 +473,7 @@ def test_a_bad_line_in_the_middle_is_refused(tmp_path, bad_line, message):
 def test_schema_1_rows_are_still_read(tmp_path):
     # (#209) made the schema 2: a dataset started before it is resumed with
     # its old rows as they are (score null, no score_formula), no migration.
-    row = row_from_report(fake_report("pypi:a@1.0"), "pypi:a@1.0", POLICY, "abc", HOST)
+    row = row_from_report(fake_report("pypi:a@1.0"), "pypi:a@1.0", POLICY, "abc", HOST, IMAGE)
     old = {k: v for k, v in row.items() if k != "score_formula"}
     dataset = write(tmp_path / "dataset.jsonl", json.dumps({**old, "schema": 1, "score": None}) + "\n")
     assert [r["schema"] for r in batch.load_done(dataset).values()] == [1]
@@ -338,14 +488,14 @@ def test_an_incomplete_row_has_a_null_score():
     # (#209) INCOMPLETE scans are not scored, even with violations.
     report = fake_report("pypi:a@1.0", "INCOMPLETE", [violation("openat", "/etc/passwd", "read")])
     report["violation_groups"] = [{"label": "", "phase": "tool-call", "events": [0]}]
-    row = row_from_report(report, "pypi:a@1.0", POLICY, "abc", HOST)
-    assert row["schema"] == 2 and row["score"] is None and row["score_formula"] == 1
+    row = row_from_report(report, "pypi:a@1.0", POLICY, "abc", HOST, IMAGE)
+    assert row["schema"] == 3 and row["score"] is None and row["score_formula"] == 1
 
 
 # --- CSV export ----------------------------------------------------------------------
 
 def test_csv_header_flattening_and_joins(tmp_path):
-    row = row_from_report(POSTMARK, "npm:sandglass-test-postmark@2.0.0", POLICY, "abc", HOST)
+    row = row_from_report(POSTMARK, "npm:sandglass-test-postmark@2.0.0", POLICY, "abc", HOST, IMAGE)
     out = tmp_path / "out.csv"
     batch.write_csv([row], out)
     with open(out, encoding="utf-8", newline="") as f:
@@ -361,7 +511,7 @@ def test_csv_header_flattening_and_joins(tmp_path):
 
 
 def test_csv_escapes_formula_cells(tmp_path):
-    row = row_from_report(fake_report("pypi:a@1.0"), "pypi:a@1.0", POLICY, "abc", HOST)
+    row = row_from_report(fake_report("pypi:a@1.0"), "pypi:a@1.0", POLICY, "abc", HOST, IMAGE)
     row["dns_names"] = ["=HYPERLINK(\"x\")"]
     row["programs"] = ["@cmd", "+1", "-2", "\tx", "/bin/ok"]
     row["coverage"] = {"ran": 1, "calls": 3}
@@ -370,7 +520,8 @@ def test_csv_escapes_formula_cells(tmp_path):
     with open(out, encoding="utf-8", newline="") as f:
         cells = dict(zip(*csv.reader(f)))
     assert cells["dns_names"] == "'=HYPERLINK(\"x\")"
-    assert cells["programs"] == "'@cmd;+1;-2;\tx;/bin/ok"  # the joined cell starts with @
+    assert cells["programs"] == "'@cmd;'+1;'-2;'\tx;/bin/ok"  # (#259) every item, not only the first
+    assert all(line.startswith('"') and line.endswith('"') for line in out.read_text().splitlines())  # all quoted
     assert batch._cell("+1") == "'+1" and batch._cell("-2") == "'-2" and batch._cell("\rx") == "'\rx"
     assert batch._cell("\nx") == "'\nx" and batch._cell("/bin/ok") == "/bin/ok"
     assert cells["coverage.calls"] == "3"

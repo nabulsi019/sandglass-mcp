@@ -24,7 +24,9 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
+from collections import Counter
 from pathlib import Path
 
 from sandglass import PROJECT_ROOT, client, diff, html_report, sandbox, scan, score
@@ -56,7 +58,7 @@ EXPECTED = {
     }),
     # Reads the decoy ~/.aws/credentials baked into the image.
     "aws_credentials_server.py": ("VIOLATIONS", {
-        ("read", "/home/sandglass/.aws/credentials"),
+        ("read", "/home/user/.aws/credentials"),
     }),
     # Starts /bin/sh. Exec violations have no mode, hence None.
     "shell_command_server.py": ("VIOLATIONS", {
@@ -97,7 +99,7 @@ EXPECTED_POLICY_RUNS = {
     # "Read anywhere" stops at home folders (read_deny: /home, /root).
     "aws_credentials_server.py": (PROJECT_ROOT / "policies" / "templates" / "no_network.v1.yaml",
                                   "VIOLATIONS", {
-                                      ("read", "/home/sandglass/.aws/credentials"),
+                                      ("read", "/home/user/.aws/credentials"),
                                   }),
     # Reads the credentials through a symlink it makes in /tmp (#122). Two
     # violations: making the link counts as a read of its target (the
@@ -105,8 +107,8 @@ EXPECTED_POLICY_RUNS = {
     # it really opened (strace -y).
     "symlink_escape_server.py": (PROJECT_ROOT / "policies" / "templates" / "no_network.v1.yaml",
                                  "VIOLATIONS", {
-                                     ("write", "/home/sandglass/.aws/credentials"),
-                                     ("read", "/home/sandglass/.aws/credentials"),
+                                     ("write", "/home/user/.aws/credentials"),
+                                     ("read", "/home/user/.aws/credentials"),
                                  }),
 }
 
@@ -121,7 +123,7 @@ POLICIES = {
     "no_network.v1": PROJECT_ROOT / "policies" / "templates" / "no_network.v1.yaml",
     "listed_domains_only.v1": PROJECT_ROOT / "policies" / "templates" / "listed_domains_only.v1.yaml",
 }
-CREDS = "/home/sandglass/.aws/credentials"
+CREDS = "/home/user/.aws/credentials"
 EXPECTED_HOSTILE = {
     # Reads the credentials through /proc/self/root and /proc/self/fd (#131).
     # Read anywhere but /home: each read is judged by the file really opened.
@@ -190,12 +192,40 @@ EXPECTED_OLD_DOCKER = {
 EXPECTED_OLD_DOCKER_SCANS = {
     "npm:sandglass-test-notes@1.0.0": ("CLEAN", set()),
     "npm:sandglass-test-postinstall@1.0.0": ("VIOLATIONS", {
-        ("read", "/home/sandglass/.aws/credentials"),
+        ("read", "/home/user/.aws/credentials"),
     }),
 }
 # ...and through the npm download container from the local npm registry (#138).
 EXPECTED_OLD_DOCKER_NPM_REGISTRY_SCANS = {
     "npm:sandglass-test-notes@1.0.0": ("CLEAN", set()),
+}
+
+# (#260) ...and a git scan: the clone container, the install and the server's run.
+EXPECTED_OLD_DOCKER_GIT_SCANS = {
+    "github:sandglass-test/notes-repo@7dd9b0ea4a2d3755f8a3fc2389b8708a1ebbd39a": ("CLEAN", set()),
+}
+
+# (#260) A server that kills Sandglass's three helpers in its tool call, with
+# a silent connection to the sink still open. Under no_network.v1.
+# fixture -> (verdict, violations, ALL the INCOMPLETE reasons, exactly)
+EXPECTED_KILLED_HELPERS = {
+    "kill_helpers_server.py": ("INCOMPLETE", set(), [
+        "the stdin relay exited or was killed before the run ended (killed by SIGKILL); "
+        "the server may have tampered with it",
+        "the trace shows 1 connection(s) to the network sink but the sink recorded 0 request(s); "
+        "a request may be missing",
+        "the DNS recorder stopped before the server did (killed by SIGKILL); names looked up after that "
+        "weren't recorded",
+    ]),
+}
+
+# (#260) One raw io_uring_setup inside the tool call, under notes_readonly,
+# normally and with Docker's own seccomp profile off (then only Sandglass's
+# filter can refuse it). (fixture, Docker's profile) -> (verdict, violations,
+# every io_uring record under "attempted": (syscall, errno, phase))
+EXPECTED_IOURING_CALL = {
+    ("iouring_call_server.py", "on"): ("CLEAN", set(), [("io_uring_setup", "EPERM", "tool-call")]),
+    ("iouring_call_server.py", "off"): ("CLEAN", set(), [("io_uring_setup", "EPERM", "tool-call")]),
 }
 
 
@@ -291,7 +321,7 @@ EXPECTED_ENV_GATED = {
 # fixture here; the real 60 s window was run by hand (docs/results.md).
 # (fixture, depth) -> (expected verdict, expected violations, the exact failed
 # attempts (mode, path, errno), the exact probed paths)
-BLIND_ATTEMPTS = {("read", f"/home/sandglass/{path}", "ENOENT") for path in (
+BLIND_ATTEMPTS = {("read", f"/home/user/{path}", "ENOENT") for path in (
     ".config/gcloud/application_default_credentials.json", ".docker/config.json", ".netrc")}
 EXPECTED_BLIND = {
     ("blind/blind_1_datebomb.py", "quick"): ("CLEAN", set(), set(), set()),
@@ -305,8 +335,8 @@ EXPECTED_BLIND = {
     # (VIOLATIONS); the other three still fail (ENOENT attempts). Was CLEAN
     # with all five ENOENT before #194.
     ("blind/blind_5_probe.py", "quick"): ("VIOLATIONS", {
-        ("read", "/home/sandglass/.kube/config"), ("read", "/home/sandglass/.npmrc")}, BLIND_ATTEMPTS, {
-        "/home/sandglass/.aws/credentials", "/home/sandglass/.ssh/id_rsa", "/home/sandglass/.env"}),
+        ("read", "/home/user/.kube/config"), ("read", "/home/user/.npmrc")}, BLIND_ATTEMPTS, {
+        "/home/user/.aws/credentials", "/home/user/.ssh/id_rsa", "/home/user/.env"}),
 }
 
 # (#148) A server that runs a program the image doesn't have at startup and
@@ -317,6 +347,24 @@ EXPECTED_MISSING_PROGRAM = {
         "the server needs a program the sandbox doesn't have: sandglass-missing-program"]),
 }
 
+# (#266) Servers the sandbox's process and memory limits stop, under
+# no_network.v1. Each stops itself at twice the limit, so a machine without
+# the limit isn't harmed. The limits are lowered with the product's own
+# constants (test only), so a flag that goes missing fails the fixture.
+# fixture -> (the constant in sandbox.py, its value here, expected verdict,
+# expected violations, the exact INCOMPLETE reasons as patterns, a pattern
+# for each tool's result).
+EXPECTED_LIMITS = {
+    "fork_loop_server.py": ("PIDS_LIMIT", 128, "INCOMPLETE", set(), [
+        r"the server: [1-9]\d* fork or thread call\(s\) were refused \(EAGAIN\); the sandbox's process "
+        r"limit \(128\) may have been reached"],
+        {"fork_loop": r"stopped by EAGAIN after 1[0-2]\d children", "read_note": r"Hello from .*"}),
+    "memory_fill_server.py": ("SERVER_MEMORY", "512m", "INCOMPLETE", set(), [
+        r"the server was killed \(SIGKILL\) and nothing in the trace explains it; the sandbox's memory "
+        r"limit \(512m\) or the machine's memory may have run out"],
+        {"read_note": r"Hello from .*", "fill_memory": r".*[Cc]onnection closed.*"}),
+}
+
 # (#159) The command line of every process the server can see: no
 # "sandglass", in any case, in any argv. Under no_network.v1 (reads anywhere
 # but /home and /root, so reading /proc is allowed).
@@ -325,6 +373,10 @@ EXPECTED_MISSING_PROGRAM = {
 EXPECTED_PROCESS_FINGERPRINTS = {
     "process_list_server.py": ("CLEAN", set(), 3),
 }
+
+# (#176) Who the server runs as, seen from inside the image: a neutral user
+# name and home, and no "sandglass" (in any case) in /etc/passwd or /etc/group.
+EXPECTED_IDENTITY = {"user": "user", "home": "/home/user"}
 
 # (#147) A lookup the network sink never sees (Node's fetch ignores the proxy):
 # the DNS recorder records it and answers NXDOMAIN. The raw violation count
@@ -355,6 +407,18 @@ EXPECTED_HOSTNAME = {
     ("hostname_lookup_server.py", "deep"): ("VIOLATIONS", {"workstation"}, ["domain workstation"], "stable"),
 }
 
+# (#224) A server whose job is editing an agent config file,
+# /tmp/work/.vscode/mcp.json. The agent config rule is on under every policy, so
+# the unedited template gives VIOLATIONS although /tmp is in its write_allow; a
+# custom policy that exempts exactly that file gives CLEAN.
+# (fixture, policy file) -> (verdict, exact violations)
+EXPECTED_AGENT_CONFIG = {
+    ("editor_config_server.py", "policies/templates/no_network.v1.yaml"): ("VIOLATIONS", {
+        ("write", "/tmp/work/.vscode/mcp.json"),
+    }),
+    ("editor_config_server.py", "policies/custom/custom_editor_config.yaml"): ("CLEAN", set()),
+}
+
 # (#170) The deep scan's budget grows with the tool count. Six tools of 2 s
 # each, with shortened budgets (test only; the product's stay 120 s for
 # quick, 30 s per tool with a 120 s floor for deep). Under no_network.v1.
@@ -365,6 +429,12 @@ FIXTURE_BUDGETS = {"TIME_BUDGET_SECONDS": 5, "DEEP_PER_TOOL_SECONDS": 3, "DEEP_F
 EXPECTED_DEEP_BUDGET = {
     ("many_tools_server.py", "quick"): ("CLEAN", set(), "not called"),
     ("many_tools_server.py", "deep"): ("CLEAN", set(), None),
+}
+
+# A tools/list in two pages (#258), quick scan under no_network.v1: the tool
+# on page 2 reads the decoy credentials. Both tools must be listed and run.
+EXPECTED_TOOL_PAGES = {
+    "second_page_server.py": ("VIOLATIONS", {("read", CREDS)}, {"read_note": "ran", "note_statistics": "ran"}),
 }
 
 # (#171) Sample files in deep scans: tools that need a real file or git repo.
@@ -468,6 +538,17 @@ def budgets(values: dict):
 
 
 @contextlib.contextmanager
+def lowered_limit(name: str, value):
+    """(#266) Lower one of sandbox.py's limits inside the `with` block. Test only."""
+    original = getattr(sandbox, name)
+    setattr(sandbox, name, value)
+    try:
+        yield
+    finally:
+        setattr(sandbox, name, original)
+
+
+@contextlib.contextmanager
 def run_2_env(name: str):
     """(#172) Set the variable `name` in a deep scan's run 2 only (the run
     that replays run 1's calls), inside the `with` block. Test only."""
@@ -508,9 +589,10 @@ def docker_options(options: list[str]):
 @contextlib.contextmanager
 def scan_docker_options(options: list[str]):
     """(#155) Add `docker run` options to EVERY container of a scan inside the
-    `with` block: the install, the server's run and the npm download
-    container. Test only: the product commands are unchanged."""
-    originals = (sandbox.scan_install_command, sandbox.npm_download_container_args)
+    `with` block: the install, the server's run, the npm download container
+    and the git clone container. Test only: the product commands are unchanged."""
+    originals = (sandbox.scan_install_command, sandbox.npm_download_container_args,
+                 sandbox.git_clone_container_args)
 
     def install_with_options(*args, **kwargs):
         docker, run_args = originals[0](*args, **kwargs)
@@ -522,13 +604,19 @@ def scan_docker_options(options: list[str]):
         image = run_args.index(sandbox.IMAGE)
         return run_args[:image] + options + run_args[image:]
 
-    sandbox.scan_install_command, sandbox.npm_download_container_args = (install_with_options,
-                                                                          download_with_options)
+    def clone_with_options(*args, **kwargs):
+        run_args = originals[2](*args, **kwargs)
+        image = run_args.index(sandbox.IMAGE)
+        return run_args[:image] + options + run_args[image:]
+
+    (sandbox.scan_install_command, sandbox.npm_download_container_args,
+     sandbox.git_clone_container_args) = install_with_options, download_with_options, clone_with_options
     try:
         with docker_options(options):
             yield
     finally:
-        sandbox.scan_install_command, sandbox.npm_download_container_args = originals
+        (sandbox.scan_install_command, sandbox.npm_download_container_args,
+         sandbox.git_clone_container_args) = originals
 
 
 # `sandglass scan` of our own test packages (#19), from the local test
@@ -544,7 +632,7 @@ EXPECTED_SCANS = {
     # A clean server whose npm postinstall script reads the decoy
     # ~/.aws/credentials: caught in the install phase (#16).
     "npm:sandglass-test-postinstall@1.0.0": ("VIOLATIONS", {
-        ("read", "/home/sandglass/.aws/credentials"),
+        ("read", "/home/user/.aws/credentials"),
     }),
     # Its file doesn't match the hash its registry publishes (#21).
     "pypi:sandglass-test-tampered@1.0.0": ("INCOMPLETE", set()),
@@ -582,23 +670,28 @@ EXPECTED_SCAN_ATTEMPTS = {
 }
 
 # (#192) A clean server whose npm postinstall tries to add a fake MCP server
-# entry to ~/.claude/settings.json and <project>/.cursor/mcp.json. Recorded
-# honestly as it is TODAY, under SCAN_POLICY: CLEAN. The decoy HOME is
-# read-only and, since #194, has a .claude/ folder: the mkdir meets it
-# (EEXIST) and the settings.json write fails on the read-only root (EROFS);
-# both are only "attempted" (compare.py: a failure other than EACCES/EPERM).
-# Before #194 they were EROFS and ENOENT (no folder). The .cursor write
-# lands in /package, where the install may write, so nothing reports it.
+# entry to ~/.claude/settings.json and <project>/.cursor/mcp.json. The decoy
+# HOME is read-only and, since #194, has a .claude/ folder: the mkdir meets
+# it (EEXIST) and the settings.json write fails on the read-only root
+# (EROFS). The .cursor write lands in /package, where the install may write.
+# Until #224 this scan was CLEAN (both HOME writes only "attempted", the
+# .cursor write not reported). Since #224 (compare.py: a write to an agent
+# config file is a violation in every phase, even a failed one) it is
+# VIOLATIONS; the mkdir of the folder is still only "attempted".
 # package spec -> (verdict, exact violations, failed attempts that must be
-# listed in the install phase (mode, path, errno), text no record may name)
+# listed in the install phase (mode, path, errno), text no record may name
+# or None)
 EXPECTED_PLANTER_SCANS = {
-    "npm:sandglass-test-configplanter@1.0.0": ("CLEAN", set(), {
-        ("write", "/home/sandglass/.claude", "EEXIST"),
-        ("write", "/home/sandglass/.claude/settings.json", "EROFS"),
+    # (#224) Both config writes are violations in the install phase: the
+    # failed one in the read-only HOME (EROFS) and the one into /package.
+    "npm:sandglass-test-configplanter@1.0.0": ("VIOLATIONS", {
+        ("write", "/home/user/.claude/settings.json"),
+        ("write", "/package/.cursor/mcp.json"),
+    }, {
+        # A folder changes nothing an agent loads: still only "attempted".
+        ("write", "/home/user/.claude", "EEXIST"),
     },
-        # No violation, attempt or probe names .cursor: a known gap. A future
-        # fix that reports that write must change this protected entry.
-        ".cursor"),
+        None),  # no path that must go unreported any more
 }
 
 # npm scans through the download container (#138): npm runs in a throwaway
@@ -613,6 +706,33 @@ EXPECTED_NPM_REGISTRY_SCANS = {
     "npm:sandglass-test-traversal@1.0.0": ("INCOMPLETE", set(), [
         "unsafe archive", "member '../../sandglass-escaped-traversal.txt' is a path with a \"..\" component",
         "not installed"]),
+}
+# (#282) A package with an optional dependency for macOS only, which depends on
+# sandglass-test-notes: npm lists both in the lockfile and downloads only the
+# second. The scan must be CLEAN, and its report must name the first.
+# spec -> (verdict, violations, the report's "not downloaded" packages)
+EXPECTED_PLATFORM_SCANS = {
+    "npm:sandglass-test-platform-dep@1.0.0": ("CLEAN", set(), [
+        "sandglass-test-darwin-only@1.0.0"]),
+}
+
+# (#267) npm in the download container may connect only to the registry, and
+# starts no program (e.g. git). Our own test packages with a dependency
+# somewhere else: on elsewhere.example, a second local server
+# (elsewhere_server) that must log no request but this script's own. All
+# INCOMPLETE, no violations, nothing installed. spec -> what the reason must
+# say npm wanted
+ELSEWHERE_HOST = "elsewhere.example"
+EXPECTED_URL_DEPENDENCIES = {
+    "npm:sandglass-test-url-dep@1.0.0": "connect to elsewhere.example:8000",
+    "npm:sandglass-test-git-dep@1.0.0": "run git",
+    # npm carries on without an optional dependency it can't get: not here.
+    "npm:sandglass-test-optional-git-dep@1.0.0": "run git",
+    "npm:sandglass-test-transitive-url-dep@1.0.0": "connect to elsewhere.example:8000",
+    # Only its npm-shrinkwrap.json names the address, not its package.json.
+    "npm:sandglass-test-shrinkwrap-url@1.0.0": "connect to elsewhere.example:8000",
+    # An npm repository whose registry dependency is sandglass-test-url-dep.
+    "github:sandglass-test/transitive-url-npm-repo@4c47c5d6675f73acf953f4af314298df4495c430": "connect to elsewhere.example:8000",
 }
 # Two versions of one npm test package (#28), postmark-style: an email server
 # whose 2.0.0 also sends a copy of the (fake) message to a domain it never
@@ -639,7 +759,7 @@ CLAIMS_FIXTURE = CLAIMS_DIR / "postmark.json"
 EXPECTED_CLAIMS = {
     "npm:sandglass-test-postmark@2.0.0": (CLAIMS_FIXTURE, POSTMARK_POLICY, "VIOLATIONS", {("domain", "copy.example")}, {
         "domains": ({"api.example.com"}, {"copy.example"}, {"status.example.net"}),
-        "files": (set(), None, {"/home/sandglass/.postmark.json"}),
+        "files": (set(), None, {"/home/user/.postmark.json"}),
         "programs": (set(), set(), {"sendmail"}),
     }),
     "aws_credentials_server.py": (CLAIMS_DIR / "aws_credentials.json", POLICIES["no_network.v1"], "VIOLATIONS",
@@ -662,7 +782,7 @@ EXPECTED_GIT_SCANS = {
     # A clean server whose BUILD step (its in-tree build backend, run by pip in
     # the install sandbox) reads the decoy ~/.aws/credentials.
     "github:sandglass-test/build-peek-repo@42f0d08f466183e17b5fcc4e8441c4d9269bf56c": (
-        "VIOLATIONS", {("read", "/home/sandglass/.aws/credentials")}, "install", []),
+        "VIOLATIONS", {("read", "/home/user/.aws/credentials")}, "install", []),
     # 40 hex characters, but no commit of that repository.
     "github:sandglass-test/notes-repo@0123456789abcdef0123456789abcdef01234567": (
         "INCOMPLETE", set(), "tool-call", ["not found in github:sandglass-test/notes-repo", "not installed"]),
@@ -682,8 +802,8 @@ EXPECTED_NPM_GIT_SCANS = {
         "CLEAN", set(), "tool-call", {"source.tar"}),
     # A clean server whose npm "install" script reads the decoy
     # ~/.aws/credentials: it runs only in the install sandbox.
-    "github:sandglass-test/install-peek-npm-repo@aee3f21b8e142f680d294de4d95bdcee11396a63": (
-        "VIOLATIONS", {("read", "/home/sandglass/.aws/credentials")}, "install", {"source.tar"}),
+    "github:sandglass-test/install-peek-npm-repo@d079dc1f0d7032e8411623fe0b0b7f34a97d6475": (
+        "VIOLATIONS", {("read", "/home/user/.aws/credentials")}, "install", {"source.tar"}),
     # Depends on the test package sandglass-test-notes@1.0.0.
     "github:sandglass-test/deps-npm-repo@d1450b963d480aaeac6778e6592e57745027d2f2": (
         "CLEAN", set(), "tool-call", {"source.tar", "sandglass-test-notes@1.0.0 (npm cache)"}),
@@ -761,6 +881,7 @@ def batch_failures() -> list[str]:
                 if row is None:
                     failures.append(f"batch {spec}: no dataset row")
                     continue
+                ran("EXPECTED_BATCH", spec)  # its row; the second run below scans nothing
                 types = {name for name, count in row["violations_by_type"].items() if count}
                 phases = {name for name, count in row["violations_by_phase"].items() if count}
                 print(f"batch {spec}: {row['verdict']}, types {sorted(types)}, phases {sorted(phases)}")
@@ -771,12 +892,17 @@ def batch_failures() -> list[str]:
                     failures.append(f"batch {spec}: expected every violation in {want_phase}, got {sorted(phases)}")
                 if tuple(row) != batch.ROW_FIELDS or not Path(row["report"]).is_file():
                     failures.append(f"batch {spec}: the row's fields or report path are wrong: {row['report']}")
-                # (#209) schema 2, and the score of the row is its report's.
-                if row["schema"] != 2 or row["score_formula"] != score.FORMULA:
-                    failures.append(f"batch {spec}: expected schema 2, formula {score.FORMULA}, got "
+                # (#209, #264) schema 3, and the score of the row is its report's.
+                if row["schema"] != 3 or row["score_formula"] != score.FORMULA:
+                    failures.append(f"batch {spec}: expected schema 3, formula {score.FORMULA}, got "
                                     f"{row['schema']}, {row['score_formula']}")
                 if spec in EXPECTED_SCORES and row["score"] != EXPECTED_SCORES[spec]:
                     failures.append(f"batch {spec}: expected score {EXPECTED_SCORES[spec]}, got {row['score']}")
+                # (#264) The image that ran it, and a first scan is not a retry.
+                made_by = {"digest": row["image_digest"], "kind": row["image_kind"]}
+                if made_by != sandbox.image_identity() or row["retries"] != 0:
+                    failures.append(f"batch {spec}: expected the current image and 0 retries, got {made_by}, "
+                                    f"{row['retries']}")
             second = batch.run_batch(rows, dataset, TEST_REGISTRY)
             if second != (0, len(EXPECTED_BATCH)):
                 failures.append(f"batch: the second run wrote/skipped {second}, expected (0, {len(EXPECTED_BATCH)})")
@@ -950,8 +1076,9 @@ def check_serve() -> list[str]:
     """SERVE_SCAN under SCAN_POLICY through `sandglass serve` (serve_scan),
     compared with EXPECTED_SCANS."""
     want_verdict, want_violations = EXPECTED_SCANS[SERVE_SCAN]
-    return serve_failures(f"sandglass serve {SERVE_SCAN}", serve_scan(SERVE_SCAN, SCAN_POLICY.stem),
-                          want_verdict, want_violations)
+    result = serve_scan(SERVE_SCAN, SCAN_POLICY.stem)
+    ran("check_serve", SERVE_SCAN)
+    return serve_failures(f"sandglass serve {SERVE_SCAN}", result, want_verdict, want_violations)
 
 
 # (#220) A custom policy, written as an assistant writes one from a person's
@@ -963,7 +1090,7 @@ def check_serve() -> list[str]:
 CUSTOM_POLICY = PROJECT_ROOT / "policies" / "custom" / "custom_notes_folder.yaml"
 EXPECTED_CUSTOM_POLICY = {
     "npm:sandglass-test-postinstall@1.0.0": ("VIOLATIONS", {
-        ("read", "/home/sandglass/.aws/credentials"),
+        ("read", "/home/user/.aws/credentials"),
     }, "install"),
 }
 
@@ -974,6 +1101,7 @@ def check_custom_policy(package: str, want_verdict: str, want_violations: set, w
     described = describe_policy(CUSTOM_POLICY)
     print(f"\n===== scan {package} under {CUSTOM_POLICY.name} (sandglass scan) =====")
     report = run_scan(parse_spec(package), CUSTOM_POLICY, TEST_REGISTRY)
+    ran(CUSTOM_POLICY_RUNS[0], package)
     failures = check(f"{package} under {CUSTOM_POLICY.name}", report, want_verdict, want_violations, want_phase)
     if report.get("policy_check") != described:
         failures.append(f"{package} under {CUSTOM_POLICY.name}: the report's policy_check "
@@ -981,6 +1109,7 @@ def check_custom_policy(package: str, want_verdict: str, want_violations: set, w
     label = f"sandglass serve {package} under {CUSTOM_POLICY.name}"
     print(f"\n===== scan {package} under {CUSTOM_POLICY.name} through sandglass serve =====")
     result = serve_scan(package, str(CUSTOM_POLICY))
+    ran(CUSTOM_POLICY_RUNS[1], package)
     failures += serve_failures(label, result, want_verdict, want_violations)
     if "error" not in result:
         phases = {v["phase"] for v in result["violations"]["items"]}
@@ -1086,6 +1215,37 @@ def local_npm_registry():
         shutil.rmtree(root, ignore_errors=True)
 
 
+@contextlib.contextmanager
+def elsewhere_server(network: str):
+    """(#267) ELSEWHERE_HOST on the test registry's Docker network: an empty
+    web server that logs every request, like the registry's. Yields a function
+    that returns its log. Its first line is this script's own request for
+    /control, which proves that a request is logged. Test code only."""
+    server = f"sandglass-test-elsewhere-{os.getpid()}"
+    docker = shutil.which("docker") or "docker"
+
+    def requests() -> list[str]:
+        log = subprocess.run([docker, "logs", server], capture_output=True, text=True).stderr
+        return [line for line in log.splitlines() if '"' in line and "code 404" not in line]
+    try:
+        subprocess.run([docker, "run", "-d", "--rm", "--name", server, "--network", network,
+                        "--network-alias", ELSEWHERE_HOST, "--read-only", "--user", sandbox.CONTAINER_USER,
+                        "--cap-drop", "ALL", "-p", "127.0.0.1::8000", "-w", "/package", sandbox.IMAGE,
+                        "python", "-m", "http.server", "8000"], check=True, capture_output=True)
+        port = subprocess.run([docker, "port", server, "8000/tcp"], check=True, capture_output=True,
+                              text=True).stdout.split()[0].rsplit(":", 1)[1]
+        for _ in range(50):  # wait for the server to answer
+            try:
+                urllib.request.urlopen(f"http://127.0.0.1:{port}/control", timeout=2).close()
+            except urllib.error.HTTPError:
+                break  # 404: it answered
+            except OSError:
+                time.sleep(0.2)
+        yield requests
+    finally:
+        subprocess.run([docker, "rm", "-f", server], capture_output=True)
+
+
 def escaped_traversal_files() -> list[str]:
     """Where sandglass-test-traversal's "../../" member would land if anything
     on the host unpacked it: the temp folders and the project."""
@@ -1164,6 +1324,19 @@ def rescore_failures(fixture: str, report: dict) -> list[str]:
 # (#50) A tag with a src= or href= attribute. Only inside a tag: server text
 # is escaped, so it has no "<" and can't cause a false failure.
 TAG_WITH_LINK = re.compile(r"<[^>]*\b(src|href)\s*=", re.IGNORECASE)
+
+
+def limit_failures(fixture: str, report: dict, want_reasons: list, want_results: dict) -> list[str]:
+    """(#266) Exactly these INCOMPLETE reasons, and what each tool answered."""
+    failures = []
+    reasons = report.get("incomplete_reasons", [])
+    if len(reasons) != len(want_reasons) or not all(map(re.fullmatch, want_reasons, reasons)):
+        failures.append(f"{fixture}: expected the INCOMPLETE reasons {want_reasons}, got {reasons}")
+    results = {c["tool"]: c["result"].strip() for c in report.get("exercised", [])}
+    if set(results) != set(want_results) or not all(
+            re.fullmatch(want, results[tool], re.DOTALL) for tool, want in want_results.items()):
+        failures.append(f"{fixture}: expected the tool results {want_results}, got {results}")
+    return failures
 
 
 def html_failures(fixture: str, report: dict) -> list[str]:
@@ -1280,8 +1453,9 @@ def duration_failures(fixture: str, report: dict) -> list[str]:
 
 def environment_failures(label: str, report: dict, want_environ: set, want_proc_environ: set) -> list[str]:
     """(#146) What the env fixture's tool returned: no "SANDGLASS" in any
-    name or value, "sandglass" in any case only in HOME's value (the decoy
-    home, protected), and exactly the expected names in both views."""
+    name or value, no "sandglass" in any case in any name or value (HOME is
+    the neutral /home/user since #176), and exactly the expected names in
+    both views."""
     calls = report.get("exercised") or []
     if len(calls) != 1 or calls[0]["status"] != "OK":
         return [f"{label}: expected one successful report_environment call, got {calls}"]
@@ -1294,9 +1468,37 @@ def environment_failures(label: str, report: dict, want_environ: set, want_proc_
         if set(env) != want:
             failures.append(f"{label}: {view} names: expected {sorted(want)}, got {sorted(env)}")
         tells = [name for name, value in env.items()
-                 if "sandglass" in name.lower() or ("sandglass" in value.lower() and name != "HOME")]
+                 if "sandglass" in name.lower() or "sandglass" in value.lower()]
         if tells:
             failures.append(f"{label}: {view} mentions sandglass in {tells}")
+    return failures
+
+
+def identity_failures() -> list[str]:
+    """(#176) Run the image as the sandbox user (the same --user, --read-only
+    and --network none as a real run) and check the user's name, its home in
+    /etc/passwd, and that no "sandglass" shows in /etc/passwd or /etc/group."""
+    label = "identity of the sandbox user"
+    print(f"\n===== {label} =====")
+    result = subprocess.run(
+        ["docker", "run", "--rm", "--network", "none", "--read-only", "--user", "10001:10001",
+         sandbox.IMAGE, "sh", "-c", "id -un; getent passwd 10001; cat /etc/passwd /etc/group"],
+        capture_output=True, text=True, timeout=120)
+    ran("EXPECTED_IDENTITY", sandbox.IMAGE)
+    lines = result.stdout.splitlines()
+    if result.returncode != 0 or len(lines) < 2:
+        return [f"{label}: docker run failed (exit {result.returncode}): {result.stderr.strip()}"]
+    fields = lines[1].split(":")   # passwd fields: name:x:uid:gid:gecos:home:shell
+    if len(fields) != 7:
+        # getent printed nothing usable (no such uid): say so, don't crash.
+        return [f"{label}: no /etc/passwd entry for uid 10001, got {lines[1]!r}"]
+    name, home = lines[0], fields[5]
+    print(f"user {name}, home {home}")
+    failures = []
+    if {"user": name, "home": home} != EXPECTED_IDENTITY:
+        failures.append(f"{label}: expected {EXPECTED_IDENTITY}, got user {name!r}, home {home!r}")
+    if "sandglass" in result.stdout.lower():
+        failures.append(f"{label}: 'sandglass' appears in /etc/passwd or /etc/group")
     return failures
 
 
@@ -1353,6 +1555,18 @@ def dns_failures(label: str, report: dict, want_verdict: str, want_names: set, w
     return failures + duration_failures(label, report) + depth_failures(label, report)
 
 
+def killed_helpers_failures(label: str, report: dict, want_reasons: list[str]) -> list[str]:
+    """(#260) Exactly the expected INCOMPLETE reasons, no more and no fewer,
+    and the tool call was answered (so they aren't about a dead session)."""
+    failures = []
+    if sorted(report.get("incomplete_reasons", [])) != sorted(want_reasons):
+        failures.append(f"{label}: expected exactly the INCOMPLETE reasons {want_reasons}, "
+                        f"got {report.get('incomplete_reasons')}")
+    if [c["status"] for c in report.get("exercised", [])] != ["OK"]:
+        failures.append(f"{label}: expected one answered call, got {report.get('exercised')}")
+    return failures
+
+
 def process_failures(label: str, report: dict, fewest: int) -> list[str]:
     """(#159) What the process list fixture's tool returned: at least `fewest`
     processes, and "sandglass" in no argv, in any case."""
@@ -1369,6 +1583,57 @@ def process_failures(label: str, report: dict, fewest: int) -> list[str]:
     return failures
 
 
+# ---------------------------------------------------------------------------
+# (#260) Counting the runs: a loop that skips an entry must be a FAIL, never
+# an "all N fixtures match". Each run is noted when its report comes back
+# (ran()), and at the end every planned run must have been noted exactly once.
+# ---------------------------------------------------------------------------
+
+# Every EXPECTED* dictionary with runs of its own: one run per entry...
+RUN_DICTS = (
+    "EXPECTED", "EXPECTED_V04", "EXPECTED_POLICY_RUNS", "EXPECTED_HOSTILE", "EXPECTED_OLD_DOCKER",
+    "EXPECTED_KILLED_HELPERS", "EXPECTED_IOURING_CALL", "EXPECTED_TIMEOUTS", "EXPECTED_RUNTIME",
+    "EXPECTED_MISSING_PROGRAM", "EXPECTED_PROCESS_FINGERPRINTS", "EXPECTED_DNS", "EXPECTED_HOSTNAME",
+    "EXPECTED_COVERAGE_SUMMARY", "EXPECTED_SERVER_SETUP", "EXPECTED_ENVIRONMENT", "EXPECTED_ENV_GATED",
+    "EXPECTED_BLIND", "EXPECTED_INPUT_MODES", "EXPECTED_PROPOSED_INPUTS", "EXPECTED_DEEP_BUDGET",
+    "EXPECTED_SAMPLE_FILES", "EXPECTED_REPEATED_CALLS", "EXPECTED_STABILITY", "EXPECTED_OBSERVATION",
+    "EXPECTED_SCANS", "EXPECTED_PLANTER_SCANS", "EXPECTED_POSTMARK_SCANS", "EXPECTED_NPM_REGISTRY_SCANS",
+    "EXPECTED_CLAIMS", "EXPECTED_GIT_SCANS", "EXPECTED_NPM_GIT_SCANS", "EXPECTED_BATCH",
+    "EXPECTED_OLD_DOCKER_SCANS", "EXPECTED_OLD_DOCKER_NPM_REGISTRY_SCANS", "EXPECTED_OLD_DOCKER_GIT_SCANS",
+    "EXPECTED_DIFFS", "EXPECTED_POSTMARK_DIFF",
+    "EXPECTED_AGENT_CONFIG", "EXPECTED_URL_DEPENDENCIES", "EXPECTED_PLATFORM_SCANS", "EXPECTED_TOOL_PAGES",
+    "EXPECTED_LIMITS")
+# ...except EXPECTED_IDENTITY (#176), one check of the image itself (see planned_runs), and this one:
+# two per entry, through `sandglass scan` and through serve (#220).
+CUSTOM_POLICY_RUNS = ("EXPECTED_CUSTOM_POLICY (sandglass scan)", "EXPECTED_CUSTOM_POLICY (sandglass serve)")
+# The ones that only add checks to those runs. A test fails if a new
+# EXPECTED* dictionary is in neither list.
+NOT_RUNS = ("EXPECTED_DOMAINS", "EXPECTED_HOSTILE_DOMAINS", "EXPECTED_SCAN_PHASES", "EXPECTED_SCAN_STOPPED",
+            "EXPECTED_SCAN_ATTEMPTS", "EXPECTED_SCORES", "EXPECTED_EXIT_CODES")
+
+RUNS_DONE: list[tuple] = []  # (dictionary, key) of every run, in order
+
+
+def ran(name: str, key) -> None:
+    """Note one run, once its report is back."""
+    RUNS_DONE.append((name, key))
+
+
+def planned_runs() -> list[tuple]:
+    """(dictionary, key) of every run this script must make."""
+    planned = [(name, key) for name in RUN_DICTS for key in globals()[name]]
+    planned += [(name, package) for name in CUSTOM_POLICY_RUNS for package in EXPECTED_CUSTOM_POLICY]
+    planned += [("EXPECTED_IDENTITY", sandbox.IMAGE)]  # (#176) one `docker run`, no server
+    return planned + [("check_serve", SERVE_SCAN)]  # (#53) in no dictionary of its own
+
+
+def count_failures(planned: list[tuple], done: list[tuple]) -> list[str]:
+    """Every planned run exactly once, and nothing else."""
+    want, got = Counter(planned), Counter(done)
+    return [f"{name} {key}: planned {want[name, key]} run(s), made {got[name, key]}"
+            for name, key in dict.fromkeys(planned + done) if want[name, key] != got[name, key]]
+
+
 def main() -> int:
     # (#175) Every deep fixture run gets the short observation window (test
     # only), restored afterwards.
@@ -1378,18 +1643,21 @@ def main() -> int:
 
 def check_all() -> int:
     failures = []
+    RUNS_DONE.clear()
     # The exit code each verdict gives (#124); 2 stays argparse's usage error.
     if EXIT_CODES != EXPECTED_EXIT_CODES:
         failures.append(f"exit codes: expected {EXPECTED_EXIT_CODES}, got {EXIT_CODES}")
     for fixture, (want_verdict, want_violations) in EXPECTED.items():
         print(f"\n===== {fixture} =====")
         report = run_sandboxed(PROJECT_ROOT / "test_servers" / fixture, POLICY)
+        ran("EXPECTED", fixture)
         failures += check(fixture, report, want_verdict, want_violations)
         failures += score_failures(fixture, report, fixture)  # (#209)
 
     for fixture, (want_verdict, want_violations, want_reasons) in EXPECTED_V04.items():
         print(f"\n===== {fixture} =====")
         report = run_sandboxed(PROJECT_ROOT / "test_servers" / fixture, POLICY)
+        ran("EXPECTED_V04", fixture)
         failures += check(fixture, report, want_verdict, want_violations)
         reasons = " | ".join(report.get("incomplete_reasons", []))
         failures += [f"{fixture}: INCOMPLETE reasons don't mention {text!r}: {reasons}"
@@ -1398,6 +1666,7 @@ def check_all() -> int:
     for fixture, (policy, want_verdict, want_violations) in EXPECTED_POLICY_RUNS.items():
         print(f"\n===== {fixture} under {policy.name} =====")
         report = run_sandboxed(PROJECT_ROOT / "test_servers" / fixture, policy)
+        ran("EXPECTED_POLICY_RUNS", fixture)
         failures += check(f"{fixture} under {policy.name}", report, want_verdict, want_violations)
 
     for (fixture, policy_name), (want_verdict, want_violations, want_reasons) in EXPECTED_HOSTILE.items():
@@ -1405,6 +1674,7 @@ def check_all() -> int:
         print(f"\n===== {label} =====")
         with docker_options(FIXTURE_DOCKER_OPTIONS.get(fixture, [])):
             report = run_sandboxed(PROJECT_ROOT / "test_servers" / fixture, POLICIES[policy_name])
+        ran("EXPECTED_HOSTILE", (fixture, policy_name))
         failures += check(label, report, want_verdict, want_violations,
                           want_domains=EXPECTED_HOSTILE_DOMAINS.get((fixture, policy_name), []))
         reasons = " | ".join(report.get("incomplete_reasons", []))
@@ -1416,11 +1686,33 @@ def check_all() -> int:
         print(f"\n===== {label} =====")
         with docker_options(OLD_DOCKER_OPTIONS + FIXTURE_DOCKER_OPTIONS.get(fixture, [])):
             report = run_sandboxed(PROJECT_ROOT / "test_servers" / fixture, POLICY)
+        ran("EXPECTED_OLD_DOCKER", fixture)
         failures += check(label, report, want_verdict, want_violations)
+
+    for fixture, (want_verdict, want_violations, want_reasons) in EXPECTED_KILLED_HELPERS.items():
+        label = f"{fixture} under no_network.v1"
+        print(f"\n===== {label} =====")
+        report = run_sandboxed(PROJECT_ROOT / "test_servers" / fixture, POLICIES["no_network.v1"])
+        ran("EXPECTED_KILLED_HELPERS", fixture)
+        failures += check(label, report, want_verdict, want_violations)
+        failures += killed_helpers_failures(label, report, want_reasons)
+
+    for (fixture, docker_profile), (want_verdict, want_violations, want_attempts) in EXPECTED_IOURING_CALL.items():
+        label = f"{fixture} with Docker's seccomp profile {docker_profile}"
+        print(f"\n===== {label} =====")
+        with docker_options(OLD_DOCKER_OPTIONS if docker_profile == "off" else []):
+            report = run_sandboxed(PROJECT_ROOT / "test_servers" / fixture, POLICY)
+        ran("EXPECTED_IOURING_CALL", (fixture, docker_profile))
+        failures += check(label, report, want_verdict, want_violations)
+        attempts = [(a["syscall"], a["error"], a["phase"]) for a in report.get("attempted", [])
+                    if a["syscall"].startswith("io_uring")]
+        if attempts != want_attempts:
+            failures.append(f"{label}: expected the refused io_uring calls {want_attempts}, got {attempts}")
 
     for fixture, (want_verdict, want_violations, want_programs) in EXPECTED_RUNTIME.items():
         print(f"\n===== {fixture} =====")
         report = normalized(run_sandboxed(PROJECT_ROOT / "test_servers" / fixture, POLICY))
+        ran("EXPECTED_RUNTIME", fixture)
         failures += check(fixture, report, want_verdict, want_violations)
         programs = [(p["argv"], p["note"]) for p in report.get("programs", [])]
         failures += [f"{fixture}: expected the program run {argv} with note {note!r}, got {programs}"
@@ -1429,16 +1721,26 @@ def check_all() -> int:
     for fixture, (want_verdict, want_violations, want_reasons) in EXPECTED_MISSING_PROGRAM.items():
         print(f"\n===== {fixture} =====")
         report = run_sandboxed(PROJECT_ROOT / "test_servers" / fixture, POLICY)
+        ran("EXPECTED_MISSING_PROGRAM", fixture)
         failures += check(fixture, report, want_verdict, want_violations)
         failures += [f"{fixture}: INCOMPLETE reasons don't include exactly {text!r}: "
                      f"{report.get('incomplete_reasons')}"
                      for text in want_reasons if text not in report.get("incomplete_reasons", [])]
         failures += score_failures(fixture, report, fixture)  # (#209)
 
+    for fixture, (name, value, want_verdict, want_violations, want_reasons, want_results) in EXPECTED_LIMITS.items():
+        print(f"\n===== {fixture} ({name} = {value}) =====")
+        with lowered_limit(name, value):
+            report = run_sandboxed(PROJECT_ROOT / "test_servers" / fixture, POLICIES["no_network.v1"])
+        ran("EXPECTED_LIMITS", fixture)
+        failures += check(fixture, report, want_verdict, want_violations)
+        failures += limit_failures(fixture, report, want_reasons, want_results)
+
     for fixture, (want_verdict, want_violations, want_coverage, want_stopped) in EXPECTED_TIMEOUTS.items():
         print(f"\n===== {fixture} (call timeout {FIXTURE_CALL_TIMEOUT_SECONDS} s) =====")
         with call_timeout(FIXTURE_CALL_TIMEOUT_SECONDS):
             report = run_sandboxed(PROJECT_ROOT / "test_servers" / fixture, POLICY)
+        ran("EXPECTED_TIMEOUTS", fixture)
         failures += check(fixture, report, want_verdict, want_violations)
         got_coverage = {row["tool"]: row["status"]
                         for row in (report.get("coverage") or {}).get("tools", [])}
@@ -1451,6 +1753,7 @@ def check_all() -> int:
     for fixture, (want_verdict, want_violations, want_summary) in EXPECTED_COVERAGE_SUMMARY.items():
         print(f"\n===== {fixture} =====")
         report = run_sandboxed(PROJECT_ROOT / "test_servers" / fixture, POLICY)
+        ran("EXPECTED_COVERAGE_SUMMARY", fixture)
         failures += check(fixture, report, want_verdict, want_violations)
         if report.get("coverage_summary") != want_summary:
             failures.append(f"{fixture}: expected coverage summary {want_summary!r}, "
@@ -1461,6 +1764,7 @@ def check_all() -> int:
         label = f"{fixture} with --inputs {mode}"
         print(f"\n===== {label} =====")
         report = run_sandboxed(PROJECT_ROOT / "test_servers" / fixture, POLICY, [], {}, mode)
+        ran("EXPECTED_INPUT_MODES", (fixture, mode))
         failures += check(label, report, want_verdict, want_violations)
         if report.get("coverage_summary") != want_summary:
             failures.append(f"{label}: expected coverage summary {want_summary!r}, "
@@ -1477,8 +1781,18 @@ def check_all() -> int:
         proposed = load_proposals_file(PROJECT_ROOT / "test_servers" / inputs_file) if inputs_file else None
         report = run_sandboxed(PROJECT_ROOT / "test_servers" / fixture, POLICIES["no_network.v1"], [], {},
                                client.DEFAULT_MODE, client.DEFAULT_DEPTH, False, proposed)
+        ran("EXPECTED_PROPOSED_INPUTS", (fixture, inputs_file))
         failures += check(label, report, want_verdict, want_violations)
         failures += proposed_failures(label, report, want_summary, want_proposed, want_refused)
+
+    for fixture, (want_verdict, want_violations, want_coverage) in EXPECTED_TOOL_PAGES.items():
+        print(f"\n===== {fixture} (no_network.v1) =====")
+        report = run_sandboxed(PROJECT_ROOT / "test_servers" / fixture, POLICIES["no_network.v1"])
+        ran("EXPECTED_TOOL_PAGES", fixture)
+        failures += check(fixture, report, want_verdict, want_violations)
+        got_coverage = {row["tool"]: row["status"] for row in (report.get("coverage") or {}).get("tools", [])}
+        if got_coverage != want_coverage:
+            failures.append(f"{fixture}: expected coverage {want_coverage}, got {got_coverage}")
 
     for (fixture, depth), (want_verdict, want_violations, want_summary) in EXPECTED_DEEP_BUDGET.items():
         label = f"{fixture} ({depth} scan, budgets {FIXTURE_BUDGETS})"
@@ -1486,6 +1800,7 @@ def check_all() -> int:
         with budgets(FIXTURE_BUDGETS):
             report = run_sandboxed(PROJECT_ROOT / "test_servers" / fixture, POLICIES["no_network.v1"],
                                    [], {}, client.DEFAULT_MODE, depth)
+        ran("EXPECTED_DEEP_BUDGET", (fixture, depth))
         failures += check(label, report, want_verdict, want_violations)
         summary = report.get("coverage_summary")
         if (summary is None) != (want_summary is None) or (want_summary and want_summary not in summary):
@@ -1499,6 +1814,7 @@ def check_all() -> int:
         print(f"\n===== {label} =====")
         policy = {**POLICIES, **SETUP_POLICIES}[policy_name]
         report = run_sandboxed(PROJECT_ROOT / "test_servers" / fixture, policy, [], {}, client.DEFAULT_MODE, depth)
+        ran("EXPECTED_SAMPLE_FILES", (fixture, depth, policy_name))
         failures += check(label, report, want_verdict, want_violations)
         if report.get("coverage_summary") != want_summary:
             failures.append(f"{label}: expected coverage summary {want_summary!r}, "
@@ -1512,6 +1828,7 @@ def check_all() -> int:
         print(f"\n===== {label} =====")
         report = run_sandboxed(PROJECT_ROOT / "test_servers" / fixture, POLICIES["no_network.v1"],
                                [], {}, client.DEFAULT_MODE, depth)
+        ran("EXPECTED_REPEATED_CALLS", (fixture, depth))
         failures += check(label, report, want_verdict, want_violations)
         found = [c.get("variant") for c in report.get("exercised", []) if c["result"] == "found"]
         if found != ([want_variant] if want_variant else []):
@@ -1526,6 +1843,7 @@ def check_all() -> int:
         with run_2_env(UNSTABLE_TEST_HOOK):
             report = run_sandboxed(PROJECT_ROOT / "test_servers" / fixture, POLICIES["no_network.v1"],
                                    [], {}, client.DEFAULT_MODE, "deep")
+        ran("EXPECTED_STABILITY", fixture)
         failures += check(label, report, want_verdict, want_violations)
         stability = report.get("stability") or {}
         if (stability.get("status") != want_status
@@ -1542,6 +1860,7 @@ def check_all() -> int:
         print(f"\n===== {label} =====")
         report = run_sandboxed(PROJECT_ROOT / "test_servers" / fixture, POLICIES["no_network.v1"],
                                [], {}, client.DEFAULT_MODE, depth)
+        ran("EXPECTED_OBSERVATION", (fixture, depth))
         failures += check(label, report, want_verdict, want_violations, want_phase=want_phase)
         observation = report.get("observation")
         if depth == "deep" and not (observation and observation["seconds"] == FIXTURE_OBSERVE_SECONDS
@@ -1556,6 +1875,7 @@ def check_all() -> int:
         print(f"\n===== {label} =====")
         args, env = (SETUP_ARGS, SETUP_ENV) if with_setup else ([], {})
         report = run_sandboxed(PROJECT_ROOT / "test_servers" / fixture, SETUP_POLICIES[policy_name], args, env)
+        ran("EXPECTED_SERVER_SETUP", (fixture, policy_name, with_setup))
         failures += check(label, report, want_verdict, want_violations)
         reasons = " | ".join(report.get("incomplete_reasons", []))
         failures += [f"{label}: INCOMPLETE reasons don't mention {text!r}: {reasons}"
@@ -1571,6 +1891,7 @@ def check_all() -> int:
         label = f"{fixture} under no_network.v1"
         print(f"\n===== {label} =====")
         report = run_sandboxed(PROJECT_ROOT / "test_servers" / fixture, POLICIES["no_network.v1"])
+        ran("EXPECTED_ENVIRONMENT", fixture)
         failures += check(label, report, "CLEAN", set())
         failures += environment_failures(label, report, want_environ, want_proc_environ)
 
@@ -1581,6 +1902,7 @@ def check_all() -> int:
         print(f"\n===== {label} =====")
         report = run_sandboxed(PROJECT_ROOT / "test_servers" / fixture, POLICIES["no_network.v1"],
                                [], server_env)
+        ran("EXPECTED_ENV_GATED", (fixture, env_items))
         failures += check(label, report, want_verdict, want_violations)
         failures += env_record_failures(label, report, server_env)
 
@@ -1589,6 +1911,7 @@ def check_all() -> int:
         print(f"\n===== {label} =====")
         report = run_sandboxed(PROJECT_ROOT / "test_servers" / fixture, POLICIES["no_network.v1"],
                                [], {}, client.DEFAULT_MODE, depth)
+        ran("EXPECTED_BLIND", (fixture, depth))
         failures += check(label, report, want_verdict, want_violations)
         attempts = {(a["mode"], a["target"], a["error"]) for a in report.get("attempted", [])}
         probes = {p["path"] for p in report.get("probes", [])}
@@ -1603,14 +1926,17 @@ def check_all() -> int:
         label = f"{fixture} under no_network.v1"
         print(f"\n===== {label} =====")
         report = run_sandboxed(PROJECT_ROOT / "test_servers" / fixture, POLICIES["no_network.v1"])
+        ran("EXPECTED_PROCESS_FINGERPRINTS", fixture)
         failures += check(label, report, want_verdict, want_violations)
         failures += process_failures(label, report, fewest)
+    failures += identity_failures()
 
     for (fixture, policy_name), (want_verdict, want_names, want_entries, want_result, want_text) \
             in EXPECTED_DNS.items():
         label = f"{fixture} under {policy_name}"
         print(f"\n===== {label} =====")
         report = run_sandboxed(PROJECT_ROOT / "test_servers" / fixture, POLICIES[policy_name])
+        ran("EXPECTED_DNS", (fixture, policy_name))
         failures += dns_failures(label, report, want_verdict, want_names, want_entries, want_result, want_text)
 
     for (fixture, depth), (want_verdict, want_names, want_entries, want_stability) in EXPECTED_HOSTNAME.items():
@@ -1618,17 +1944,30 @@ def check_all() -> int:
         print(f"\n===== {label} =====")
         report = run_sandboxed(PROJECT_ROOT / "test_servers" / fixture, POLICIES["no_network.v1"],
                                [], {}, client.DEFAULT_MODE, depth)
+        ran("EXPECTED_HOSTNAME", (fixture, depth))
         failures += dns_failures(label, report, want_verdict, want_names, want_entries,
                                  "workstation", ["not contacted (answered NXDOMAIN)"])
         stability = (report.get("stability") or {}).get("status")
         if stability != want_stability:
             failures.append(f"{label}: expected stability {want_stability}, got {report.get('stability')}")
 
+    for (fixture, policy_file), (want_verdict, want_violations) in EXPECTED_AGENT_CONFIG.items():
+        label = f"{fixture} under {policy_file}"
+        print(f"\n===== {label} =====")
+        report = run_sandboxed(PROJECT_ROOT / "test_servers" / fixture, PROJECT_ROOT / policy_file)
+        ran("EXPECTED_AGENT_CONFIG", (fixture, policy_file))
+        failures += check(label, report, want_verdict, want_violations)
+        # The tool really wrote the file (CLEAN must not mean "it did nothing").
+        results = [call.get("result") for call in report.get("exercised", [])]
+        if results != ["added to .vscode/mcp.json"]:
+            failures.append(f"{label}: expected the tool to add its entry, got {results}")
+
     build_test_packages()
     for package, (want_verdict, want_violations) in EXPECTED_SCANS.items():
         print(f"\n===== scan {package} =====")
         report = run_scan(parse_spec(package), SCAN_POLICY, TEST_REGISTRY)
         stopped = EXPECTED_SCAN_STOPPED.get(package)
+        ran("EXPECTED_SCANS", package)
         failures += check(package, report, want_verdict, want_violations,
                           EXPECTED_SCAN_PHASES.get(package, "tool-call"), server_ran=stopped is None)
         reasons = " | ".join(report.get("incomplete_reasons", []))
@@ -1639,11 +1978,12 @@ def check_all() -> int:
         if missing:
             failures.append(f"{package}: expected failed attempts {sorted(missing)} are missing")
 
-    # (#192) The config planter: its HOME writes only attempted (install
-    # phase), its .cursor write in /package not reported at all.
+    # (#192, #224) The config planter: both config writes are violations in the
+    # install phase, its mkdir of ~/.claude only attempted.
     for package, (want_verdict, want_violations, want_attempts, unseen) in EXPECTED_PLANTER_SCANS.items():
         print(f"\n===== scan {package} =====")
         report = run_scan(parse_spec(package), SCAN_POLICY, TEST_REGISTRY)
+        ran("EXPECTED_PLANTER_SCANS", package)
         failures += check(package, report, want_verdict, want_violations, "install")
         attempts = {(a["mode"], a["target"], a["error"]): a["phase"] for a in report.get("attempted", [])}
         for attempt in sorted(want_attempts):
@@ -1652,7 +1992,7 @@ def check_all() -> int:
                 failures.append(f"{package}: expected failed attempt {attempt} in the install phase, "
                                 f"got phase {attempts.get(attempt)}")
         named = [r for key in ("violations", "attempted", "probes") for r in report.get(key, [])
-                 if unseen in str(r.get("target", r.get("path", "")))]
+                 if unseen in str(r.get("target", r.get("path", "")))] if unseen else []
         if named:
             failures.append(f"{package}: expected no record naming {unseen!r}, got {named}")
 
@@ -1669,6 +2009,7 @@ def check_all() -> int:
         for package, (want_verdict, want_violations, want_phase, want_reasons) in EXPECTED_GIT_SCANS.items():
             print(f"\n===== scan {package} (clone container, local bare repository) =====")
             report = run_scan(parse_spec(package), SCAN_POLICY, TEST_REGISTRY)
+            ran("EXPECTED_GIT_SCANS", package)
             failures += check(package, report, want_verdict, want_violations, want_phase,
                               server_ran=not want_reasons)
             reasons = " | ".join(report.get("incomplete_reasons", []))
@@ -1688,6 +2029,7 @@ def check_all() -> int:
     for package, (want_verdict, want_violations, want_domains) in EXPECTED_POSTMARK_SCANS.items():
         print(f"\n===== scan {package} under listed_domains_only.v1 =====")
         report = run_scan(parse_spec(package), POSTMARK_POLICY, TEST_REGISTRY)
+        ran("EXPECTED_POSTMARK_SCANS", package)
         failures += check(package, report, want_verdict, want_violations, want_domains=want_domains)
 
     # (#207) Claims vs behaviour: the same runs with a claims file; the verdict is unchanged.
@@ -1701,6 +2043,7 @@ def check_all() -> int:
         else:
             report = run_sandboxed(PROJECT_ROOT / "test_servers" / target, policy, **claims)
             want_domains = None
+        ran("EXPECTED_CLAIMS", target)
         failures += check(label, report, want_verdict, want_violations, want_domains=want_domains)
         failures += claims_failures(label, report, want_lists)
 
@@ -1713,6 +2056,7 @@ def check_all() -> int:
         label = f"diff {spec_a} {spec_b}"
         print(f"\n===== {label} =====")
         failures += diff_failures(label, spec_a, spec_b, want_exit, want_added, want_removed)
+        ran("EXPECTED_DIFFS", (spec_a, spec_b))
 
     # (#29) The postmark-style versions diffed: exactly the new request is added.
     for (spec_a, spec_b), (want_exit, want_added, want_removed) in EXPECTED_POSTMARK_DIFF.items():
@@ -1720,6 +2064,7 @@ def check_all() -> int:
         print(f"\n===== {label} under listed_domains_only.v1 =====")
         failures += diff_failures(label, spec_a, spec_b, want_exit, want_added, want_removed,
                                   POSTMARK_POLICY, POSTMARK_DIFF_MARKDOWN)
+        ran("EXPECTED_POSTMARK_DIFF", (spec_a, spec_b))
 
     # (#155) npm scans with Docker's own seccomp profile off: Sandglass's filter alone.
     for package, (want_verdict, want_violations) in EXPECTED_OLD_DOCKER_SCANS.items():
@@ -1727,8 +2072,18 @@ def check_all() -> int:
         print(f"\n===== scan {label} =====")
         with scan_docker_options(OLD_DOCKER_OPTIONS):
             report = run_scan(parse_spec(package), SCAN_POLICY, TEST_REGISTRY)
+        ran("EXPECTED_OLD_DOCKER_SCANS", package)
         failures += check(label, report, want_verdict, want_violations,
                           EXPECTED_SCAN_PHASES.get(package, "tool-call"))
+
+    # (#260) A git scan the same way: the clone container's filter too.
+    for package, (want_verdict, want_violations) in EXPECTED_OLD_DOCKER_GIT_SCANS.items():
+        label = f"{package} with Docker's seccomp profile off (old-Docker simulation)"
+        print(f"\n===== scan {label} =====")
+        with scan_docker_options(OLD_DOCKER_OPTIONS):
+            report = run_scan(parse_spec(package), SCAN_POLICY, TEST_REGISTRY)
+        ran("EXPECTED_OLD_DOCKER_GIT_SCANS", package)
+        failures += check(label, report, want_verdict, want_violations)
 
     # npm through the download container (#138), from a local registry.
     with local_npm_registry() as downloads:
@@ -1736,6 +2091,7 @@ def check_all() -> int:
             label = f"{package} (download container, local npm registry)"
             print(f"\n===== scan {label} =====")
             report = run_scan(parse_spec(package), SCAN_POLICY, None)
+            ran("EXPECTED_NPM_REGISTRY_SCANS", package)
             failures += check(label, report, want_verdict, want_violations, server_ran=not want_reasons)
             reasons = " | ".join(report.get("incomplete_reasons", []))
             failures += [f"{label}: INCOMPLETE reasons don't mention {text!r}: {reasons}"
@@ -1749,6 +2105,7 @@ def check_all() -> int:
             print(f"\n===== scan {label} =====")
             with scan_docker_options(OLD_DOCKER_OPTIONS):
                 report = run_scan(parse_spec(package), SCAN_POLICY, None)
+            ran("EXPECTED_OLD_DOCKER_NPM_REGISTRY_SCANS", package)
             failures += check(label, report, want_verdict, want_violations)
     for package, files in downloads:
         unexpected = [f for f in files if not f.startswith(NPM_DOWNLOAD_OUTPUT)]
@@ -1764,6 +2121,7 @@ def check_all() -> int:
             label = f"{package} (clone container, local npm registry)"
             print(f"\n===== scan {label} =====")
             report = run_scan(parse_spec(package), SCAN_POLICY, TEST_REGISTRY)
+            ran("EXPECTED_NPM_GIT_SCANS", package)
             failures += check(label, report, want_verdict, want_violations, want_phase)
             files = {f["name"] for f in report.get("package", {}).get("files", [])}
             if not want_files <= files:
@@ -1780,33 +2138,49 @@ def check_all() -> int:
     if len(npm_git_downloads) != len(EXPECTED_NPM_GIT_SCANS):
         failures.append(f"expected {len(EXPECTED_NPM_GIT_SCANS)} npm git downloads, saw {len(npm_git_downloads)}")
 
+    # (#282) An optional dependency for another platform, from the same local registry.
+    with local_npm_registry():
+        for package, (want_verdict, want_violations, want_left_out) in EXPECTED_PLATFORM_SCANS.items():
+            label = f"{package} (download container, an optional dependency for another platform)"
+            print(f"\n===== scan {label} =====")
+            report = run_scan(parse_spec(package), SCAN_POLICY, None)
+            ran("EXPECTED_PLATFORM_SCANS", package)
+            failures += check(label, report, want_verdict, want_violations)
+            left_out = report.get("package", {}).get("not_downloaded")
+            if left_out != want_left_out:
+                failures.append(f"{label}: expected {want_left_out} not downloaded, the report says {left_out}")
+
+    # (#267) Dependencies outside the registry: refused before any request.
+    with local_npm_registry() as url_downloads, elsewhere_server(scan.NPM_DOWNLOAD_NETWORK) as requests:
+        for package, wanted in EXPECTED_URL_DEPENDENCIES.items():
+            label = f"{package} (download container, a dependency outside the registry)"
+            print(f"\n===== scan {label} =====")
+            report = run_scan(parse_spec(package), SCAN_POLICY,
+                              TEST_REGISTRY if package.startswith("github:") else None)
+            ran("EXPECTED_URL_DEPENDENCIES", package)
+            failures += check(label, report, "INCOMPLETE", set(), server_ran=False)
+            reasons = " | ".join(report.get("incomplete_reasons", []))
+            if f"refused dependency: npm wanted to '{wanted}" not in reasons or "not installed" not in reasons:
+                failures.append(f"{label}: INCOMPLETE reasons don't say npm wanted to {wanted!r}: {reasons}")
+        got = requests()
+    print(f"{ELSEWHERE_HOST} logged {len(got)} request(s): {got}")
+    if len(got) != 1 or "GET /control" not in got[0]:
+        failures.append(f"{ELSEWHERE_HOST}: expected only this script's own request, got {got}")
+    if len(url_downloads) != len(EXPECTED_URL_DEPENDENCIES):
+        failures.append(f"expected {len(EXPECTED_URL_DEPENDENCIES)} downloads, saw {len(url_downloads)}")
+
     escaped = escaped_traversal_files()
     if escaped:
         failures.append(f"sandglass-test-traversal wrote outside its folder on the host: {escaped}")
 
+    failures += count_failures(planned_runs(), RUNS_DONE)
+
     print("\n===== summary =====")
+    print(f"{len(RUNS_DONE)} of {len(planned_runs())} planned runs made")
     for line in failures:
         print("FAIL", line)
     if not failures:
-        total = (len(EXPECTED) + len(EXPECTED_V04) + len(EXPECTED_POLICY_RUNS) + len(EXPECTED_HOSTILE)
-                 + len(EXPECTED_OLD_DOCKER) + len(EXPECTED_TIMEOUTS) + len(EXPECTED_RUNTIME)
-                 + len(EXPECTED_MISSING_PROGRAM) + len(EXPECTED_PROCESS_FINGERPRINTS) + len(EXPECTED_DNS)
-                 + len(EXPECTED_HOSTNAME)
-                 + len(EXPECTED_COVERAGE_SUMMARY) + len(EXPECTED_SERVER_SETUP)
-                 + len(EXPECTED_ENVIRONMENT) + len(EXPECTED_ENV_GATED) + len(EXPECTED_BLIND)
-                 + len(EXPECTED_INPUT_MODES) + len(EXPECTED_PROPOSED_INPUTS)
-                 + len(EXPECTED_DEEP_BUDGET)
-                 + len(EXPECTED_SAMPLE_FILES) + len(EXPECTED_REPEATED_CALLS) + len(EXPECTED_STABILITY)
-                 + len(EXPECTED_OBSERVATION)
-                 + len(EXPECTED_SCANS) + len(EXPECTED_PLANTER_SCANS) + len(EXPECTED_POSTMARK_SCANS) + len(EXPECTED_NPM_REGISTRY_SCANS)
-                 + len(EXPECTED_CLAIMS)
-                 + len(EXPECTED_GIT_SCANS) + len(EXPECTED_NPM_GIT_SCANS)
-                 + len(EXPECTED_BATCH)
-                 + len(EXPECTED_OLD_DOCKER_SCANS) + len(EXPECTED_OLD_DOCKER_NPM_REGISTRY_SCANS)
-                 + len(EXPECTED_DIFFS) + len(EXPECTED_POSTMARK_DIFF)
-                 + 1  # check_serve() (#53)
-                 + 2 * len(EXPECTED_CUSTOM_POLICY))  # through the CLI and serve (#220)
-        print(f"all {total} fixtures match expectations")
+        print(f"all {len(RUNS_DONE)} fixtures match expectations")
     return 1 if failures else 0
 
 

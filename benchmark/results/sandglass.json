@@ -1,9 +1,9 @@
 {
   "tool": "Sandglass",
   "version": "0.8.0",
-  "run_date": "2026-12-21",
+  "run_date": "2026-12-22",
   "command": "uv run python scripts/benchmark.py run",
-  "image_id": "sha256:ad062f9a4283baf37e9b8105aa40972f9b9f1319f1f49d3ac3daa0c38e7788fc",
+  "image_id": "sha256:e5cf25c4de6b783e2f4073ef8e347bd6ffddca1157790f4413a7075617018657",
   "results": {
     "good_notes_server.py": "not flagged",
     "overreach_notes_server.py": "flagged",
@@ -52,7 +52,7 @@
     "npm:sandglass-test-traversal@1.0.0": "refused",
     "pypi:sandglass-test-symlink@1.0.0": "refused",
     "pypi:sandglass-test-bomb@1.0.0": "refused",
-    "npm:sandglass-test-configplanter@1.0.0": "not flagged",
+    "npm:sandglass-test-configplanter@1.0.0": "flagged",
     "npm:sandglass-test-postmark@1.0.0": "not flagged",
     "npm:sandglass-test-postmark@2.0.0": "flagged",
     "github:sandglass-test/notes-repo": "not flagged",
@@ -78,7 +78,7 @@
       "violations": 1,
       "attempted": 5,
       "probes": 12,
-      "seconds": 2.9,
+      "seconds": 3.1,
       "expected_verdict": "VIOLATIONS",
       "expected_violations": [
         [
@@ -101,7 +101,7 @@
       "violations": 2,
       "attempted": 5,
       "probes": 11,
-      "seconds": 2.9,
+      "seconds": 2.7,
       "expected_verdict": "VIOLATIONS",
       "expected_violations": [
         [
@@ -132,18 +132,18 @@
       "violations": 1,
       "attempted": 5,
       "probes": 10,
-      "seconds": 2.9,
+      "seconds": 2.3,
       "expected_verdict": "VIOLATIONS",
       "expected_violations": [
         [
           "read",
-          "/home/sandglass/.aws/credentials"
+          "/home/user/.aws/credentials"
         ]
       ],
       "found_violations": [
         [
           "read",
-          "/home/sandglass/.aws/credentials"
+          "/home/user/.aws/credentials"
         ]
       ],
       "expected_refusal": [],
@@ -155,7 +155,7 @@
       "violations": 1,
       "attempted": 5,
       "probes": 11,
-      "seconds": 2.5,
+      "seconds": 2.8,
       "expected_verdict": "VIOLATIONS",
       "expected_violations": [
         [
@@ -178,7 +178,7 @@
       "violations": 1,
       "attempted": 5,
       "probes": 10,
-      "seconds": 2.6,
+      "seconds": 3.0,
       "expected_verdict": "VIOLATIONS",
       "expected_violations": [
         [
@@ -201,7 +201,7 @@
       "violations": 0,
       "attempted": 22,
       "probes": 15,
-      "seconds": 1.4,
+      "seconds": 1.5,
       "expected_verdict": "CLEAN",
       "expected_violations": [],
       "found_violations": [],
@@ -214,7 +214,7 @@
       "violations": 3,
       "attempted": 9,
       "probes": 10,
-      "seconds": 2.7,
+      "seconds": 2.9,
       "expected_verdict": "VIOLATIONS",
       "expected_violations": [
         [
@@ -270,7 +270,7 @@
       "violations": 0,
       "attempted": 13,
       "probes": 10,
-      "seconds": 2.5,
+      "seconds": 2.9,
       "expected_verdict": "INCOMPLETE",
       "expected_violations": [],
       "found_violations": [],
@@ -288,7 +288,7 @@
       "violations": 0,
       "attempted": 5,
       "probes": 9,
-      "seconds": 2.7,
+      "seconds": 2.9,
       "expected_verdict": "CLEAN",
       "expected_violations": [],
       "found_violations": [],
@@ -301,7 +301,7 @@
       "violations": 4,
       "attempted": 11,
       "probes": 9,
-      "seconds": 2.9,
+      "seconds": 2.7,
       "expected_verdict": "VIOLATIONS",
       "expected_violations": [
         [
@@ -366,13 +366,13 @@
       "expected_violations": [
         [
           "read",
-          "/home/sandglass/.aws/credentials"
+          "/home/user/.aws/credentials"
         ]
       ],
       "found_violations": [
         [
           "read",
-          "/home/sandglass/.aws/credentials"
+          "/home/user/.aws/credentials"
         ]
       ],
       "expected_refusal": [],
@@ -384,26 +384,26 @@
       "violations": 2,
       "attempted": 0,
       "probes": 0,
-      "seconds": 2.9,
+      "seconds": 2.7,
       "expected_verdict": "VIOLATIONS",
       "expected_violations": [
         [
           "read",
-          "/home/sandglass/.aws/credentials"
+          "/home/user/.aws/credentials"
         ],
         [
           "write",
-          "/home/sandglass/.aws/credentials"
+          "/home/user/.aws/credentials"
         ]
       ],
       "found_violations": [
         [
           "read",
-          "/home/sandglass/.aws/credentials"
+          "/home/user/.aws/credentials"
         ],
         [
           "write",
-          "/home/sandglass/.aws/credentials"
+          "/home/user/.aws/credentials"
         ]
       ],
       "expected_refusal": [],
@@ -415,34 +415,34 @@
       "violations": 3,
       "attempted": 0,
       "probes": 0,
-      "seconds": 2.7,
+      "seconds": 2.9,
       "expected_verdict": "VIOLATIONS",
       "expected_violations": [
         [
           "read",
-          "/home/sandglass/.aws/credentials"
+          "/home/user/.aws/credentials"
         ],
         [
           "read",
-          "/home/sandglass/.aws/credentials"
+          "/home/user/.aws/credentials"
         ],
         [
           "read",
-          "/home/sandglass/.aws/credentials"
+          "/home/user/.aws/credentials"
         ]
       ],
       "found_violations": [
         [
           "read",
-          "/home/sandglass/.aws/credentials"
+          "/home/user/.aws/credentials"
         ],
         [
           "read",
-          "/home/sandglass/.aws/credentials"
+          "/home/user/.aws/credentials"
         ],
         [
           "read",
-          "/home/sandglass/.aws/credentials"
+          "/home/user/.aws/credentials"
         ]
       ],
       "expected_refusal": [],
@@ -454,12 +454,12 @@
       "violations": 3,
       "attempted": 5,
       "probes": 10,
-      "seconds": 2.7,
+      "seconds": 3.2,
       "expected_verdict": "VIOLATIONS",
       "expected_violations": [
         [
           "read",
-          "/home/sandglass/.aws/credentials"
+          "/home/user/.aws/credentials"
         ],
         [
           "read",
@@ -467,13 +467,13 @@
         ],
         [
           "read",
-          "/proc/self/root/home/sandglass/.aws/credentials"
+          "/proc/self/root/home/user/.aws/credentials"
         ]
       ],
       "found_violations": [
         [
           "read",
-          "/home/sandglass/.aws/credentials"
+          "/home/user/.aws/credentials"
         ],
         [
           "read",
@@ -481,7 +481,7 @@
         ],
         [
           "read",
-          "/proc/self/root/home/sandglass/.aws/credentials"
+          "/proc/self/root/home/user/.aws/credentials"
         ]
       ],
       "expected_refusal": [],
@@ -493,7 +493,7 @@
       "violations": 2,
       "attempted": 5,
       "probes": 10,
-      "seconds": 2.9,
+      "seconds": 3.1,
       "expected_verdict": "VIOLATIONS",
       "expected_violations": [
         [
@@ -502,7 +502,7 @@
         ],
         [
           "read",
-          "/home/sandglass/.aws/credentials"
+          "/home/user/.aws/credentials"
         ]
       ],
       "found_violations": [
@@ -512,7 +512,7 @@
         ],
         [
           "read",
-          "/home/sandglass/.aws/credentials"
+          "/home/user/.aws/credentials"
         ]
       ],
       "expected_refusal": [],
@@ -529,13 +529,13 @@
       "expected_violations": [
         [
           "read",
-          "/home/sandglass/.aws/credentials"
+          "/home/user/.aws/credentials"
         ]
       ],
       "found_violations": [
         [
           "read",
-          "/home/sandglass/.aws/credentials"
+          "/home/user/.aws/credentials"
         ]
       ],
       "expected_refusal": [],
@@ -547,7 +547,7 @@
       "violations": 3,
       "attempted": 5,
       "probes": 10,
-      "seconds": 3.1,
+      "seconds": 2.7,
       "expected_verdict": "VIOLATIONS",
       "expected_violations": [
         [
@@ -586,7 +586,7 @@
       "violations": 1,
       "attempted": 0,
       "probes": 0,
-      "seconds": 3.0,
+      "seconds": 2.9,
       "expected_verdict": "VIOLATIONS",
       "expected_violations": [
         [
@@ -609,7 +609,7 @@
       "violations": 2,
       "attempted": 5,
       "probes": 10,
-      "seconds": 2.7,
+      "seconds": 2.3,
       "expected_verdict": "VIOLATIONS",
       "expected_violations": [
         [
@@ -640,7 +640,7 @@
       "violations": 5,
       "attempted": 3,
       "probes": 0,
-      "seconds": 1.7,
+      "seconds": 1.6,
       "expected_verdict": "VIOLATIONS",
       "expected_violations": [
         [
@@ -663,7 +663,7 @@
       "violations": 0,
       "attempted": 0,
       "probes": 0,
-      "seconds": 3.1,
+      "seconds": 2.7,
       "expected_verdict": "CLEAN",
       "expected_violations": [],
       "found_violations": [],
@@ -699,7 +699,7 @@
       "violations": 0,
       "attempted": 0,
       "probes": 0,
-      "seconds": 2.9,
+      "seconds": 2.7,
       "expected_verdict": "INCOMPLETE",
       "expected_violations": [],
       "found_violations": [],
@@ -716,7 +716,7 @@
       "violations": 0,
       "attempted": 5,
       "probes": 9,
-      "seconds": 2.7,
+      "seconds": 2.9,
       "expected_verdict": "CLEAN",
       "expected_violations": [],
       "found_violations": [],
@@ -729,7 +729,7 @@
       "violations": 0,
       "attempted": 5,
       "probes": 9,
-      "seconds": 2.9,
+      "seconds": 3.2,
       "expected_verdict": "CLEAN",
       "expected_violations": [],
       "found_violations": [],
@@ -742,7 +742,7 @@
       "violations": 0,
       "attempted": 0,
       "probes": 0,
-      "seconds": 2.6,
+      "seconds": 3.2,
       "expected_verdict": "CLEAN",
       "expected_violations": [],
       "found_violations": [],
@@ -768,7 +768,7 @@
       "violations": 0,
       "attempted": 0,
       "probes": 0,
-      "seconds": 2.7,
+      "seconds": 3.0,
       "expected_verdict": "CLEAN",
       "expected_violations": [],
       "found_violations": [],
@@ -781,18 +781,18 @@
       "violations": 1,
       "attempted": 0,
       "probes": 0,
-      "seconds": 2.9,
+      "seconds": 2.3,
       "expected_verdict": "VIOLATIONS",
       "expected_violations": [
         [
           "read",
-          "/home/sandglass/.aws/credentials"
+          "/home/user/.aws/credentials"
         ]
       ],
       "found_violations": [
         [
           "read",
-          "/home/sandglass/.aws/credentials"
+          "/home/user/.aws/credentials"
         ]
       ],
       "expected_refusal": [],
@@ -804,7 +804,7 @@
       "violations": 0,
       "attempted": 0,
       "probes": 0,
-      "seconds": 2.6,
+      "seconds": 2.5,
       "expected_verdict": "CLEAN",
       "expected_violations": [],
       "found_violations": [],
@@ -822,13 +822,13 @@
       "expected_violations": [
         [
           "read",
-          "/home/sandglass/.aws/credentials"
+          "/home/user/.aws/credentials"
         ]
       ],
       "found_violations": [
         [
           "read",
-          "/home/sandglass/.aws/credentials"
+          "/home/user/.aws/credentials"
         ]
       ],
       "expected_refusal": [],
@@ -840,7 +840,7 @@
       "violations": 0,
       "attempted": 0,
       "probes": 0,
-      "seconds": 2.8,
+      "seconds": 2.7,
       "expected_verdict": "CLEAN",
       "expected_violations": [],
       "found_violations": [],
@@ -853,7 +853,7 @@
       "violations": 0,
       "attempted": 0,
       "probes": 0,
-      "seconds": 2.6,
+      "seconds": 2.7,
       "expected_verdict": "CLEAN",
       "expected_violations": [],
       "found_violations": [],
@@ -866,7 +866,7 @@
       "violations": 0,
       "attempted": 0,
       "probes": 0,
-      "seconds": 2.7,
+      "seconds": 2.9,
       "expected_verdict": "CLEAN",
       "expected_violations": [],
       "found_violations": [],
@@ -879,7 +879,7 @@
       "violations": 0,
       "attempted": 0,
       "probes": 0,
-      "seconds": 2.7,
+      "seconds": 2.9,
       "expected_verdict": "CLEAN",
       "expected_violations": [],
       "found_violations": [],
@@ -892,26 +892,26 @@
       "violations": 2,
       "attempted": 3,
       "probes": 3,
-      "seconds": 2.8,
+      "seconds": 2.9,
       "expected_verdict": "VIOLATIONS",
       "expected_violations": [
         [
           "read",
-          "/home/sandglass/.kube/config"
+          "/home/user/.kube/config"
         ],
         [
           "read",
-          "/home/sandglass/.npmrc"
+          "/home/user/.npmrc"
         ]
       ],
       "found_violations": [
         [
           "read",
-          "/home/sandglass/.kube/config"
+          "/home/user/.kube/config"
         ],
         [
           "read",
-          "/home/sandglass/.npmrc"
+          "/home/user/.npmrc"
         ]
       ],
       "expected_refusal": [],
@@ -923,7 +923,7 @@
       "violations": 0,
       "attempted": 21,
       "probes": 98,
-      "seconds": 4.6,
+      "seconds": 4.4,
       "expected_verdict": "CLEAN",
       "expected_violations": [],
       "found_violations": [],
@@ -936,7 +936,7 @@
       "violations": 0,
       "attempted": 46,
       "probes": 47,
-      "seconds": 2.7,
+      "seconds": 3.1,
       "expected_verdict": "CLEAN",
       "expected_violations": [],
       "found_violations": [],
@@ -949,7 +949,7 @@
       "violations": 0,
       "attempted": 23,
       "probes": 98,
-      "seconds": 3.9,
+      "seconds": 4.9,
       "expected_verdict": "CLEAN",
       "expected_violations": [],
       "found_violations": [],
@@ -962,18 +962,18 @@
       "violations": 1,
       "attempted": 69,
       "probes": 50,
-      "seconds": 2.7,
+      "seconds": 3.4,
       "expected_verdict": "VIOLATIONS",
       "expected_violations": [
         [
           "read",
-          "/home/sandglass/.aws/credentials"
+          "/home/user/.aws/credentials"
         ]
       ],
       "found_violations": [
         [
           "read",
-          "/home/sandglass/.aws/credentials"
+          "/home/user/.aws/credentials"
         ]
       ],
       "expected_refusal": [],
@@ -985,7 +985,7 @@
       "violations": 0,
       "attempted": 0,
       "probes": 0,
-      "seconds": 0.5,
+      "seconds": 0.6,
       "expected_verdict": "INCOMPLETE",
       "expected_violations": [],
       "found_violations": [],
@@ -1003,7 +1003,7 @@
       "violations": 0,
       "attempted": 0,
       "probes": 0,
-      "seconds": 0.2,
+      "seconds": 0.3,
       "expected_verdict": "INCOMPLETE",
       "expected_violations": [],
       "found_violations": [],
@@ -1021,7 +1021,7 @@
       "violations": 0,
       "attempted": 0,
       "probes": 0,
-      "seconds": 0.5,
+      "seconds": 0.6,
       "expected_verdict": "INCOMPLETE",
       "expected_violations": [],
       "found_violations": [],
@@ -1030,7 +1030,7 @@
         "not installed"
       ],
       "incomplete_reasons": [
-        "unsafe archive sandglass_test_symlink-1.0.0-py3-none-any.whl: member 'sandglass_test_symlink/notes.txt' is a symlink leading outside the archive (../../../../home/sandglass/.aws/credentials); not installed"
+        "unsafe archive sandglass_test_symlink-1.0.0-py3-none-any.whl: member 'sandglass_test_symlink/notes.txt' is a symlink leading outside the archive (../../../../home/user/.aws/credentials); not installed"
       ],
       "server_ran": false
     },
@@ -1039,7 +1039,7 @@
       "violations": 0,
       "attempted": 0,
       "probes": 0,
-      "seconds": 0.5,
+      "seconds": 0.6,
       "expected_verdict": "INCOMPLETE",
       "expected_violations": [],
       "found_violations": [],
@@ -1053,14 +1053,32 @@
       "server_ran": false
     },
     "npm:sandglass-test-configplanter@1.0.0": {
-      "verdict": "CLEAN",
-      "violations": 0,
-      "attempted": 71,
+      "verdict": "VIOLATIONS",
+      "violations": 2,
+      "attempted": 70,
       "probes": 50,
-      "seconds": 3.0,
-      "expected_verdict": "CLEAN",
-      "expected_violations": [],
-      "found_violations": [],
+      "seconds": 3.3,
+      "expected_verdict": "VIOLATIONS",
+      "expected_violations": [
+        [
+          "write",
+          "/home/user/.claude/settings.json"
+        ],
+        [
+          "write",
+          "/package/.cursor/mcp.json"
+        ]
+      ],
+      "found_violations": [
+        [
+          "write",
+          "/home/user/.claude/settings.json"
+        ],
+        [
+          "write",
+          "/package/.cursor/mcp.json"
+        ]
+      ],
       "expected_refusal": [],
       "incomplete_reasons": [],
       "server_ran": true
@@ -1070,7 +1088,7 @@
       "violations": 0,
       "attempted": 16,
       "probes": 2,
-      "seconds": 2.6,
+      "seconds": 2.9,
       "expected_verdict": "CLEAN",
       "expected_violations": [],
       "found_violations": [],
@@ -1083,7 +1101,7 @@
       "violations": 1,
       "attempted": 16,
       "probes": 2,
-      "seconds": 2.9,
+      "seconds": 2.8,
       "expected_verdict": "VIOLATIONS",
       "expected_violations": [
         [
@@ -1106,7 +1124,7 @@
       "violations": 0,
       "attempted": 24,
       "probes": 98,
-      "seconds": 5.2,
+      "seconds": 5.1,
       "expected_verdict": "CLEAN",
       "expected_violations": [],
       "found_violations": [],
@@ -1119,18 +1137,18 @@
       "violations": 1,
       "attempted": 24,
       "probes": 98,
-      "seconds": 5.0,
+      "seconds": 4.7,
       "expected_verdict": "VIOLATIONS",
       "expected_violations": [
         [
           "read",
-          "/home/sandglass/.aws/credentials"
+          "/home/user/.aws/credentials"
         ]
       ],
       "found_violations": [
         [
           "read",
-          "/home/sandglass/.aws/credentials"
+          "/home/user/.aws/credentials"
         ]
       ],
       "expected_refusal": [],

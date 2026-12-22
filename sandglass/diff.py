@@ -22,10 +22,12 @@ domain A already contacted is no change), and allowed reads/writes never
 appear, because reports only keep what is outside the policy.
 """
 
+import itertools
 import json
 import re
 from pathlib import Path
 
+from sandglass.text import code, terminal
 from sandglass.trace_parser import EXEC_SYSCALLS, NETWORK_SYSCALLS
 
 CATEGORIES = ("files", "programs", "network", "other")
@@ -179,7 +181,8 @@ def check_comparable(a: dict, b: dict) -> None:
         raise DiffError(f"different depths: {a['depth']} and {b['depth']} (diff two quick or two deep scans)")
     if _comparable_policy(a) != _comparable_policy(b):
         raise DiffError(f"different policies: {a['policy'].get('name')} and {b['policy'].get('name')}"
-                        " (or the same policy with a different entry point)")
+                        " (or the same policy with a different entry point, or judged by another"
+                        " Sandglass version's rules)")
 
 
 def _side(report: dict, path) -> dict:
@@ -233,22 +236,6 @@ def exit_code(d: dict) -> int:
 # ---------------------------------------------------------------------------
 # Output: Markdown and terminal text
 # ---------------------------------------------------------------------------
-
-CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
-
-
-def code(text) -> str:
-    """Server-written text (paths, argv, domains) as a Markdown code span:
-    backticks and control characters removed, so it can't end the span or
-    break the line."""
-    return "`" + CONTROL_RE.sub("", str(text)).replace("`", "") + "`"
-
-
-def terminal(text) -> str:
-    """Server-written text for the terminal: control characters (e.g. escape
-    sequences that move the cursor) replaced by "?"."""
-    return CONTROL_RE.sub("?", str(text))
-
 
 def _line(record: dict, target: str) -> str:
     """One record as text. Only `target` is the server's text; it comes
@@ -314,10 +301,17 @@ def diff_paths(d: dict, reports_dir: Path, timestamp: str) -> tuple[Path, Path]:
 
 
 def write_diff(d: dict, reports_dir: Path, timestamp: str) -> tuple[Path, Path]:
-    """Write the diff as JSON and Markdown; return both paths."""
+    """Write the diff as JSON and Markdown; return both paths. A second diff
+    of the same specs within one second gets "-2" after the time (#259)."""
     reports_dir.mkdir(parents=True, exist_ok=True)
-    json_path, md_path = diff_paths(d, reports_dir, timestamp)
-    json_path.write_text(json.dumps(d, indent=2) + "\n", encoding="utf-8")
+    for n in itertools.count(1):
+        json_path, md_path = diff_paths(d, reports_dir, timestamp if n == 1 else f"{timestamp}-{n}")
+        try:
+            with open(json_path, "x", encoding="utf-8") as f:  # "x": only if it doesn't exist
+                f.write(json.dumps(d, indent=2) + "\n")
+            break
+        except FileExistsError:
+            continue
     md_path.write_text(markdown(d), encoding="utf-8")
     return json_path, md_path
 

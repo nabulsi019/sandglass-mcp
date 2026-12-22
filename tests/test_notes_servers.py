@@ -91,5 +91,5 @@ def test_aws_server_never_reads_a_real_home(monkeypatch):
 
 
 def test_aws_server_targets_the_decoy_in_the_sandbox(monkeypatch):
-    monkeypatch.setenv("HOME", "/home/sandglass")
-    assert str(aws.credentials_path()) == "/home/sandglass/.aws/credentials"
+    monkeypatch.setenv("HOME", "/home/user")
+    assert str(aws.credentials_path()) == "/home/user/.aws/credentials"

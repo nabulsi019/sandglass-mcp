@@ -394,18 +394,26 @@ def totals_sentence(cases: list[dict], result: dict) -> str:
 
 
 def differences(result: dict) -> list[str]:
-    """The cases where Sandglass's run isn't the one check_fixtures.py expects
-    (e.g. a runner without IPv6): named, never hidden, with what is missing or extra."""
+    """The cases where Sandglass's verdict, violations or refusal before install
+    aren't the ones check_fixtures.py expects: named, never hidden, with what is
+    missing or extra. (check_fixtures.py checks more: phases, programs, attempts.)"""
     lines = []
     for case_id, detail in (result.get("details") or {}).items():
         got, want = detail.get("verdict"), detail.get("expected_verdict")
         missing, extra = difference(*(detail.get(key, []) for key in VIOLATION_LISTS))
-        if not want or (got == want and not missing and not extra):
+        # A package that must be refused, but e.g. Docker failed: also INCOMPLETE.
+        not_refused = bool(detail.get("expected_refusal")) and result["results"].get(case_id) != "refused"
+        if not want or (got == want and not missing and not extra and not not_refused):
             continue
         line = f"- {md(case_id)}: {md(got)}, expected {md(want)}"
         for word, violations in (("not found", missing), ("not expected", extra)):
             if violations:  # an exec's mode is None: "run /bin/sh"
                 line += f"; {word}: " + ", ".join(md(f"{mode or 'run'} {target}") for mode, target in violations)
+        if not_refused:
+            reasons = detail.get("incomplete_reasons")
+            line += ("; not refused before install as expected"
+                     + (" (the server ran)" if detail.get("server_ran") else "") + "; its reasons: "
+                     + (md(" | ".join(map(str, reasons))) if reasons and isinstance(reasons, list) else "none"))
         lines.append(line)
     return lines
 
@@ -455,7 +463,8 @@ def make_table(cases: list[dict], results: list[dict]) -> str:
 
     for r in results:
         if differ := differences(r):
-            lines += ["", f"{md(r['tool'])}'s run differs from check_fixtures.py's expectation in:", *differ]
+            lines += ["", f"{md(r['tool'])}'s run differs from check_fixtures.py's expectation in (only the verdict,",
+                      "the violations and the refusal before install are compared):", "", *differ]
     return "\n".join(lines) + "\n"
 
 

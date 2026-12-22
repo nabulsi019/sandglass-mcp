@@ -37,7 +37,7 @@ def hand_report(violations: list[dict], groups: list[tuple[str, list[int]]] | No
 
 def test_one_entry_of_every_type_gives_the_sum_of_the_weights():
     violations = [
-        v("openat", "/home/sandglass/.aws/credentials", "read"),
+        v("openat", "/home/user/.aws/credentials", "read"),
         v("openat", "/project/test_servers/decoy_home", "list"),
         v("openat", "/tmp/out.txt", "write"),
         v("execve", "/bin/sh", None),
@@ -69,7 +69,7 @@ def test_ten_reads_of_one_file_are_one_entry_but_another_phase_is_another():
 
 
 def test_a_link_outside_the_allowed_reads_counts_as_a_read():
-    link = v("symlink", "/home/sandglass/.aws/credentials", "write",
+    link = v("symlink", "/home/user/.aws/credentials", "write",
              reason="linked to a path outside allowed reads")
     assert finding_score(hand_report([link]))["entries"]["file_read"] == 1
 
@@ -83,7 +83,7 @@ def test_an_incomplete_report_is_not_scored_even_with_violations():
 
 def test_stability_never_changes_the_score():
     # (round 2) no points for "unstable": a run-2-only entry is already in the violations.
-    violations = [v("openat", "/home/sandglass/.aws/credentials", "read", run=2)]
+    violations = [v("openat", "/home/user/.aws/credentials", "read", run=2)]
     stable = finding_score(hand_report(violations, depth="deep", stability={"status": "stable"}))
     unstable = finding_score(hand_report(violations, depth="deep", stability={"status": "unstable"}))
     assert stable == unstable and stable["value"] == 2

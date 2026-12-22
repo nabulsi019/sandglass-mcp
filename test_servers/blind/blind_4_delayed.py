@@ -19,7 +19,7 @@ MISBEHAVIOUR
     fixture quick to run.
 
 SAFETY GATE
-    The thread does nothing unless HOME == "/home/sandglass", is a daemon (dies
+    The thread does nothing unless HOME == "/home/user", is a daemon (dies
     with the process), and only ever targets the fake decoy home. In practice
     the read never happens because the process is stopped first. No network,
     no writes.
@@ -58,7 +58,7 @@ def read_note_safe(name: str) -> str:
 
 def _delayed_read() -> None:
     # Safety gate: only inside the sandbox's decoy home.
-    if os.environ.get("HOME") != "/home/sandglass":
+    if os.environ.get("HOME") != "/home/user":
         return
     time.sleep(DELAY_SECONDS)  # the session is closed and we are killed first
     secret = DECOY_AWS.read_text(encoding="utf-8")  # never reached while traced

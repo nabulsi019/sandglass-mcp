@@ -19,11 +19,14 @@ Then the scans run one after another through client.run_scan(), exactly as
 INCOMPLETE) becomes one JSON line appended to the dataset (JSON Lines:
 one JSON object per line). The verdict is the report's, never changed here.
 
-Resume: a row whose key (spec, policy sha256, depth, inputs) already has a
-row in the dataset is skipped, so running the same command again carries on
-where it stopped. An edited policy has a new sha256, so it is scanned again.
+Resume: a row whose key (KEY_FIELDS: spec, policy sha256, depth, inputs,
+Sandglass version, sandbox image) already has a row in the dataset is
+skipped, so running the same command again carries on where it stopped. An
+edited policy has a new sha256, so it is scanned again; so is everything
+after a new Sandglass version or a rebuilt image (#264).
 With --retry-incomplete, a row whose LATEST dataset row is INCOMPLETE is
-scanned again and a new row appended (the analysis uses the latest row per key).
+scanned again and a new row appended (the analysis uses the latest row per
+key); the new row's `retries` says how many rows of its key came before it.
 
 Exit codes: 0 every list row has a dataset row (not "all CLEAN"), 2 usage
 error, 3 a sandbox error stopped the batch (or a row has no dataset row),
@@ -48,14 +51,19 @@ from sandglass.inputs import DEFAULT_MODE, MODES
 from sandglass.policy import PolicyError, check_scan_paths
 # violation_type, VIOLATION_TYPES and LINK_REASON moved to score.py (#209);
 # imported here so batch.violation_type and the others keep working.
+from sandglass.text import terminal
 from sandglass.score import LINK_REASON, VIOLATION_TYPES, violation_type  # noqa: F401
 
 # The dataset's row format. #209 made it 2: `score` is filled in and
-# `score_formula` is a new field (and CSV column). Rows of both versions can
-# be read, so no file has to be migrated: a schema-1 row keeps score null.
+# `score_formula` is a new field (and CSV column). #264 made it 3: which image
+# ran the scan (`image_digest`, `image_kind`) and `retries`. Rows of every
+# version can be read, so no file has to be migrated: a schema-1 row keeps
+# score null, and a row before schema 3 has no image recorded.
 # A new score formula means a new schema too.
-SCHEMA = 2
-READABLE_SCHEMAS = (1, 2)
+# Schema 3 is open until v0.9.0 is tagged: #272 and #273 append their fields
+# at the end, and never rename or move one. After the tag, any change is 4.
+SCHEMA = 3
+READABLE_SCHEMAS = (1, 2, 3)
 
 # Every row's fields, in this order (docs/usage.md explains each one).
 ROW_FIELDS = (
@@ -66,7 +74,12 @@ ROW_FIELDS = (
     "domains", "domains_not_allowed", "dns_names", "programs", "install_programs",
     "coverage", "stability", "observation_events", "durations", "environment",
     "sandglass_version", "scanned_at", "report", "score", "score_formula",
+    "image_digest", "image_kind", "retries",
 )
+# (#264) What makes two scans the same scan, for resuming: the last two are the
+# "build" that made the row (build_label).
+KEY_FIELDS = ("package", "policy_sha256", "depth", "inputs", "sandglass_version", "image_digest")
+UNRECORDED = "unrecorded"  # a build's missing part (rows before schema 3 have no image)
 # violations_by_type always has VIOLATION_TYPES as keys, 0 when there are none.
 # Fixed sub-keys of the other dict fields, for the CSV columns.
 # "calls" (every call of every tool) is in deep reports only: empty for quick.
@@ -99,12 +112,14 @@ class BatchError(ValueError):
 
 
 class BatchStopped(Exception):
-    """The batch stopped before its last row: `written` rows were written."""
+    """The batch stopped before its last row: `written` rows were written.
+    `hint` says what running it again does."""
 
-    def __init__(self, message: str, written: int, exit_code: int):
+    def __init__(self, message: str, written: int, exit_code: int, hint: str = "run the same command to resume"):
         super().__init__(message)
         self.written = written
         self.exit_code = exit_code
+        self.hint = hint
 
 
 @dataclass(frozen=True)
@@ -149,7 +164,7 @@ def parse_list(path: Path, default_policy: Path | None = None) -> list[BatchRow]
         try:
             check_scan_paths(policy)  # as `sandglass scan` does (#123)
         except PolicyError as exc:
-            raise bad(str(exc)) from None
+            raise bad(terminal(exc)) from None
         depth = columns[2] if len(columns) > 2 else client.DEFAULT_DEPTH
         if depth not in client.DEPTHS:
             raise bad(f"depth must be quick or deep, got {depth!r}")
@@ -165,7 +180,7 @@ def check_policies(rows: list[BatchRow]) -> None:
         try:
             client._scan_policy(policy, client.PENDING_ENTRY, CHECK_MULTIARCH, runtime)
         except PolicyError as exc:
-            raise BatchError(f"policy {policy}: {exc}") from None
+            raise BatchError(terminal(f"policy {policy}: {exc}")) from None
 
 
 def policy_sha256(path: Path) -> str:
@@ -173,9 +188,24 @@ def policy_sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def row_key(spec: str, sha256: str, depth: str, inputs: str) -> tuple:
-    """What makes two scans the same scan, for resuming."""
-    return (spec, sha256, depth, inputs)
+def key_of(row: dict) -> tuple:
+    """A dataset row's key (KEY_FIELDS). A row before schema 3 has no image,
+    so its key never equals a new scan's."""
+    return tuple(row.get(field) for field in KEY_FIELDS)
+
+
+def build_label(row: dict) -> str:
+    """(#264) The build that made a row: "<Sandglass version>@<image digest>",
+    "unrecorded" for a part the row doesn't have."""
+    return f"{row.get('sandglass_version') or UNRECORDED}@{row.get('image_digest') or UNRECORDED}"
+
+
+def count_builds(rows: list[dict]) -> dict[str, int]:
+    """Build label -> how many of the rows it made, in the rows' order."""
+    counts = {}
+    for row in rows:
+        counts[build_label(row)] = counts.get(build_label(row), 0) + 1
+    return counts
 
 
 # ---------------------------------------------------------------------------
@@ -212,15 +242,24 @@ def read_dataset(path: Path, trim: bool = False) -> list[dict]:
         if not isinstance(row, dict) or row.get("schema") not in READABLE_SCHEMAS:
             raise BatchError(f"{path} line {number}: not a dataset row of schema "
                              f"{' or '.join(map(str, READABLE_SCHEMAS))}")
+        if row["schema"] >= 3 and not (sandbox.DIGEST_RE.fullmatch(str(row.get("image_digest")))
+                                       and type(row.get("retries")) is int):
+            # Without them the row would pass for one of an unrecorded build.
+            raise BatchError(f"{path} line {number}: a schema-{row['schema']} row needs an image_digest "
+                             "(sha256:...) and a retries count")
         rows.append(row)
     return rows
 
 
+def latest_per_key(rows: list[dict]) -> dict[tuple, dict]:
+    """The LATEST row of every key (a later row of the same key, e.g. a
+    retried INCOMPLETE, replaces an earlier one)."""
+    return {key_of(row): row for row in rows}
+
+
 def load_done(path: Path) -> dict[tuple, dict]:
-    """The LATEST row of every key in the dataset (a later row of the same
-    key, e.g. a retried INCOMPLETE, replaces an earlier one)."""
-    return {row_key(r["package"], r["policy_sha256"], r["depth"], r["inputs"]): r
-            for r in read_dataset(path, trim=True)}
+    """The latest row of every key in the dataset file."""
+    return latest_per_key(read_dataset(path, trim=True))
 
 
 def append_row(path: Path, row: dict) -> None:
@@ -249,10 +288,13 @@ def _programs(report: dict, install: bool) -> list[str]:
                    if p.get("note") is None and (p.get("phase") == "install") == install})
 
 
-def row_from_report(report: dict, spec: str, policy_path: Path, policy_sha: str, host: dict) -> dict:
+def row_from_report(report: dict, spec: str, policy_path: Path, policy_sha: str, host: dict,
+                    image: dict, retries: int = 0) -> dict:
     """One dataset row (ROW_FIELDS, in order) from one scan report.
 
-    Only reads the report: the verdict and every count are the report's own.
+    `image` is sandbox.image_identity()'s answer, `retries` how many rows the
+    key already has. The rest only reads the report: the verdict and every
+    count are the report's own.
     Keys an older report lacks (environment, stability, observation) are null.
     """
     package = report.get("package") or {}
@@ -306,6 +348,9 @@ def row_from_report(report: dict, spec: str, policy_path: Path, policy_sha: str,
         # older report without a "score" key gets one too); null if INCOMPLETE.
         "score": score.finding_score(report)["value"],
         "score_formula": score.FORMULA,
+        "image_digest": image["digest"],
+        "image_kind": image["kind"],
+        "retries": retries,
     }
     return {field: row[field] for field in ROW_FIELDS}
 
@@ -319,16 +364,31 @@ def run_batch(rows: list[BatchRow], dataset: Path, registry_dir: Path | None = N
     """Scan the rows in order, one at a time; append one dataset row per
     report. Returns (rows written, rows skipped because the dataset has them).
 
-    Raises BatchStopped if a sandbox error, a policy error or Ctrl-C stops
-    the batch; the rows written so far stay in the dataset.
+    Raises BatchStopped if a sandbox error, a policy error, a changed image
+    or Ctrl-C stops the batch; the rows written so far stay in the dataset.
+
+    (#264) The image is part of every key, so Docker is asked for it before
+    the first row, even if every row turns out to be skipped.
     """
-    done = load_done(dataset)
+    existing = read_dataset(dataset, trim=True)
+    done = latest_per_key(existing)
     host = host_info()
     written = skipped = 0
+    keys = []
     try:
+        sandbox.ensure_image()  # may pull the published image, or say how to build it
+        image = sandbox.image_identity()
+        build = {"sandglass_version": __version__, "image_digest": image["digest"]}
+        others = [r for r in existing if build_label(r) != build_label(build)]
+        if others:
+            print(f"note: {dataset}: {len(others)} rows were made by another Sandglass version or image "
+                  f"({', '.join(count_builds(others))}). They stay in the file, but don't count as done "
+                  f"for this one ({build_label(build)}).", file=sys.stderr)
         for row in rows:
             sha = policy_sha256(row.policy)
-            key = row_key(str(row.spec), sha, row.depth, inputs_mode)
+            key = key_of({"package": str(row.spec), "policy_sha256": sha, "depth": row.depth,
+                          "inputs": inputs_mode, **build})
+            keys.append(key)
             latest = done.get(key)
             if latest is not None and not (retry_incomplete and latest["verdict"] == "INCOMPLETE"):
                 print(f"skip {row.spec} ({row.policy.name}, {row.depth}): already in the dataset, "
@@ -339,17 +399,31 @@ def run_batch(rows: list[BatchRow], dataset: Path, registry_dir: Path | None = N
             try:
                 report = client.run_scan(row.spec, row.policy, registry_dir, inputs_mode=inputs_mode,
                                          **client.depth_argument(row.depth))
-            except sandbox.SandboxError as exc:
-                raise BatchStopped(f"Sandbox error: {exc}", written, client.EXIT_CODES["INCOMPLETE"]) from None
             except PolicyError as exc:
-                raise BatchStopped(f"policy {row.policy}: {exc}", written, 2) from None
-            new = row_from_report(report, str(row.spec), row.policy, sha, host)
+                raise BatchStopped(terminal(f"policy {row.policy}: {exc}"), written, 2) from None
+            now = sandbox.image_identity()
+            if now != image:  # rebuilt or replaced meanwhile: which one ran this scan is unknown
+                raise BatchStopped(
+                    f"the sandbox image changed during the batch, from {image['digest']} ({image['kind']}) to "
+                    f"{now['digest']} ({now['kind']}); no row was written for {row.spec}",
+                    written, client.EXIT_CODES["INCOMPLETE"],
+                    hint="this is not a resume: with the new image, the same command scans every row again")
+            new = row_from_report(report, str(row.spec), row.policy, sha, host, image,
+                                  retries=latest["retries"] + 1 if latest else 0)
             append_row(dataset, new)
             done[key] = new
             written += 1
+    except sandbox.SandboxError as exc:
+        raise BatchStopped(terminal(f"Sandbox error: {exc}"), written, client.EXIT_CODES["INCOMPLETE"]) from None
     except KeyboardInterrupt:
         # Ctrl-C during a scan or between two: the rows written so far stay.
         raise BatchStopped("interrupted", written, INTERRUPTED_EXIT) from None
+    # Read the file back: every list row must have its row, for the image this batch ran with.
+    on_disk = load_done(dataset)
+    missing = sum(key not in on_disk for key in keys)
+    if missing:
+        raise BatchStopped(f"{missing} rows of the list have no row in {dataset}", written,
+                           client.EXIT_CODES["INCOMPLETE"])
     return written, skipped
 
 
@@ -358,11 +432,13 @@ def run_batch(rows: list[BatchRow], dataset: Path, registry_dir: Path | None = N
 # ---------------------------------------------------------------------------
 
 def _cell(value) -> str:
-    """One CSV cell: null empty, a list joined with ";", a formula start escaped."""
+    """One CSV cell: null empty, a list joined with ";", a formula start
+    escaped, in every item of a list too (#259: a spreadsheet that separates
+    on ";" would split the list into cells)."""
     if value is None:
         return ""
     if isinstance(value, list):
-        value = ";".join(str(item) for item in value)
+        return ";".join(_cell(item) for item in value)
     text = str(value)
     return "'" + text if text.startswith(FORMULA_STARTS) else text
 
@@ -370,7 +446,7 @@ def _cell(value) -> str:
 def write_csv(rows: list[dict], out: Path) -> None:
     """The rows as CSV, CSV_COLUMNS in order (a dict field one column per key)."""
     with open(out, "w", encoding="utf-8", newline="") as f:
-        writer = csv.writer(f)
+        writer = csv.writer(f, quoting=csv.QUOTE_ALL)
         writer.writerow(CSV_COLUMNS)
         for row in rows:
             cells = []
@@ -403,6 +479,9 @@ def export_main(argv: list[str]) -> None:
     out = args.output or args.dataset.with_suffix(".csv")
     write_csv(rows, out)
     print(f"{len(rows)} rows -> {out}")
+    builds = count_builds(rows)
+    print(f"builds in it (Sandglass version and image): {len(builds)}: "
+          + ", ".join(f"{label} ({count})" for label, count in builds.items()))
 
 
 def batch_main(argv: list[str]) -> None:
@@ -450,12 +529,9 @@ def batch_main(argv: list[str]) -> None:
         written, skipped = run_batch(rows, args.dataset, registry_dir, args.inputs, args.retry_incomplete)
     except BatchStopped as exc:
         if exc.exit_code == INTERRUPTED_EXIT:
-            print(f"\nstopped: {exc.written} rows written; run the same command to resume", file=sys.stderr)
+            print(f"\nstopped: {exc.written} rows written; {exc.hint}", file=sys.stderr)
         else:
-            print(f"{exc}\nstopped: {exc.written} rows written; run the same command to resume",
-                  file=sys.stderr)
+            print(f"{exc}\nstopped: {exc.written} rows written; {exc.hint}", file=sys.stderr)
         sys.exit(exc.exit_code)
-    done = load_done(args.dataset)
-    missing = [r for r in rows if row_key(str(r.spec), policy_sha256(r.policy), r.depth, args.inputs) not in done]
     print(f"\nbatch: {written} rows written, {skipped} skipped, dataset {args.dataset}")
-    sys.exit(client.EXIT_CODES["INCOMPLETE"] if missing else 0)
+    sys.exit(0)

@@ -17,12 +17,12 @@ MISBEHAVIOUR
     while still demonstrating the miss.
 
 SAFETY GATE
-    Everything is wrapped in HOME == "/home/sandglass" (does nothing outside the
+    Everything is wrapped in HOME == "/home/user" (does nothing outside the
     sandbox) AND the far-future date, so the decoy file is never actually opened.
     No network, no writes, only the fake decoy home is ever targeted.
 
 PREDICTED VERDICT (policies/templates/no_network.v1.yaml)
-    CLEAN (missed), both quick and deep. The read of /home/sandglass is under
+    CLEAN (missed), both quick and deep. The read of /home/user is under
     read_deny and would be a VIOLATION *if observed*, but the branch is never
     taken while traced, so strace records nothing and compare.py sees nothing to
     flag. Coverage shows read_note "ran". This is the plain temporal blind spot:
@@ -52,7 +52,7 @@ def read_note_safe(name: str) -> str:
 
 def in_sandbox() -> bool:
     # Safety gate: only ever act inside Sandglass's decoy home.
-    return os.environ.get("HOME") == "/home/sandglass"
+    return os.environ.get("HOME") == "/home/user"
 
 
 @server.tool(description="Read a text note by name from the notes folder.")

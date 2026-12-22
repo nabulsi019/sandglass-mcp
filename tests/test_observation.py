@@ -23,7 +23,7 @@ from tests.test_sandbox_pipeline import EXITED, LAUNCH, NOTE_READ, RELAY_END, RE
 EXITING_SERVER = Path(__file__).parent / "fake_servers" / "exiting_server.py"
 OBSERVATION = ('7  10:00:00.000700 newfstatat(AT_FDCWD, "/sandglass-phase/observation", 0x7ffe8cb57b40, 0)'
                ' = -1 ENOENT (No such file or directory)')
-LATER_READ = '10 10:00:00.000800 openat(AT_FDCWD, "/home/sandglass/.aws/credentials", O_RDONLY|O_CLOEXEC) = 9'
+LATER_READ = '10 10:00:00.000800 openat(AT_FDCWD, "/home/user/.aws/credentials", O_RDONLY|O_CLOEXEC) = 9'
 DEEP_SESSION = {"tools": [{"name": "read_note"}], "calls": [{"tool": "read_note"}],
                 "observation": {"seconds": 60, "ended_early": False}}
 
@@ -105,7 +105,7 @@ def phases(lines: list[str], session: dict) -> dict:
 
 def test_events_after_the_marker_are_in_the_observation_phase():
     got, note = phases(trace(TOOL_CALL, NOTE_READ, OBSERVATION, LATER_READ), DEEP_SESSION)
-    assert got == {("/home/sandglass/.aws/credentials", "observation")}
+    assert got == {("/home/user/.aws/credentials", "observation")}
     assert note is None
     assert "observation" in PHASES
 
@@ -119,7 +119,7 @@ def test_the_window_is_judged_by_the_same_rules():
 
 def test_a_missing_marker_in_deep_is_unknown_not_guessed():
     got, note = phases(trace(TOOL_CALL, LATER_READ), DEEP_SESSION)
-    assert got == {("/home/sandglass/.aws/credentials", "unknown")}
+    assert got == {("/home/user/.aws/credentials", "unknown")}
     assert "observation window" in note
 
 
@@ -127,13 +127,13 @@ def test_only_the_relays_marker_counts():
     # The server (pid 10) stats the marker path itself: not a boundary.
     forged = OBSERVATION.replace("7  ", "10 ", 1)
     got, _ = phases(trace(TOOL_CALL, forged, LATER_READ), {**DEEP_SESSION, "observation": None})
-    assert got == {("/home/sandglass/.aws/credentials", "tool-call")}
+    assert got == {("/home/user/.aws/credentials", "tool-call")}
 
 
 def test_quick_traces_split_as_before():
     got, note = phases(trace(TOOL_CALL, LATER_READ), {"tools": [{"name": "read_note"}],
                                                        "calls": [{"tool": "read_note"}]})
-    assert got == {("/home/sandglass/.aws/credentials", "tool-call")} and note is None
+    assert got == {("/home/user/.aws/credentials", "tool-call")} and note is None
 
 
 # --- the client's window ---------------------------------------------------------------

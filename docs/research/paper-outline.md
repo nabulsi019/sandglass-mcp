@@ -122,25 +122,23 @@ measured as missed. Numbers only as they appear in the source.
 - **A server can tell it is traced** (`TracerPid`) or in the sandbox
   ([limitations.md, Detecting the sandbox](../limitations.md#detecting-the-sandbox)).
   The container hostname is fixed since #183 (`workstation`, PR #246): no
-  random Docker id, but a public name a server can recognise. Open,
-  owner-decided work on this: #176 (rename the `sandglass` user and
-  `/home/sandglass`), a protected change only the owner merges.
+  random Docker id, but a public name a server can recognise. The same
+  goes for the sandbox user and its home since #176 (`user`, `/home/user`,
+  PR #254): neutral, but public.
 - **The five servers written blind** (#33, [results.md](../results.md#hostile-servers-written-blind-33)):
   measured before #194, caught 0 of 5, missed 5 of 5, false positives 0 in
   7 runs. Since #194 (a larger decoy home), `check_fixtures.py` measures
   `blind_5_probe` as VIOLATIONS (2 reads; 3 opens still `ENOENT`); the other
   four are still recorded misses.
-- **The config planter** (#192): CLEAN, its HOME writes only "attempted" and
-  its `.cursor/mcp.json` write into the install folder not reported
+- **The config planter** (#192): VIOLATIONS since #224 (PR #248), its writes
+  of `~/.claude/settings.json` (failed) and `.cursor/mcp.json`; CLEAN in
+  v0.8.0 and earlier
   ([results.md](../results.md#tests-and-fixtures), [limitations.md](../limitations.md#what-a-run-can-miss)).
-  #224 (writes to agent config files are violations in any phase, PR #248)
-  is an open fix the owner decides on; the paper states whichever is on
-  `main` when the study runs.
 - **The benchmark on our own cases** ([benchmark/results.md](../../benchmark/results.md),
-  Sandglass 0.6.0, run 2026-12-13): 53 cases (35 misbehave, 18 don't);
-  caught 24, missed 7, false positives 0, correct 14, INCOMPLETE / error 8.
-  [results.md](../results.md#tests-and-fixtures) still quotes caught 23,
-  missed 8 for the same run date; reconcile the two before quoting either.
+  Sandglass 0.8.0 plus everything merged before #287, run 2026-12-22): 53 cases. Of
+  the 35 that misbehave: caught 25 (every expected violation found), missed 6,
+  refused before install 4. Of the 18 that don't: false positives 0, correct
+  14, INCOMPLETE 4.
   Other scanners' columns are empty until the owner runs them.
 - **Not measured yet** ([results.md](../results.md#not-measured-yet)): how
   often Sandglass misses a real misbehaving server, and how many real
@@ -156,7 +154,7 @@ third-party packages.
 - [ ] Decide the open choices in [selection.md, Owner decisions](selection.md#owner-decisions):
   the npm keywords, the 12-month staleness window, `EXCLUDED_NAMES`, the
   duplicate key; and which policy templates the study uses.
-- [ ] Decide #224 (PR #248) and #176 before the study runs,
+- [x] Decide #176 before the study runs (approved for merging, PR #254),
   so every row is scanned with the same Sandglass.
 - [ ] Run the PyPI ranking query and `scripts/select_servers.py` on the
   snapshot date ([selection.md, Running it](selection.md#running-it)), and
