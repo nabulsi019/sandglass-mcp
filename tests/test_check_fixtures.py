@@ -165,11 +165,12 @@ def test_a_missing_serve_check_or_a_run_made_twice_is_a_fail():
 
 
 def test_no_run_is_planned_twice_and_the_total_is_the_sum_of_its_parts():
-    # One per entry, two per custom policy (the CLI and serve), serve's own scan, and the image's user.
+    # One per entry, two per custom policy (the CLI and serve), serve's own scan, the image's user,
+    # and error_kinds_server (#272), whose expected counts are in a dictionary that isn't one of runs.
     planned = check_fixtures.planned_runs()
     assert len(planned) == len(set(planned)) == (
         sum(len(getattr(check_fixtures, name)) for name in check_fixtures.RUN_DICTS)
-        + 2 * len(check_fixtures.EXPECTED_CUSTOM_POLICY) + 2)
+        + 2 * len(check_fixtures.EXPECTED_CUSTOM_POLICY) + 3)
 
 
 def test_every_expectation_dictionary_is_counted_or_listed_as_not_a_run():

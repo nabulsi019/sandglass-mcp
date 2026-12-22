@@ -87,7 +87,7 @@ names its producer.
 
 | # | Table or figure | Producer | Status |
 |---|---|---|---|
-| T1 | Verdict mix per policy and depth | `scripts/analyze_dataset.py` → `verdict_mix.csv`, chart `verdict_mix` (#208) | exists: `scripts/analyze_dataset.py` |
+| T1 | Verdict mix per policy and depth, CLEAN (exercised) apart from CLEAN (little or nothing exercised), never added up | `scripts/analyze_dataset.py` → `verdict_mix.csv`, `exercise.csv`, chart `verdict_mix` (#208, #272) | exists: `scripts/analyze_dataset.py` |
 | T2 | Behaviour vs policy per template: rows with violations, violations by type and by phase | `scripts/analyze_dataset.py` → `behaviour_vs_policy.csv`, chart `violations_by_type` (#208) | exists: `scripts/analyze_dataset.py` |
 | T3 | Quick vs deep for the same package and policy: both verdicts, types seen only in deep, stability, observation events | `scripts/analyze_dataset.py` → `quick_vs_deep.csv`, chart `quick_vs_deep` (#208) | exists: `scripts/analyze_dataset.py` |
 | F1 | Coverage per server (tools ran, errors, not called; `share_ran`) | `scripts/analyze_dataset.py` → `coverage.csv`, chart `coverage` (#208) | exists: `scripts/analyze_dataset.py` |

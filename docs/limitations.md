@@ -112,6 +112,23 @@ got.
   `time`, "in 24-hour format (HH:MM)") still gets `"hello"`. Behaviour behind
   other inputs isn't exercised. (A [deep scan](usage.md#deep-scan) makes up
   to 5 calls per tool, with sample files, and that still isn't every input.)
+- **The exercise rate is an upper bound, and its error classes are a guess
+  from the server's own words** (#272, [usage.md](usage.md#exercise-rate-272)).
+  - A tool "ran" when the server answered without an error. A server can do
+    that without doing anything, and some answer "Error: API key missing" as
+    a normal result. Those are counted apart (`tools_say_error`) but still
+    count as ran, so "exercised" can describe a server where nothing worked.
+  - "Needed credentials or setup" is an undercount for Python servers: the
+    MCP Python SDK (2.3.0, the locked version) hides the text of an
+    unexpected exception, so a tool that crashes on a missing key only shows
+    "Error executing tool X" and is "returned an error".
+  - It can also be the sandbox's doing: Sandglass's network sink answers 403
+    to every HTTPS request, and a server may report that as "invalid API
+    key". It then counts as "needed credentials or setup", although no key
+    would have helped.
+  - The phrases are English and fixed. A hostile server can choose its own
+    class among the three kinds of error; it can't change the verdict or,
+    with an error's text, the level.
 - **A tool list or schema past a fixed limit isn't fully used** (#258).
   Sandglass follows a tool list over at most 20 pages, stops asking for more
   pages once it has 500 tools, and waits 30 s for all the pages after the

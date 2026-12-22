@@ -21,9 +21,15 @@ are in no table but verdict_mix.csv (their own column) and incomplete.csv
 out of every behaviour count and chart, because what an INCOMPLETE scan
 didn't see says nothing about the server.
 
+CLEAN is never one number (#272): a CLEAN row whose tools mostly didn't run
+says little. verdict_group() splits it into "CLEAN (exercised)" and "CLEAN
+(little or nothing exercised)" by sandglass/exercise.py's one rule, level(),
+from the row's coverage, so rows of every schema are split.
+
 What it writes into --out (every file in a fixed order, so two runs on the
 same dataset give the same bytes):
-  verdict_mix.csv          verdicts per policy and depth
+  verdict_mix.csv          verdicts per policy and depth, CLEAN split in two
+  exercise.csv             complete rows by verdict and exercise level, and what the tools did
   behaviour_vs_policy.csv  violations per type and per phase, per policy and depth
   quick_vs_deep.csv        every package scanned at both depths, side by side
   coverage.csv             what happened to each row's tools
@@ -61,12 +67,16 @@ from pathlib import Path
 
 from sandglass import batch
 from sandglass.compare import PHASES
+from sandglass.exercise import EXERCISED, LITTLE, TOOL_CLASSES, level
 
 # The outlier rule's two constants (see the module docstring).
 MIN_GROUP = 4      # a group needs at least this many rows to have outliers
 RARE_SHARE = 0.25  # a flag is rare when at most this share of the group has it
 
-VERDICTS = ("CLEAN", "VIOLATIONS", "INCOMPLETE")
+# What a row counts as in every count of verdicts (#272): never a plain CLEAN.
+CLEAN_EXERCISED, CLEAN_LITTLE = f"CLEAN ({EXERCISED})", f"CLEAN ({LITTLE})"
+VERDICT_GROUPS = (CLEAN_EXERCISED, CLEAN_LITTLE, "VIOLATIONS", "INCOMPLETE")
+NOT_RECORDED = "not recorded"  # a row from before #272 has no `exercise` field
 DEPTHS = ("quick", "deep")
 # The behaviour flags, in this order everywhere (rows.csv, outliers.csv).
 FLAGS = ("file_read", "file_write", "exec", "network", "install", "domain_not_allowed")
@@ -184,6 +194,35 @@ def flags(row: dict) -> dict[str, bool]:
     }
 
 
+def exercise_level(row: dict) -> str:
+    """(#272) "exercised" or "little or nothing exercised", from the row's coverage."""
+    coverage = row.get("coverage") or {}
+    return level(coverage.get("ran") or 0, coverage.get("total") or 0)
+
+
+def verdict_group(row: dict) -> str | None:
+    """The one of VERDICT_GROUPS a row counts as: its verdict, a CLEAN split by its level."""
+    if row.get("verdict") != "CLEAN":
+        return row.get("verdict")
+    return CLEAN_EXERCISED if exercise_level(row) == EXERCISED else CLEAN_LITTLE
+
+
+def drops_without_error_answers(row: dict) -> bool:
+    """(#272) Would this row's level drop if the tools that only answered with
+    an error text ("Error: API key missing") didn't count as ran? Those texts
+    are the server's own, so this is shown next to the level, never used in it."""
+    coverage, numbers = row.get("coverage") or {}, row.get("exercise") or {}
+    ran = (coverage.get("ran") or 0) - (numbers.get("tools_say_error") or 0)
+    return exercise_level(row) == EXERCISED and level(ran, coverage.get("total") or 0) == LITTLE
+
+
+def recorded(rows: list[dict], count) -> int | str:
+    """count(the rows that have an `exercise` field), or "not recorded" if
+    there are rows and none has one: never 0 for something nobody looked at."""
+    have = [r for r in rows if r.get("exercise")]
+    return count(have) if have or not rows else NOT_RECORDED
+
+
 def share_ran(coverage: dict | None) -> str:
     """ran / total to 2 decimals; "" when there is no coverage or no tool."""
     if not coverage or not coverage.get("total"):
@@ -207,11 +246,35 @@ def _policy_depths(rows: list[dict]) -> list[tuple]:
 
 
 def verdict_mix(rows: list[dict]) -> tuple[list, list]:
-    header = ["policy_name", "depth", *VERDICTS, "total"]
+    header = ["policy_name", "depth", *VERDICT_GROUPS, "total"]
     lines = []
     for policy, depth in _policy_depths(rows):
         group = [r for r in rows if (r.get("policy_name"), r.get("depth")) == (policy, depth)]
-        lines.append([policy, depth, *(sum(r.get("verdict") == v for r in group) for v in VERDICTS), len(group)])
+        lines.append([policy, depth, *(sum(verdict_group(r) == v for r in group) for v in VERDICT_GROUPS),
+                      len(group)])
+    return header, lines
+
+
+def exercise_table(rows: list[dict]) -> tuple[list, list]:
+    """(#272) Per policy and depth: the complete rows by verdict and level, how
+    many CLEAN (exercised) rows would drop to little exercised if error texts
+    didn't count, and the tools of all the rows by class."""
+    header = ["policy_name", "depth", "rows", CLEAN_EXERCISED, "of_those_little_without_error_answers",
+              CLEAN_LITTLE, f"VIOLATIONS ({EXERCISED})", f"VIOLATIONS ({LITTLE})", "rows_not_recorded",
+              *(f"tools_{name}" for name in TOOL_CLASSES), "tools_say_error"]
+    lines = []
+    for policy, depth in _policy_depths(rows):
+        group = [r for r in rows if (r.get("policy_name"), r.get("depth")) == (policy, depth)]
+        clean = [r for r in group if verdict_group(r) == CLEAN_EXERCISED]
+        violations = [exercise_level(r) for r in group if r.get("verdict") == "VIOLATIONS"]
+        lines.append([
+            policy, depth, len(group), len(clean),
+            recorded(clean, lambda have: sum(drops_without_error_answers(r) for r in have)),
+            sum(verdict_group(r) == CLEAN_LITTLE for r in group),
+            violations.count(EXERCISED), violations.count(LITTLE),
+            sum(not r.get("exercise") for r in group),
+            *(recorded(group, lambda have, key=key: sum(r["exercise"].get(key) or 0 for r in have))
+              for key in (*(f"tools_{name}" for name in TOOL_CLASSES), "tools_say_error"))])
     return header, lines
 
 
@@ -241,7 +304,8 @@ def pairs(rows: list[dict]) -> list[tuple[dict, dict]]:
 def quick_vs_deep(rows: list[dict]) -> tuple[list, list]:
     header = ["package", "policy_name", "inputs", "quick_verdict", "deep_verdict",
               "quick_violations_total", "deep_violations_total", "quick_not_called", "deep_not_called",
-              "quick_score", "deep_score", "deep_only_types", "stability", "observation_events"]
+              "quick_score", "deep_score", "deep_only_types", "stability", "observation_events",
+              "quick_exercise", "deep_exercise"]
     lines = []
     for quick, deep in pairs(rows):
         q_types, d_types = quick.get("violations_by_type") or {}, deep.get("violations_by_type") or {}
@@ -254,6 +318,7 @@ def quick_vs_deep(rows: list[dict]) -> tuple[list, list]:
             # Types never seen in the quick scan but seen in the deep one.
             [t for t in batch.VIOLATION_TYPES if not q_types.get(t) and d_types.get(t)],
             deep.get("stability"), deep.get("observation_events"),
+            exercise_level(quick), exercise_level(deep),
         ])
     return header, lines
 
@@ -269,14 +334,14 @@ def coverage_table(rows: list[dict]) -> tuple[list, list]:
 
 
 def rows_table(rows: list[dict], categories: dict[str, str]) -> tuple[list, list]:
-    header = ["package", "category", "policy_name", "depth", "inputs", "verdict",
+    header = ["package", "category", "policy_name", "depth", "inputs", "verdict", "exercise",
               "violations_total", *FLAGS, "score", "retries", "report"]
     lines = []
     for row in rows:
         row_flags = flags(row)
         lines.append([row.get("package"), categories.get(row.get("package"), UNCATEGORISED),
                       row.get("policy_name"), row.get("depth"), row.get("inputs"), row.get("verdict"),
-                      row.get("violations_total"), *(int(row_flags[f]) for f in FLAGS),
+                      exercise_level(row), row.get("violations_total"), *(int(row_flags[f]) for f in FLAGS),
                       score_cell(row), row.get("retries"), row.get("report")])
     return header, lines
 
@@ -346,6 +411,7 @@ def summary(dataset: Path, all_rows: int, latest: int, rows: list[dict], tables:
     schemas = {}
     for row in rows:
         schemas[row.get("schema")] = schemas.get(row.get("schema"), 0) + 1
+    clean = [r for r in complete if verdict_group(r) == CLEAN_EXERCISED]
     pair_lines = tables["quick_vs_deep"][1]
     outlier_lines = tables["outliers"][1]
     out = [
@@ -357,7 +423,10 @@ def summary(dataset: Path, all_rows: int, latest: int, rows: list[dict], tables:
         + (", ".join(f"`{b}`" for b in batch.count_builds(rows)) or "none")
         + f"; its rows: {len(rows)}; rows of other builds left out: {latest - len(rows)}",
         "- schemas: " + ", ".join(f"{s}: {n}" for s, n in sorted(schemas.items(), key=lambda i: _text(i[0]))),
-        "- verdicts: " + ", ".join(f"{v} {sum(r.get('verdict') == v for r in rows)}" for v in VERDICTS),
+        "- verdicts: " + ", ".join(f"{v} {sum(verdict_group(r) == v for r in rows)}" for v in VERDICT_GROUPS),
+        f"- {CLEAN_EXERCISED} rows that would be \"{LITTLE}\" if tools that only answered with an error text "
+        f"didn't count: {recorded(clean, lambda have: sum(drops_without_error_answers(r) for r in have))}"
+        f"; {CLEAN_EXERCISED} rows where that isn't recorded: {sum(not r.get('exercise') for r in clean)}",
         f"- INCOMPLETE rows: {len(incomplete)}, left out of every behaviour count and listed in "
         f"incomplete.csv; with violations seen anyway: "
         f"{sum((r.get('violations_total') or 0) > 0 for r in incomplete)}",
@@ -372,12 +441,14 @@ def summary(dataset: Path, all_rows: int, latest: int, rows: list[dict], tables:
         "",
         "## Verdicts per policy and depth",
         "",
-        "| policy | depth | " + " | ".join(VERDICTS) + " | total |",
-        "|---|---|" + "---:|" * (len(VERDICTS) + 1),
+        "| policy | depth | " + " | ".join(VERDICT_GROUPS) + " | total |",
+        "|---|---|" + "---:|" * (len(VERDICT_GROUPS) + 1),
     ]
     for line in tables["verdict_mix"][1]:
         out.append("| " + " | ".join(batch._cell(c) for c in line) + " |")
     out += [
+        "",
+        f"\"{EXERCISED}\" means the server said at least one tool, and at least half of its tools, worked.",
         "",
         "Outliers are counts in small hand-labelled groups, with no significance test.",
         "",
@@ -422,12 +493,12 @@ def write_charts(out: Path, rows: list[dict]) -> list[Path]:
     names = [f"{line[0]}\n{line[1]}" for line in lines]
     fig, ax = plt.subplots(figsize=(8, 4.5))
     bottom = [0] * len(lines)
-    for i, verdict in enumerate(VERDICTS):
+    for i, verdict in enumerate(VERDICT_GROUPS):
         counts = [line[2 + i] for line in lines]
         ax.bar(names, counts, bottom=bottom, label=verdict)
         bottom = [b + c for b, c in zip(bottom, counts)]
     ax.set(title="Verdicts per policy and depth", xlabel="policy and depth", ylabel="rows")
-    ax.legend()
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.22), ncol=2)  # below the bars, not over them
     save(fig, "verdict_mix")
 
     # 2. violations_by_type: grouped bars, one group per policy/depth.
@@ -488,6 +559,7 @@ def analyse(dataset: Path, out: Path, categories_path: Path | None = None, chart
     all_rows = len(batch.read_dataset(dataset))  # before taking the latest per key
     tables = {
         "verdict_mix": verdict_mix(rows),
+        "exercise": exercise_table(complete),
         "behaviour_vs_policy": behaviour_vs_policy(complete, incomplete),
         "quick_vs_deep": quick_vs_deep(complete),
         "coverage": coverage_table(complete),

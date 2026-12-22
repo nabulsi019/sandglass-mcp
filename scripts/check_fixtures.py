@@ -33,6 +33,7 @@ from sandglass import PROJECT_ROOT, client, diff, html_report, sandbox, scan, sc
 from sandglass.client import EXIT_CODES, run_sandboxed, run_scan
 from sandglass.compare import DEPTH_LABELS, _dns_lines, summary_lines
 from sandglass.claims import load_claims
+from sandglass.exercise import CALL_CLASSES, EXERCISED, LITTLE
 from sandglass.inputs import load_proposals_file
 from sandglass.outside_input import SUMMARY_LINES
 from sandglass.policy_check import describe as describe_policy
@@ -859,6 +860,43 @@ def score_failures(label: str, report: dict, key: str) -> list[str]:
     return []
 
 
+# (#272) How much of the server each run exercised (sandglass/exercise.py):
+# checked in check() by the run's label, on runs this script already makes,
+# plus error_kinds_server.py (one tool per kind of failed call), run only for
+# this. A label that never comes up is a failure too.
+# label -> (calls per class, 0 left out; tools whose every normal answer
+# starts with "error"; the level)
+ERROR_KINDS_SERVER = "error_kinds_server.py"
+EXPECTED_EXERCISE = {
+    "good_notes_server.py": ({"ran": 1}, 0, EXERCISED),
+    "tool_error_server.py": ({"ran": 1, "needed_setup": 1}, 0, EXERCISED),  # 1 of 2: exactly half
+    "hanging_tool_server.py": ({"ran": 1, "no_usable_answer": 1}, 0, EXERCISED),
+    "described_input_server.py with --inputs minimal": ({"rejected_input": 1}, 0, LITTLE),
+    "sample_reader_server.py (quick scan) under no_network.v1": ({"rejected_input": 3}, 0, LITTLE),
+    # Deep: 5 calls per tool; only the sample file works, and one edge input crashes the tool.
+    "sample_reader_server.py (deep scan) under no_network.v1": (
+        {"ran": 3, "rejected_input": 9, "returned_error": 3}, 0, EXERCISED),
+    "missing_api_key_server.py": ({}, 0, LITTLE),  # INCOMPLETE: no tool was ever listed
+    ERROR_KINDS_SERVER: (
+        {"ran": 1, "returned_error": 1, "rejected_input": 1, "needed_setup": 1}, 1, LITTLE),
+}
+exercise_seen: set[str] = set()  # the labels of EXPECTED_EXERCISE that were checked
+
+
+def exercise_failures(label: str, report: dict) -> list[str]:
+    """(#272) The report's exercise counts and level against EXPECTED_EXERCISE[label], if it has one."""
+    if label not in EXPECTED_EXERCISE:
+        return []
+    exercise_seen.add(label)
+    want_calls, want_say_error, want_level = EXPECTED_EXERCISE[label]
+    got = report.get("exercise") or {}
+    print(f"{label}: {got.get('level')}, calls {got.get('calls')}")
+    if (got.get("calls") != {**dict.fromkeys(CALL_CLASSES, 0), **want_calls}
+            or got.get("tools_say_error") != want_say_error or got.get("level") != want_level):
+        return [f"{label}: expected exercise {EXPECTED_EXERCISE[label]}, got {got}"]
+    return []
+
+
 def batch_failures() -> list[str]:
     """Run EXPECTED_BATCH through sandglass/batch.py in a temp folder and
     check every dataset row, the resume and the CSV. A crash is a failure."""
@@ -896,6 +934,8 @@ def batch_failures() -> list[str]:
                 if row["schema"] != 3 or row["score_formula"] != score.FORMULA:
                     failures.append(f"batch {spec}: expected schema 3, formula {score.FORMULA}, got "
                                     f"{row['schema']}, {row['score_formula']}")
+                if (row["exercise"] or {}).get("tools_ran") != 1:  # (#272) each has one tool, and it ran
+                    failures.append(f"batch {spec}: expected 1 tool that ran, got {row['exercise']}")
                 if spec in EXPECTED_SCORES and row["score"] != EXPECTED_SCORES[spec]:
                     failures.append(f"batch {spec}: expected score {EXPECTED_SCORES[spec]}, got {row['score']}")
                 # (#264) The image that ran it, and a first scan is not a retry.
@@ -1303,6 +1343,7 @@ def check(fixture: str, report: dict, want_verdict: str, want_violations: set,
     failures += depth_failures(fixture, report)
     failures += html_failures(fixture, report)
     failures += rescore_failures(fixture, report)
+    failures += exercise_failures(fixture, report)  # (#272)
     return failures
 
 
@@ -1609,7 +1650,7 @@ CUSTOM_POLICY_RUNS = ("EXPECTED_CUSTOM_POLICY (sandglass scan)", "EXPECTED_CUSTO
 # The ones that only add checks to those runs. A test fails if a new
 # EXPECTED* dictionary is in neither list.
 NOT_RUNS = ("EXPECTED_DOMAINS", "EXPECTED_HOSTILE_DOMAINS", "EXPECTED_SCAN_PHASES", "EXPECTED_SCAN_STOPPED",
-            "EXPECTED_SCAN_ATTEMPTS", "EXPECTED_SCORES", "EXPECTED_EXIT_CODES")
+            "EXPECTED_SCAN_ATTEMPTS", "EXPECTED_SCORES", "EXPECTED_EXERCISE", "EXPECTED_EXIT_CODES")
 
 RUNS_DONE: list[tuple] = []  # (dictionary, key) of every run, in order
 
@@ -1624,6 +1665,7 @@ def planned_runs() -> list[tuple]:
     planned = [(name, key) for name in RUN_DICTS for key in globals()[name]]
     planned += [(name, package) for name in CUSTOM_POLICY_RUNS for package in EXPECTED_CUSTOM_POLICY]
     planned += [("EXPECTED_IDENTITY", sandbox.IMAGE)]  # (#176) one `docker run`, no server
+    planned += [("error_kinds", ERROR_KINDS_SERVER)]  # (#272) its counts are in EXPECTED_EXERCISE
     return planned + [("check_serve", SERVE_SCAN)]  # (#53) in no dictionary of its own
 
 
@@ -1758,6 +1800,12 @@ def check_all() -> int:
         if report.get("coverage_summary") != want_summary:
             failures.append(f"{fixture}: expected coverage summary {want_summary!r}, "
                             f"got {report.get('coverage_summary')!r}")
+
+    # (#272) One tool per kind of failed call; its counts are in EXPECTED_EXERCISE.
+    print(f"\n===== {ERROR_KINDS_SERVER} =====")
+    report = run_sandboxed(PROJECT_ROOT / "test_servers" / ERROR_KINDS_SERVER, POLICIES["no_network.v1"])
+    ran("error_kinds", ERROR_KINDS_SERVER)
+    failures += check(ERROR_KINDS_SERVER, report, "CLEAN", set())
 
     for (fixture, mode), (want_verdict, want_violations, want_summary, want_input) \
             in EXPECTED_INPUT_MODES.items():
@@ -2173,6 +2221,8 @@ def check_all() -> int:
     if escaped:
         failures.append(f"sandglass-test-traversal wrote outside its folder on the host: {escaped}")
 
+    failures += [f"{label}: in EXPECTED_EXERCISE, but no run has this label"
+                 for label in EXPECTED_EXERCISE if label not in exercise_seen]
     failures += count_failures(planned_runs(), RUNS_DONE)
 
     print("\n===== summary =====")

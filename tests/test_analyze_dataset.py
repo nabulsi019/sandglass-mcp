@@ -13,13 +13,14 @@ import pytest
 
 from sandglass import PROJECT_ROOT, batch
 from sandglass.compare import PHASES
+from sandglass.exercise import ROW_NUMBERS
 
 spec = importlib.util.spec_from_file_location("analyze_dataset", PROJECT_ROOT / "scripts" / "analyze_dataset.py")
 analyze = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(analyze)
 
 EXAMPLE = PROJECT_ROOT / "docs" / "research" / "example"
-TABLES = ("verdict_mix", "behaviour_vs_policy", "quick_vs_deep", "coverage", "rows", "incomplete", "outliers")
+TABLES = ("verdict_mix", "exercise", "behaviour_vs_policy", "quick_vs_deep", "coverage", "rows", "incomplete", "outliers")
 # A host home folder (as in test_examples): /Users/..., /root/..., or /home/... other than the decoy
 # home /home/user and its own entries (#176).
 HOST_HOME_RE = re.compile(
@@ -31,6 +32,18 @@ IMAGE = "sha256:" + "a" * 64
 BUILD = f"0.9.0@{IMAGE}"
 # (#264) A row from before schema 3: no image and no retries recorded.
 OLD = {"schema": 2, "sandglass_version": "0.8.0", "image_digest": None, "image_kind": None, "retries": None}
+
+
+def tools(say_error: int = 0, **classes) -> dict:
+    """(#272) A row's `exercise` field: tools per class; the calls stay 0."""
+    return {**dict.fromkeys(ROW_NUMBERS, 0), "rules": 1, "tools_say_error": say_error,
+            **{f"tools_{name}": n for name, n in classes.items()}}
+
+
+def covered(ran: int, total: int) -> dict:
+    """A row's `coverage` field: `ran` of `total` tools ran, the others returned an error."""
+    return {"ran": ran, "returned_error": total - ran, "failed": 0, "timed_out": 0, "not_called": 0,
+            "skipped": 0, "total": total, "calls": None}
 
 
 def make_row(**overrides) -> dict:
@@ -47,6 +60,7 @@ def make_row(**overrides) -> dict:
                      "skipped": 0, "total": 2, "calls": None},
         "score": 0, "score_formula": 1,
         "sandglass_version": "0.9.0", "image_digest": IMAGE, "image_kind": "local", "retries": 0,
+        "exercise": tools(ran=2),
     })
     row.update(overrides)
     return row
@@ -88,8 +102,8 @@ def test_only_the_latest_row_of_a_key_counts(tmp_path):
     code, out = run(tmp_path, [make_row(verdict="INCOMPLETE", score=None), make_row(verdict="CLEAN")])
     assert code == 0
     assert read_csv(out / "verdict_mix.csv") == [
-        {"policy_name": "no_network_v1", "depth": "quick", "CLEAN": "1", "VIOLATIONS": "0",
-         "INCOMPLETE": "0", "total": "1"}]
+        {"policy_name": "no_network_v1", "depth": "quick", "CLEAN (exercised)": "1",
+         "CLEAN (little or nothing exercised)": "0", "VIOLATIONS": "0", "INCOMPLETE": "0", "total": "1"}]
     assert "rows in the file: 2; latest row per key: 1" in (out / "summary.md").read_text(encoding="utf-8")
 
 
@@ -100,7 +114,7 @@ def test_verdict_mix_counts_per_policy_and_depth(tmp_path):
             make_row(package="pypi:a@1.0", depth="deep"),
             make_row(package="pypi:a@1.0", policy_name="other", policy_sha256="sha2")]
     _, out = run(tmp_path, rows)
-    assert [(r["policy_name"], r["depth"], r["CLEAN"], r["VIOLATIONS"], r["INCOMPLETE"], r["total"])
+    assert [(r["policy_name"], r["depth"], r["CLEAN (exercised)"], r["VIOLATIONS"], r["INCOMPLETE"], r["total"])
             for r in read_csv(out / "verdict_mix.csv")] == [
         ("no_network_v1", "quick", "1", "1", "1", "3"),
         ("no_network_v1", "deep", "1", "0", "0", "1"),
@@ -223,6 +237,64 @@ def test_incomplete_rows_are_left_out_of_every_behaviour_table_and_listed_apart(
     assert "INCOMPLETE rows: 1, " in summary and "with violations seen anyway: 1" in summary
     assert "rows retried at least once: 1" in summary
     assert "pairs left out because a side is INCOMPLETE: 1" in summary
+
+
+# (#272) CLEAN (exercised) and CLEAN (little or nothing exercised) are never one number.
+def test_clean_is_split_everywhere_and_never_pooled(tmp_path):
+    little = {"coverage": covered(1, 3), "exercise": tools(ran=1, needed_setup=1, rejected_input=1)}
+    rows = [make_row(package="pypi:a@1.0"),                                  # 2 of 2 ran
+            make_row(package="pypi:b@1.0", coverage=covered(1, 2), exercise=tools(ran=1, returned_error=1)),  # half
+            make_row(package="pypi:c@1.0", **little),
+            make_row(package="pypi:d@1.0", coverage=covered(0, 0), exercise=tools()),  # listed no tools
+            violating(package="pypi:e@1.0", **little),
+            make_row(package="pypi:c@1.0", depth="deep")]
+    _, out = run(tmp_path, rows)
+    quick = read_csv(out / "verdict_mix.csv")[0]
+    assert (quick["CLEAN (exercised)"], quick["CLEAN (little or nothing exercised)"], quick["VIOLATIONS"],
+            quick["total"]) == ("2", "2", "1", "5")
+    line = read_csv(out / "exercise.csv")[0]
+    assert (line["rows"], line["VIOLATIONS (exercised)"], line["VIOLATIONS (little or nothing exercised)"],
+            line["rows_not_recorded"]) == ("5", "0", "1", "0")
+    assert (line["tools_ran"], line["tools_needed_setup"], line["tools_rejected_input"],
+            line["tools_returned_error"]) == ("5", "2", "2", "1")
+    levels = {(r["package"], r["depth"]): r["exercise"] for r in read_csv(out / "rows.csv")}
+    assert levels["pypi:b@1.0", "quick"] == "exercised"
+    assert levels["pypi:e@1.0", "quick"] == "little or nothing exercised"
+    pair, = read_csv(out / "quick_vs_deep.csv")
+    assert (pair["quick_exercise"], pair["deep_exercise"]) == ("little or nothing exercised", "exercised")
+    summary = (out / "summary.md").read_text(encoding="utf-8")
+    assert "- verdicts: CLEAN (exercised) 3, CLEAN (little or nothing exercised) 2, VIOLATIONS 1," in summary
+    assert not re.search(r"CLEAN [\d|]", summary)  # no plain CLEAN count or column
+    for name in TABLES:
+        with open(out / f"{name}.csv", encoding="utf-8", newline="") as f:
+            assert "CLEAN" not in next(csv.reader(f)), name
+
+
+def test_rows_where_every_answer_was_an_error_text_are_shown(tmp_path):
+    rows = [make_row(package="pypi:a@1.0", exercise=tools(ran=2, say_error=1)),  # 1 of 2 left: still exercised
+            make_row(package="pypi:b@1.0", exercise=tools(ran=2, say_error=2))]
+    _, out = run(tmp_path, rows)
+    line, = read_csv(out / "exercise.csv")
+    assert (line["CLEAN (exercised)"], line["of_those_little_without_error_answers"],
+            line["tools_say_error"]) == ("2", "1", "3")
+    assert "didn't count: 1; CLEAN (exercised) rows where that isn't recorded: 0" in (
+        out / "summary.md").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("schema", [1, 2, 3])
+def test_rows_without_the_exercise_field_are_split_but_not_recorded(tmp_path, schema):
+    before = {} if schema == 3 else {**OLD, "schema": schema}
+    old = [make_row(package=f"pypi:{name}@1.0", coverage=covered(ran, 2), **before)
+           for name, ran in (("a", 2), ("b", 0))]
+    for row in old:
+        del row["exercise"]
+    _, out = run(tmp_path, old)
+    line, = read_csv(out / "exercise.csv")
+    assert (line["CLEAN (exercised)"], line["CLEAN (little or nothing exercised)"],
+            line["rows_not_recorded"]) == ("1", "1", "2")
+    assert {line[k] for k in line if k.startswith(("tools_", "of_those"))} == {"not recorded"}
+    assert "didn't count: not recorded; CLEAN (exercised) rows where that isn't recorded: 1" in (
+        out / "summary.md").read_text(encoding="utf-8")
 
 
 def test_a_policy_with_only_incomplete_rows_still_has_its_line(tmp_path):
@@ -372,7 +444,9 @@ def test_the_committed_example_has_no_host_path_and_only_our_test_packages():
     assert not HOST_HOME_RE.search(text)
     rows = [json.loads(line) for line in text.splitlines()]
     assert rows and all(r["package"].split(":", 1)[1].startswith("sandglass-test-") for r in rows)
-    assert all(r["schema"] == 3 and tuple(r) == batch.ROW_FIELDS for r in rows)
+    # #272, #273 and #275 append fields to schema 3 and share one regeneration of
+    # this example: until then its rows may lack the newest ones, never an older one.
+    assert all(r["schema"] == 3 and tuple(r) == batch.ROW_FIELDS[:len(r)] and "retries" in r for r in rows)
     assert len(batch.count_builds(rows)) == 1  # one version and one image made them all
 
 
