@@ -52,6 +52,17 @@ Sandglass runs an MCP server in a sandbox, records what it actually does
     entry (the old-Docker simulation with `OLD_DOCKER_OPTIONS`, Docker's own
     seccomp profile off, test code only: good_notes_node_server.js CLEAN,
     untraced_clone_server and iouring_node_server.js VIOLATIONS)
+  - every `EXPECTED_KILLED_HELPERS`, `EXPECTED_IOURING_CALL` and
+    `EXPECTED_OLD_DOCKER_GIT_SCANS` entry in `scripts/check_fixtures.py`
+    (#260: kill_helpers_server INCOMPLETE under no_network.v1, no violations,
+    with exactly three reasons: the relay killed, 1 connection to the sink
+    with 0 records, the DNS recorder stopped before the server;
+    iouring_call_server CLEAN under notes_readonly with exactly one refused
+    `io_uring_setup` (EPERM) in the tool-call phase, with Docker's seccomp
+    profile on and off; github:sandglass-test/notes-repo CLEAN with that
+    profile off for every container of the scan), and the run count:
+    `RUN_DICTS`, `planned_runs` and `count_failures` (a planned run that
+    wasn't made exactly once is a FAIL)
   - Sandglass's syscall filter in `sandglass/launcher.py` (#84):
     `install_syscall_filter` and `filter_self_test`, run right after the fd
     swap; EPERM for io_uring_setup/enter/register, ptrace, process_vm_readv,
