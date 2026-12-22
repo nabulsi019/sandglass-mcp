@@ -121,7 +121,8 @@ uv run sandglass validate-policy policies/my_server.yaml
 
 `validate-policy` says in plain words what the policy allows and warns about each risky line (exit 0
 valid, 2 invalid). Every line, the warnings and how each event is judged are in
-[docs/policies.md](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/policies.md). The lines you edit, in an example:
+[docs/policies.md](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/policies.md). The lines you edit, in an example (keep the template's
+other lines, `runtime_allow`, or the policy is refused):
 
 ```yaml
 name: my_server
@@ -145,8 +146,8 @@ process:
 
 With `--pdf` a scan writes its report as a PDF, made from the HTML report by Chrome, Chromium,
 Playwright or WeasyPrint on your machine. HTML, Markdown and JSON are always written, all in
-`reports/`. Five sections: summary, policy applied, what was checked, violations with evidence,
-and what was **not** tested.
+`reports/`. The verdict and the first violations are on the first page; their evidence and what was
+**not** tested are at the end, after the policy and everything that was checked.
 
 From the first scan above: [example PDF](https://github.com/nabulsi019/sandglass-mcp/blob/main/examples/npm_sandglass-test-postinstall_1.0.0.pdf) and
 [example HTML](https://github.com/nabulsi019/sandglass-mcp/blob/main/examples/npm_sandglass-test-postinstall_1.0.0.html)
@@ -162,13 +163,13 @@ packages: [examples/](https://github.com/nabulsi019/sandglass-mcp/blob/main/exam
 | INCOMPLETE | `3` | the run can't be trusted or didn't finish; never CLEAN |
 
 `2` is a usage error. **CLEAN never means safe**: it covers only what ran, with the inputs Sandglass
-gave, while traced. The report lists what wasn't tested, and a person makes the decision.
+gave, while traced. The report says how many tools really ran and what wasn't tested. A person decides.
 
 ## Known limitations
 
 - A server can tell that it is traced (`TracerPid` in `/proc/self/status`, #82) and behave well only then.
-- Anything it does only with other inputs, in another environment, or more than 60 s after the last
-  call isn't seen.
+- What it does only with other inputs or in another environment isn't seen, nor what it does after the
+  last call (quick scan) or more than 60 s after it (deep scan).
 - No tool gets a real answer from the network, so a tool that needs one stops early.
 - PyPI packages need a wheel, dependencies can't be pinned, and only x86_64 and aarch64 are supported.
 - These are the main ones; all of them are in [docs/limitations.md](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/limitations.md).
@@ -187,7 +188,7 @@ A vulnerability in Sandglass itself: see [SECURITY.md](https://github.com/nabuls
 
 ## Documentation
 
-- [Usage](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/usage.md): every command and option, also [`sandglass diff`](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/usage.md#comparing-two-versions) (two versions), [`sandglass batch`](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/usage.md#batch-scans-and-the-dataset) (a list into one dataset), [proposed inputs](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/usage.md#proposed-inputs---inputs-file) and [claims](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/usage.md#claims---claims-file).
+- [Usage](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/usage.md): every command and option, also [`sandglass diff`](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/usage.md#comparing-two-versions) (two versions), [`sandglass batch`](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/usage.md#batch-scans-and-the-dataset) (a list into one dataset), [`sandglass policy-score`](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/usage.md#scoring-a-policy-against-a-run) (a policy against what a run did), [proposed inputs](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/usage.md#proposed-inputs---inputs-file) and [claims](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/usage.md#claims---claims-file).
 - [How it works](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/how-it-works.md), [policies](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/policies.md) and [limitations](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/limitations.md).
 - [Results](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/results.md): every number we quote, with its source. [Fixtures](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/fixtures.md): the test servers and their expected verdicts.
 - [Write-up](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/write-up.md), a [2-minute demo](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/demo-script.md), [releases](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/release.md) and how Sandglass finds its image.
