@@ -893,7 +893,7 @@ def proposed_record(proposed: dict, session: dict, result: dict, trace_file: Pat
     fixed reason, the run's own verdict, violations, calls and coverage, the
     tools it reached that the normal scan didn't run, and the summary line."""
     checked = session.get("proposed")  # None if the session failed before the tools were listed
-    if checked is not None and not session.get("calls") and not checked["accepted"]:
+    if checked is not None and not session.get("error") and not session.get("calls") and not checked["accepted"]:
         status = outside_input.NONE_ACCEPTED
     elif result["verdict"] == "INCOMPLETE" or checked is None:
         status = outside_input.NOT_COMPLETED
@@ -956,8 +956,11 @@ def _traced_session(params: StdioServerParameters, server: str, trace_file: Path
                                              **depth_argument(depth), **extra),
                                          session_limit(depth)))
         except BaseException as exc:  # includes ExceptionGroup from anyio task groups
-            if isinstance(exc, KeyboardInterrupt):
-                raise
+            if isinstance(exc, KeyboardInterrupt) or (
+                    # (#275) Ctrl-C during a slow schema check comes out inside anyio's
+                    # group: it must stop the scan, not count as a failed session.
+                    isinstance(exc, BaseExceptionGroup) and exc.subgroup(KeyboardInterrupt)):
+                raise KeyboardInterrupt from None
             session["error"] = describe_error(exc)
             say_lines(f"Session failed: {session['error']}")
     return session

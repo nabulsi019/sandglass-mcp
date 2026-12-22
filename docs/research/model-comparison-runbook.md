@@ -223,8 +223,9 @@ that is built for it can take forever, and no time limit ends it yet
 ([limitations.md](../limitations.md#what-a-run-can-miss); #261 is the fix, so
 have it merged before the study if you can). Running the command again doesn't
 help: the hung scan wrote no row, so it comes first again. If one server's
-proposed-inputs run makes no progress for more than 10 minutes: press Ctrl-C,
-write the server's name down (the paper must say it was left out), take its
+proposed-inputs run makes no progress for more than 10 minutes: press Ctrl-C
+**twice** (the first one only asks, and a hung check doesn't hear it) until the
+batch says "stopped", write the server's name down (the paper must say it was left out), take its
 lines out of `list.txt`, and run the command again. Those answers then count as
 `servers_not_scanned`. `record` writes `list.txt` again, so do this after its
 last run.

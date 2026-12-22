@@ -18,6 +18,7 @@ import pytest
 import yaml
 
 from sandglass import PROJECT_ROOT, batch, inputs, policy_check, sandbox, scan
+from sandglass.policy import PolicyError
 from sandglass.policy_check import TEMPLATE_RUNTIME
 
 
@@ -312,6 +313,16 @@ def test_every_answer_gets_one_outcome(study, kind, answer, outcome, reason):
     if outcome == "valid":  # the block's own bytes
         block = raw.split(b"```")[1].split(b"\n", 1)[1]
         assert files[0].read_bytes() == block and line["file_sha256"] == model_answers.sha256(block)
+
+
+@pytest.mark.parametrize("error", [PolicyError("not valid YAML: nested too deeply"), RecursionError()])
+def test_a_policy_only_the_second_read_refuses_is_invalid(study, monkeypatch, error):
+    def fails(path):
+        raise error
+    monkeypatch.setattr(model_answers, "policy_content", fails)
+    study.answer(fenced(POLICY_TEXT), "policy")
+    line = study.record()["m", 1, "policy"]
+    assert (line["outcome"], line["reason"], line["file"]) == ("invalid", "nested too deeply", None)
 
 
 def test_a_missing_answer_is_not_asked_and_every_answer_is_counted(study):

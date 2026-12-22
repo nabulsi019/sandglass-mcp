@@ -59,6 +59,7 @@ from pathlib import Path
 import yaml
 
 from sandglass import PROJECT_ROOT, batch, client, inputs, policy_check, scan
+from sandglass.policy import PolicyError
 from sandglass.text import terminal
 
 KINDS = {"inputs": "json", "policy": "yaml"}  # kind -> the extracted file's extension
@@ -368,9 +369,12 @@ def check_file(kind: str, path: Path) -> tuple[str | None, str | None]:
     checked = policy_check.validate(path)
     if not checked["valid"]:
         return terminal(checked["errors"][0].replace(str(path), "the policy"))[:300], None
-    if repeats_a_key(kind, path):
-        return REPEATED_KEY, None
-    return None, policy_content(path)
+    try:
+        if repeats_a_key(kind, path):
+            return REPEATED_KEY, None
+        return None, policy_content(path)
+    except (PolicyError, RecursionError):  # at one exact depth, only a second read of the file fails
+        return "nested too deeply", None
 
 
 def judge_answer(raw: Path, kind: str, by_hand: bool, out: Path) -> dict:

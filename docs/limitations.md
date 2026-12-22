@@ -161,7 +161,7 @@ got.
 - **`--inputs-file` can still hang on a hostile schema.** The normal scan's
   limits above don't cover the check of proposed inputs: a schema with
   deeply doubled `allOf`s can keep `sandglass scan --inputs-file` busy
-  without end (Ctrl-C stops it). In `sandglass batch`, one such row with an
+  without end (pressing Ctrl-C twice stops it). In `sandglass batch`, one such row with an
   inputs file (#275) stops the whole batch, and running it again starts with
   that row again: take it out of the list
   ([runbook, step 7](research/model-comparison-runbook.md#7-scan-the-proposed-inputs)).
