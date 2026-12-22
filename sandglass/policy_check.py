@@ -26,7 +26,7 @@ import yaml
 
 from sandglass import sandbox
 from sandglass.compare import _is_under
-from sandglass.policy import Policy, PolicyError, load_policy
+from sandglass.policy import AGENT_CONFIG_PATHS, Policy, PolicyError, load_policy
 
 # Shown with every summary: the paths in a policy are paths in the sandbox.
 SANDBOX_NOTE = ("This scan ran in Sandglass's sandbox against stand-in files (a decoy home with fake "
@@ -51,10 +51,13 @@ HOME_FOLDERS = ("/home", "/root", str(sandbox.CONTAINER_HOME))
 # so a typo (read_dney) would change nothing without a warning.
 KNOWN_KEYS = {"name", "description", "filesystem", "network", "process", "runtime_allow"}
 KNOWN_SECTION_KEYS = {
-    "filesystem": {"read_allow", "read_deny", "write_allow"},
+    "filesystem": {"read_allow", "read_deny", "write_allow", "agent_config_exempt"},
     "network": {"allow", "allow_domains"},
     "process": {"exec_allow"},
 }
+# Where any install may write (baselines/install.yaml): an exempt agent config
+# file there (#224) isn't reported in the install phase.
+INSTALL_WRITABLE = (str(sandbox.CONTAINER_PACKAGE), "/tmp")
 # The templates' runtime_allow entries. Anything else there is a read allow
 # that the summary's "Reads:" line doesn't show.
 TEMPLATE_RUNTIME = ("{python_base}", "{venv}", "{server_script}", "={server_dir}")
@@ -150,11 +153,28 @@ def _domain(domain: str) -> str:
     return f"any subdomain of {domain[2:]}" if domain.startswith("*.") else domain
 
 
+def _agent_config_exempt(policy: Policy) -> list[str]:
+    """(#224) The agent config files this policy exempts from the rule."""
+    return [path for path in AGENT_CONFIG_PATHS if path not in policy.agent_config_deny]
+
+
+def _agent_configs(policy: Policy) -> str:
+    """(#224) The rule's line, in all three states: without it, "Writes: only
+    inside /tmp" would be wrong about /tmp/work/.mcp.json."""
+    line = "Agent config files (e.g. .mcp.json, .cursor/mcp.json): "
+    if not policy.agent_config_deny:
+        return line + "no special rule (turned off); writes are judged like any other write"
+    line += "any write is a violation, even where writes are allowed"
+    exempt = _agent_config_exempt(policy)
+    return line + (f", except to {_paths(exempt)} (judged like any other write)" if exempt else "")
+
+
 def summary(policy: Policy) -> list[str]:
     """The policy's lists as plain-English lines, by fixed rules."""
     return [
         f"Reads: {_where(policy.read_allow, policy.read_deny)}",
         f"Writes: {_where(policy.write_allow, [])}",
+        _agent_configs(policy),
         "Network: " + ("direct connections allowed (not judged)" if policy.network_allow
                        else "no direct connections"),
         "Domains (through Sandglass's local sink, nothing leaves the sandbox): "
@@ -182,19 +202,19 @@ def _exposed_homes(entry, read_deny: list) -> list[str]:
     exposed = set()
     for home in HOME_FOLDERS:
         if _is_under(entry, [home]):
-            reachable = entry   # /home/sandglass/notes: that folder
+            reachable = entry   # /home/user/notes: that folder
         elif _is_under(home, [entry]):
             reachable = home    # /: all of /home
         else:
             continue
         if not _is_under(reachable, deny):
             exposed.add(reachable)
-    # /home already says /home/sandglass.
+    # /home already says /home/user.
     return sorted(p for p in exposed if not any(p != q and _is_under(p, [q]) for q in exposed))
 
 
 def warnings(policy: Policy, raw: dict) -> list[str]:
-    """Risky lines, one warning each. (a)-(e) read the loaded policy (normal
+    """Risky lines, one warning each. (a)-(e) and (h) read the loaded policy (normal
     paths); (f) and (g) need the YAML as written."""
     out = []
     for entry in policy.read_allow:
@@ -208,6 +228,16 @@ def warnings(policy: Policy, raw: dict) -> list[str]:
         if _normal(entry) == "/" and not policy.read_deny:
             out.append("filesystem.read_allow: '/' with no read_deny lets the server read every file "
                        "in the sandbox without a violation")
+    # (h) the agent config rule (#224), turned off or narrowed
+    if not policy.agent_config_deny:
+        out.append("filesystem.agent_config_exempt turns the agent config rule off: an install that adds an MCP "
+                   "server entry to an AI agent's config in /package or /tmp/work is then not reported, and a "
+                   "server's write is a violation only where write_allow doesn't cover it")
+    else:
+        out += [f"filesystem.agent_config_exempt: '{path}' (an AI agent's config file) is judged like any other "
+                "write: allowed where write_allow covers it"
+                + (", and an install may write it without a report" if _is_under(path, INSTALL_WRITABLE) else "")
+                for path in _agent_config_exempt(policy)]
     # (c) wildcard domains
     out += [f"network.allow_domains: '{d}' allows every subdomain of {d[2:]}"
             for d in policy.allow_domains if d.startswith("*.")]

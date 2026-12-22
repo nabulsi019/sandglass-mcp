@@ -1,14 +1,25 @@
 """Analyse a `sandglass batch` dataset (#208): tables, charts, a summary, outliers.
 
     uv run --group research python scripts/analyze_dataset.py DATASET.jsonl --out DIR \
-        [--categories CATS.csv] [--no-charts]
+        [--categories CATS.csv] [--build VERSION@DIGEST] [--no-charts]
 
 Plain statistics only: counting and fixed rules. No model is called, no
 Docker is started, and the dataset is only read, never written. The
 verdicts are only counted here, never changed or re-decided.
 
-Which rows count: the LATEST row of every key (package, policy sha256,
-depth, inputs), the same rule as `sandglass batch --retry-incomplete`.
+Which rows count: the LATEST row of every key (batch.KEY_FIELDS), the same
+rule as `sandglass batch --retry-incomplete`.
+
+One build only (#264): a build is the Sandglass version and the sandbox image
+that made a row. A package scanned by two builds has a latest row for each,
+so counting both would count it twice: a dataset with more than one build is
+refused (exit 2, the builds listed) until --build names one of them.
+
+INCOMPLETE rows (#264), one rule, applied once in split_incomplete(): they
+are in no table but verdict_mix.csv (their own column) and incomplete.csv
+(one line each, with what was seen before the scan fell short). They are left
+out of every behaviour count and chart, because what an INCOMPLETE scan
+didn't see says nothing about the server.
 
 What it writes into --out (every file in a fixed order, so two runs on the
 same dataset give the same bytes):
@@ -17,6 +28,7 @@ same dataset give the same bytes):
   quick_vs_deep.csv        every package scanned at both depths, side by side
   coverage.csv             what happened to each row's tools
   rows.csv                 one line per row: verdict, behaviour flags, score
+  incomplete.csv           one line per INCOMPLETE row: why, and what was seen
   outliers.csv             rows whose flag is rare in their group (see below)
   summary.md               the numbers, no wording beyond them
   *.png and *.svg          4 charts (skipped with --no-charts)
@@ -29,15 +41,16 @@ The outlier rule (fixed, so anyone can work it out again by hand):
   - Groups are (category, policy sha256, depth). Categories come only from
     --categories, a CSV the owner writes by hand (header `package,category`,
     the exact spec). A package that isn't listed is "uncategorised" and is
-    never grouped. INCOMPLETE rows are left out of every group.
+    never grouped.
   - A row is listed for a flag when it has the flag, its group has at least
     MIN_GROUP rows, and at most RARE_SHARE of the group has that flag.
   - No z-scores: with counts that are mostly 0, the spread is 0 and a
     z-score says nothing. These are counts in small hand-labelled groups,
     with no significance test.
 
-Exit codes: 0 done, 2 usage error (a bad dataset, bad categories, or charts
-asked for without matplotlib: the tables are still written then).
+Exit codes: 0 done, 2 usage error (a bad dataset, several builds and no
+--build, bad categories, or charts asked for without matplotlib: the tables
+are still written then).
 """
 
 import argparse
@@ -66,7 +79,7 @@ NO_MATPLOTLIB = "matplotlib is missing: uv sync --group research, or --no-charts
 
 
 class UsageError(ValueError):
-    """A bad dataset or categories file (exit 2)."""
+    """A bad dataset, build or categories file (exit 2)."""
 
 
 # ---------------------------------------------------------------------------
@@ -85,11 +98,7 @@ def sort_key(row: dict) -> tuple:
 def latest_rows(rows: list[dict]) -> list[dict]:
     """The last row of every key (a retried INCOMPLETE replaced by its
     retry), sorted so every output comes out in a fixed order."""
-    latest = {}
-    for row in rows:  # in file order: a later row of the same key wins
-        latest[batch.row_key(row.get("package"), row.get("policy_sha256"),
-                             row.get("depth"), row.get("inputs"))] = row
-    return sorted(latest.values(), key=sort_key)
+    return sorted(batch.latest_per_key(rows).values(), key=sort_key)
 
 
 def load_rows(path: Path) -> list[dict]:
@@ -102,6 +111,27 @@ def load_rows(path: Path) -> list[dict]:
     except batch.BatchError as exc:
         raise UsageError(str(exc)) from None
     return latest_rows(rows)
+
+
+def one_build(rows: list[dict], wanted: str | None) -> list[dict]:
+    """(#264) The rows of one build: the only one there is, or `wanted`
+    (--build). UsageError, listing the builds, if that isn't exactly one."""
+    builds = batch.count_builds(rows)
+    if wanted is None and len(builds) <= 1:
+        return rows
+    if wanted in builds:
+        return [r for r in rows if batch.build_label(r) == wanted]
+    problem = (f"no rows of build {wanted}" if wanted is not None else
+               "rows of more than one build (Sandglass version and image): they can't be counted together")
+    listing = "".join(f"\n  {label}  ({count} rows)" for label, count in builds.items())
+    raise UsageError(f"{problem}. Pick one with --build:{listing}")
+
+
+def split_incomplete(rows: list[dict]) -> tuple[list[dict], list[dict]]:
+    """(complete rows, INCOMPLETE rows): the one place that decides which
+    rows are behaviour (see the module docstring)."""
+    return ([r for r in rows if r.get("verdict") != "INCOMPLETE"],
+            [r for r in rows if r.get("verdict") == "INCOMPLETE"])
 
 
 def load_categories(path: Path | None) -> dict[str, str]:
@@ -185,14 +215,15 @@ def verdict_mix(rows: list[dict]) -> tuple[list, list]:
     return header, lines
 
 
-def behaviour_vs_policy(rows: list[dict]) -> tuple[list, list]:
-    """Every row counts here, INCOMPLETE too: these are what was observed."""
-    header = ["policy_name", "depth", "rows", "rows_with_violations",
+def behaviour_vs_policy(rows: list[dict], incomplete: list[dict]) -> tuple[list, list]:
+    """What the complete rows did; `incomplete` is only counted, as left out."""
+    header = ["policy_name", "depth", "rows", "incomplete_left_out", "rows_with_violations",
               *batch.VIOLATION_TYPES, *(f"phase_{p}" for p in PHASES)]
     lines = []
-    for policy, depth in _policy_depths(rows):
+    for policy, depth in _policy_depths(rows + incomplete):
         group = [r for r in rows if (r.get("policy_name"), r.get("depth")) == (policy, depth)]
-        lines.append([policy, depth, len(group), sum((r.get("violations_total") or 0) > 0 for r in group),
+        left_out = sum((r.get("policy_name"), r.get("depth")) == (policy, depth) for r in incomplete)
+        lines.append([policy, depth, len(group), left_out, sum((r.get("violations_total") or 0) > 0 for r in group),
                       *(sum((r.get("violations_by_type") or {}).get(t, 0) for r in group)
                         for t in batch.VIOLATION_TYPES),
                       *(sum((r.get("violations_by_phase") or {}).get(p, 0) for r in group) for p in PHASES)])
@@ -239,14 +270,30 @@ def coverage_table(rows: list[dict]) -> tuple[list, list]:
 
 def rows_table(rows: list[dict], categories: dict[str, str]) -> tuple[list, list]:
     header = ["package", "category", "policy_name", "depth", "inputs", "verdict",
-              "violations_total", *FLAGS, "score", "report"]
+              "violations_total", *FLAGS, "score", "retries", "report"]
     lines = []
     for row in rows:
         row_flags = flags(row)
         lines.append([row.get("package"), categories.get(row.get("package"), UNCATEGORISED),
                       row.get("policy_name"), row.get("depth"), row.get("inputs"), row.get("verdict"),
                       row.get("violations_total"), *(int(row_flags[f]) for f in FLAGS),
-                      score_cell(row), row.get("report")])
+                      score_cell(row), row.get("retries"), row.get("report")])
+    return header, lines
+
+
+def incomplete_table(rows: list[dict], categories: dict[str, str]) -> tuple[list, list]:
+    """(#264) One line per INCOMPLETE row: why, and what was seen anyway. A
+    flag at 0 only means "not seen before the scan fell short"."""
+    header = ["package", "category", "policy_name", "depth", "inputs", "incomplete_reasons", "retries",
+              "tools_ran", "tools_total", "violations_total", *FLAGS, "report"]
+    lines = []
+    for row in rows:
+        row_flags, coverage = flags(row), row.get("coverage") or {}
+        lines.append([row.get("package"), categories.get(row.get("package"), UNCATEGORISED),
+                      row.get("policy_name"), row.get("depth"), row.get("inputs"),
+                      row.get("incomplete_reasons"), row.get("retries"),
+                      coverage.get("ran"), coverage.get("total"),
+                      row.get("violations_total"), *(int(row_flags[f]) for f in FLAGS), row.get("report")])
     return header, lines
 
 
@@ -256,8 +303,8 @@ def outliers(rows: list[dict], categories: dict[str, str]) -> tuple[list, list]:
     groups = {}
     for row in rows:
         category = categories.get(row.get("package"))
-        if category is None or row.get("verdict") == "INCOMPLETE":
-            continue  # uncategorised rows are never grouped; INCOMPLETE rows are left out
+        if category is None:
+            continue  # uncategorised rows are never grouped
         groups.setdefault((category, row.get("policy_sha256"), row.get("depth")), []).append(row)
     header = ["package", "category", "policy_name", "depth", "inputs", "flag", "rare_in_group"]
     lines = []
@@ -289,8 +336,12 @@ def write_table(path: Path, header: list, lines: list) -> None:
 # The summary
 # ---------------------------------------------------------------------------
 
-def summary(dataset: Path, all_rows: int, rows: list[dict], tables: dict) -> str:
-    """summary.md: numbers only, built from the tables. No timestamps, no paths."""
+def summary(dataset: Path, all_rows: int, latest: int, rows: list[dict], tables: dict) -> str:
+    """summary.md: numbers only, built from the tables. No timestamps, no paths.
+
+    `all_rows` and `latest` count the whole file; `rows` are the one build's
+    latest rows, INCOMPLETE ones included."""
+    complete, incomplete = split_incomplete(rows)
     digest = hashlib.sha256(dataset.read_bytes()).hexdigest()
     schemas = {}
     for row in rows:
@@ -301,11 +352,19 @@ def summary(dataset: Path, all_rows: int, rows: list[dict], tables: dict) -> str
         "# Dataset summary",
         "",
         f"- dataset: `{dataset.name}`, sha256 `{digest}`",
-        f"- rows in the file: {all_rows}; latest row per key: {len(rows)}",
+        f"- rows in the file: {all_rows}; latest row per key: {latest}",
+        "- build (Sandglass version and image): "
+        + (", ".join(f"`{b}`" for b in batch.count_builds(rows)) or "none")
+        + f"; its rows: {len(rows)}; rows of other builds left out: {latest - len(rows)}",
         "- schemas: " + ", ".join(f"{s}: {n}" for s, n in sorted(schemas.items(), key=lambda i: _text(i[0]))),
         "- verdicts: " + ", ".join(f"{v} {sum(r.get('verdict') == v for r in rows)}" for v in VERDICTS),
+        f"- INCOMPLETE rows: {len(incomplete)}, left out of every behaviour count and listed in "
+        f"incomplete.csv; with violations seen anyway: "
+        f"{sum((r.get('violations_total') or 0) > 0 for r in incomplete)}",
+        f"- rows retried at least once: {sum((r.get('retries') or 0) > 0 for r in rows)}",
         f"- quick/deep pairs: {len(pair_lines)}; pairs whose verdict differs: "
-        f"{sum(line[3] != line[4] for line in pair_lines)}",
+        f"{sum(line[3] != line[4] for line in pair_lines)}; pairs left out because a side is INCOMPLETE: "
+        f"{len(pairs(rows)) - len(pairs(complete))}",
         f"- rows with a score: {sum(score_cell(r) is not None for r in rows)}",
         f"- outliers (row and flag): {len(outlier_lines)}, in "
         f"{len({tuple(line[:5]) for line in outlier_lines})} rows; "
@@ -334,7 +393,8 @@ def summary(dataset: Path, all_rows: int, rows: list[dict], tables: dict) -> str
 
 def write_charts(out: Path, rows: list[dict]) -> list[Path]:
     """The 4 charts, each as PNG and SVG. matplotlib is imported here only,
-    so the tables work without it. Raises ImportError if it's missing."""
+    so the tables work without it. Raises ImportError if it's missing.
+    Only verdict_mix shows the INCOMPLETE rows, as the tables do."""
     import matplotlib
     matplotlib.use("Agg")  # no window: files only
     import matplotlib.pyplot as plt
@@ -344,6 +404,7 @@ def write_charts(out: Path, rows: list[dict]) -> list[Path]:
     # salt for SVG ids, text kept as text, one font, no dates in the files.
     plt.rcParams.update({"svg.hashsalt": "sandglass", "svg.fonttype": "none",
                          "font.family": "DejaVu Sans", "font.size": 9})
+    complete, incomplete = split_incomplete(rows)
     written = []
 
     def save(fig, name: str) -> None:
@@ -370,7 +431,7 @@ def write_charts(out: Path, rows: list[dict]) -> list[Path]:
     save(fig, "verdict_mix")
 
     # 2. violations_by_type: grouped bars, one group per policy/depth.
-    header, lines = behaviour_vs_policy(rows)
+    header, lines = behaviour_vs_policy(complete, incomplete)
     fig, ax = plt.subplots(figsize=(8, 4.5))
     width = 0.8 / len(batch.VIOLATION_TYPES)
     for i, vtype in enumerate(batch.VIOLATION_TYPES):
@@ -383,7 +444,7 @@ def write_charts(out: Path, rows: list[dict]) -> list[Path]:
     save(fig, "violations_by_type")
 
     # 3. coverage: one horizontal stacked bar per row, its tools by status.
-    header, lines = coverage_table(rows)
+    header, lines = coverage_table(complete)
     statuses = [k for k in batch.COVERAGE_FIELDS if k not in ("total", "calls")]
     fig, ax = plt.subplots(figsize=(8, max(3, 0.35 * len(lines) + 1.5)))
     ys = range(len(lines))  # positions, not names: two rows may share a label
@@ -393,14 +454,14 @@ def write_charts(out: Path, rows: list[dict]) -> list[Path]:
         counts = [line[column] or 0 for line in lines]
         ax.barh(list(ys), counts, left=left, label=status)
         left = [a + c for a, c in zip(left, counts)]
-    ax.set_yticks(list(ys), [label(r) for r in rows])
+    ax.set_yticks(list(ys), [label(r) for r in complete])
     ax.invert_yaxis()  # first row on top, as in coverage.csv
     ax.set(title="Tools by status", xlabel="tools", ylabel="row")
     ax.legend(loc="upper left", bbox_to_anchor=(1.01, 1))  # beside the bars, not over them
     save(fig, "coverage")
 
     # 4. quick_vs_deep: paired bars of violations_total.
-    header, lines = quick_vs_deep(rows)
+    header, lines = quick_vs_deep(complete)
     fig, ax = plt.subplots(figsize=(8, 4.5))
     xs = range(len(lines))
     ax.bar([x - 0.2 for x in xs], [line[5] or 0 for line in lines], width=0.4, label="quick")
@@ -416,26 +477,30 @@ def write_charts(out: Path, rows: list[dict]) -> list[Path]:
 # The command line
 # ---------------------------------------------------------------------------
 
-def analyse(dataset: Path, out: Path, categories_path: Path | None = None, charts: bool = True) -> list[Path]:
+def analyse(dataset: Path, out: Path, categories_path: Path | None = None, charts: bool = True,
+            build: str | None = None) -> list[Path]:
     """Write every output into `out`; return the files. Raises UsageError
     for a bad input, ImportError (after the tables) if charts need matplotlib."""
     categories = load_categories(categories_path)
-    rows = load_rows(dataset)
+    latest = load_rows(dataset)
+    rows = one_build(latest, build)
+    complete, incomplete = split_incomplete(rows)
     all_rows = len(batch.read_dataset(dataset))  # before taking the latest per key
     tables = {
         "verdict_mix": verdict_mix(rows),
-        "behaviour_vs_policy": behaviour_vs_policy(rows),
-        "quick_vs_deep": quick_vs_deep(rows),
-        "coverage": coverage_table(rows),
-        "rows": rows_table(rows, categories),
-        "outliers": outliers(rows, categories),
+        "behaviour_vs_policy": behaviour_vs_policy(complete, incomplete),
+        "quick_vs_deep": quick_vs_deep(complete),
+        "coverage": coverage_table(complete),
+        "rows": rows_table(complete, categories),
+        "incomplete": incomplete_table(incomplete, categories),
+        "outliers": outliers(complete, categories),
     }
     out.mkdir(parents=True, exist_ok=True)
     written = []
     for name, (header, lines) in tables.items():
         write_table(out / f"{name}.csv", header, lines)
         written.append(out / f"{name}.csv")
-    (out / "summary.md").write_text(summary(dataset, all_rows, rows, tables), encoding="utf-8")
+    (out / "summary.md").write_text(summary(dataset, all_rows, len(latest), rows, tables), encoding="utf-8")
     written.append(out / "summary.md")
     if charts:
         written += write_charts(out, rows)
@@ -449,10 +514,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("dataset", type=Path, help="the dataset file (JSON Lines)")
     parser.add_argument("--out", type=Path, required=True, help="the folder to write into")
     parser.add_argument("--categories", type=Path, help="a hand-written CSV: package,category")
+    parser.add_argument("--build", metavar="VERSION@DIGEST",
+                        help="the one Sandglass version and image whose rows to analyse, as the error for "
+                             "a dataset with several lists them")
     parser.add_argument("--no-charts", action="store_true", help="write the tables and summary only")
     args = parser.parse_args(argv)
     try:
-        written = analyse(args.dataset, args.out, args.categories, charts=not args.no_charts)
+        written = analyse(args.dataset, args.out, args.categories, charts=not args.no_charts, build=args.build)
     except UsageError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

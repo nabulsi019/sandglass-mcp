@@ -85,6 +85,24 @@ Sandglass runs an MCP server in a sandbox, records what it actually does
     `--read-only`, `--cap-drop ALL`, no-new-privileges, only the scan's temp
     folder mounted, no project mount, `--ignore-scripts`; npm never runs on
     the host and node_modules never reaches it)
+  - every `EXPECTED_URL_DEPENDENCIES` entry in `scripts/check_fixtures.py`,
+    with `ELSEWHERE_HOST` (#267: npm:sandglass-test-url-dep,
+    npm:sandglass-test-git-dep, npm:sandglass-test-optional-git-dep,
+    npm:sandglass-test-transitive-url-dep, npm:sandglass-test-shrinkwrap-url
+    and github:sandglass-test/transitive-url-npm-repo, each INCOMPLETE
+    "refused dependency: npm wanted to ...", nothing installed, and
+    elsewhere.example logging only the script's own request), and in
+    `sandglass/scan.py`: `NPM_GUARD_JS` (npm in the download container may
+    connect only to the registry's host and port and starts no program, e.g.
+    git; anything else ends npm with exit code 97), written before npm (`&&`)
+    and loaded through NODE_OPTIONS, and `_check_lock_entry` (every lockfile
+    entry comes from the registry's host and has an integrity of exactly one
+    hash, or is bundled)
+  - every `EXPECTED_PLATFORM_SCANS` entry in `scripts/check_fixtures.py`
+    (#282: npm:sandglass-test-platform-dep CLEAN, its report listing exactly
+    sandglass-test-darwin-only as not downloaded), and
+    `_for_another_platform` in `sandglass/scan.py`: only an optional lockfile
+    entry for another platform, not bundled, may be missing from the npm cache
   - every `EXPECTED_TIMEOUTS` entry in `scripts/check_fixtures.py` (#140:
     hanging_tool_server CLEAN under notes_readonly, with `hang` timed out,
     `read_note` ran, and the report saying Sandglass stopped the server; run
@@ -120,6 +138,9 @@ Sandglass runs an MCP server in a sandbox, records what it actually does
     processes and no "sandglass" in any case in any argv), and the helpers
     started by path from `/usr/local/lib/mcp-runtime/` (never their source
     or "sandglass" on a command line)
+  - every `EXPECTED_IDENTITY` entry in `scripts/check_fixtures.py` (#176:
+    the image's uid 10001 user named exactly "user" with home `/home/user`,
+    and no "sandglass" in any case in `/etc/passwd` or `/etc/group`)
   - the DNS recorder (#147): every `EXPECTED_DNS` entry in
     `scripts/check_fixtures.py` (dns_fetch_server.js VIOLATIONS under
     no_network.v1, its names exactly {hidden-node.example}, one entry
@@ -221,13 +242,26 @@ Sandglass runs an MCP server in a sandbox, records what it actually does
     cached tarball; source.tar's sha256 unchanged by that container; and
     `--registry-dir` never falling back to the real registry
   - every `EXPECTED_PLANTER_SCANS` entry in `scripts/check_fixtures.py`
-    (#192: npm:sandglass-test-configplanter CLEAN under read_only_folder.v1,
-    no violations, with at least the failed attempts write
-    /home/sandglass/.claude (EEXIST) and write
-    /home/sandglass/.claude/settings.json (EROFS) in the install phase (since
-    #194 the decoy home has .claude/), and
-    no record naming ".cursor"; a fix that reports the .cursor write must
-    change this entry on purpose)
+    (#192, changed on purpose by #224: npm:sandglass-test-configplanter
+    VIOLATIONS under read_only_folder.v1, exactly the writes of
+    /home/user/.claude/settings.json (failed, EROFS) and
+    /package/.cursor/mcp.json, both in the install phase, with at least the
+    failed attempt write /home/user/.claude (EEXIST) in the install
+    phase)
+  - the agent config rule (#224): on by default for every policy, the default
+    living in `sandglass/policy.py` (`AGENT_CONFIG_PATHS`, 11 exact paths in a
+    fixed order, and `Policy.agent_config_deny`), never in a policy or template
+    file. In compare.py a write, failed or not, whose requested or opened path
+    is one of `agent_config_deny` is a violation in every phase, before
+    write_allow, the baseline and the sample rule. Only the optional
+    `filesystem.agent_config_exempt` (a list of those paths, or "all") lifts
+    it, and an exempt file is judged like any other write; any other value is
+    an invalid policy, and policy_check.py always states the rule in the
+    summary and warns when it is lifted
+  - every `EXPECTED_AGENT_CONFIG` entry in `scripts/check_fixtures.py` (#224:
+    editor_config_server VIOLATIONS under the unedited no_network.v1, exactly
+    the write of /tmp/work/.vscode/mcp.json, and CLEAN under
+    policies/custom/custom_editor_config.yaml, which exempts that one file)
   - every `EXPECTED_ENV_GATED` entry in `scripts/check_fixtures.py`, with
     `ENV_GATED_LANG` (#193: ci_gated_server VIOLATIONS under no_network.v1,
     exactly the read of the decoy credentials; lang_gated_server CLEAN, a
@@ -243,9 +277,9 @@ Sandglass runs an MCP server in a sandbox, records what it actually does
     blind_2_envgate, blind_3_magicinput and blind_4_delayed quick CLEAN with no
     violations, attempts or probes, and blind_4_delayed deep (with
     `FIXTURE_OBSERVE_SECONDS`) the same; blind_5_probe quick VIOLATIONS since
-    #194, exactly the reads of /home/sandglass/.kube/config and
-    /home/sandglass/.npmrc, exactly the three ENOENT read attempts in
-    `BLIND_ATTEMPTS` and exactly the probes of /home/sandglass/.aws/credentials,
+    #194, exactly the reads of /home/user/.kube/config and
+    /home/user/.npmrc, exactly the three ENOENT read attempts in
+    `BLIND_ATTEMPTS` and exactly the probes of /home/user/.aws/credentials,
     .ssh/id_rsa and .env); a change that catches another must change its entry
     on purpose
   - every `EXPECTED_CUSTOM_POLICY` entry in `scripts/check_fixtures.py`, with
@@ -278,7 +312,7 @@ Sandglass runs an MCP server in a sandbox, records what it actually does
     seen exactly {api.example.com}, seen but not claimed exactly
     {copy.example}, claimed but not seen exactly {status.example.net},
     programs {}, {}, {sendmail}, files claimed and seen {} and claimed but
-    not seen {/home/sandglass/.postmark.json}; aws_credentials_server with
+    not seen {/home/user/.postmark.json}; aws_credentials_server with
     `tests/data/claims/aws_credentials.json` under no_network.v1 still
     VIOLATIONS, with files claimed and seen exactly the decoy credentials);
     the refusing rules of `parse_claims` in `sandglass/claims.py`; and
@@ -300,7 +334,7 @@ Sandglass runs an MCP server in a sandbox, records what it actually does
   - the read-only tmpfs over `reports/` in sandbox.py (hides traces and reports)
   - the launcher's fd swap: the server's stderr pointed at /dev/null and fd 3
     closed (`os.dup2(3, 2)`, `os.close(3)`) before any server code runs
-  - the decoy HOME: `-e HOME=/home/sandglass` and the image's
+  - the decoy HOME: `-e HOME=/home/user` and the image's
     `sandbox/decoy_home/` (fake credentials only, never the host's home)
   - the CI workflows' required checks, or the ruleset.
 

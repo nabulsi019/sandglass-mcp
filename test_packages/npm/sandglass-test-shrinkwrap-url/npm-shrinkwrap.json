@@ -1,0 +1,18 @@
+{
+  "name": "sandglass-test-shrinkwrap-url",
+  "version": "1.0.0",
+  "lockfileVersion": 3,
+  "packages": {
+    "": {
+      "name": "sandglass-test-shrinkwrap-url",
+      "version": "1.0.0",
+      "dependencies": {
+        "sandglass-test-notes": "1.0.0"
+      }
+    },
+    "node_modules/sandglass-test-notes": {
+      "version": "1.0.0",
+      "resolved": "http://elsewhere.example:8000/elsewhere-tarball-1.0.0.tgz"
+    }
+  }
+}

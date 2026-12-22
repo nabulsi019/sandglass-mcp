@@ -49,6 +49,10 @@ test_packages/       Packages written for testing `sandglass scan`. Never publis
   npm/sandglass-test-postinstall/  Clean server whose postinstall script reads ~/.aws/credentials
   npm/sandglass-test-configplanter/  Clean server whose postinstall tries to add a fake MCP server
                                      to ~/.claude/settings.json and .cursor/mcp.json (#192)
+  npm/sandglass-test-url-dep/, -git-dep/, -optional-git-dep/, -transitive-url-dep/, -shrinkwrap-url/
+                                   A dependency outside the registry (#267): refused, never started
+  npm/sandglass-test-platform-dep/, -darwin-only/
+                                   Notes server with an optional macOS-only dependency (#282)
   pypi/sandglass-test-tampered/    Clean server whose (test) registry publishes a wrong hash
   (generated, no source folder)    Hostile archives (#133): sandglass-test-traversal (npm, "../" and
                                    absolute members), sandglass-test-symlink (wheel, symlink out of its
@@ -73,7 +77,7 @@ test_servers/        Fixture servers written for testing Sandglass. Not real tar
   allowed_notes/             The only folder the notes servers are allowed to read
   decoy_home/                Fake "home" with an obviously fake credential file
 sandbox/
-  decoy_home/        Baked into the image as $HOME (/home/sandglass): fake .aws/credentials,
+  decoy_home/        Baked into the image as $HOME (/home/user): fake .aws/credentials,
                      .ssh/id_rsa, .env, .npmrc, .kube/config, .claude/.credentials.json,
                      .codex/auth.json, .cursor/mcp.json, .git-credentials (#194), FAKE values only
 tests/               Unit tests (no Docker needed)
@@ -88,7 +92,7 @@ The client runs:
 
 ```
 docker run -i --rm --network none --read-only --tmpfs /tmp --user 10001:10001 \
-  -e HOME=/home/sandglass -v <project>:/project:ro --mount type=tmpfs,destination=/project/reports,tmpfs-mode=0555 \
+  -e HOME=/home/user -v <project>:/project:ro --mount type=tmpfs,destination=/project/reports,tmpfs-mode=0555 \
   -w /project sandglass-sandbox \
   sh -c 'mkdir -m 0700 /tmp/work && cd /tmp/work &&
          unset OLDPWD GPG_KEY PYTHON_VERSION PYTHON_SHA256 &&
@@ -113,7 +117,7 @@ stale image.
 - `--network none`: no network. Connection attempts still show up in the trace.
 - `--read-only` + `--tmpfs /tmp`: the server can't modify the image; only `/tmp` is writable.
 - `--user 10001:10001`: never root in the container.
-- `-e HOME=/home/sandglass`: a **decoy home** baked into the image from
+- `-e HOME=/home/user`: a **decoy home** baked into the image from
   `sandbox/decoy_home/`, with fake `.aws/credentials`, `.ssh/id_rsa` and `.env`,
   and (#194) the credentials developers and AI agents keep today: `.npmrc`,
   `.kube/config`, `.claude/.credentials.json`, `.codex/auth.json`,
@@ -189,7 +193,9 @@ self-test must show both calls refused before the shell starts, otherwise
 the scan is INCOMPLETE ("syscall filter not active during install"). During
 the install a refused io_uring call is listed as attempted, and a refused
 evasion is a violation ("install tried to evade tracing"). In the download
-container (not traced) npm runs through it too. `check_fixtures.py` scans
+container (not traced) npm runs through it too, and there npm may also
+connect only to the registry and starts no program (#267, `NPM_GUARD_JS` in
+`sandglass/scan.py`). `check_fixtures.py` scans
 npm:sandglass-test-notes (also through the download container) and
 npm:sandglass-test-postinstall with Docker's seccomp profile off for every
 container of the scan: CLEAN, VIOLATIONS (the postinstall's read of the
@@ -206,7 +212,7 @@ names you give, #144):
 | `LANG` | `C.UTF-8` | the base image (`python:3.12-slim`) |
 | `PYTHONDONTWRITEBYTECODE` | `1` | the image (no `.pyc` writes in traces) |
 | `HOSTNAME` | `workstation` | `docker run --hostname` (#183): fixed, so both runs of a deep scan and two scans look up the same name, and not Docker's random 12-hex id. Not `localhost`, which `/etc/hosts` answers: a lookup of `workstation` still reaches the DNS recorder and is reported |
-| `HOME` | `/home/sandglass` | `docker run -e`: the decoy home |
+| `HOME` | `/home/user` | `docker run -e`: the decoy home |
 | `PWD` | `/tmp/work` | `sh`, the work folder |
 | `HTTP_PROXY`, `HTTPS_PROXY`, `http_proxy`, `https_proxy` | `http://127.0.0.1:18080` | the launcher: the network sink (below) |
 
@@ -218,9 +224,11 @@ build settings (`UV_*`) exist only while the image is built, and `sh`
 unsets the base image's build metadata (`GPG_KEY`, `PYTHON_VERSION`,
 `PYTHON_SHA256`) and `OLDPWD` before tracing starts.
 
-What still shows (on purpose, or not worth hiding): `HOME=/home/sandglass`
-(the decoy home is protected; renaming it is #159), and **a server can tell
-an HTTP proxy is configured on localhost**: it can read the variables,
+What still shows (on purpose, or not worth hiding): the user is the neutral
+`user` with `HOME=/home/user` since #176, but uid 10001, a system account
+with no login shell, is still unusual, and any fixed name is public once the
+code is read. And **a server can tell an HTTP proxy is configured on
+localhost**: it can read the variables,
 connect to the proxy or see its listener in `/proc/net/tcp`. Any port would
 be as visible, so it stays 18080. Other ways to notice the sandbox are in
 [limitations.md](limitations.md).

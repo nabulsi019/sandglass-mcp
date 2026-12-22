@@ -273,6 +273,9 @@ KNOWN_PREFIXES = (
     "package.json can't be read",
     "package.json's name is not a valid npm package name",
     "refused dependency in package.json",
+    # (#267) the rest names what a package wanted (an address, a URL)
+    "refused dependency: npm wanted to",
+    "refused dependency in the npm lockfile",
     "refused bin name in package.json",
     "refused script name in entry_points.txt",
     "the npm download's lockfile has no exact version of the dependency",
@@ -283,6 +286,7 @@ KNOWN_PREFIXES = (
 TRUSTED_VIOLATION_REASONS = [re.compile(p) for p in (
     r"(install )?(read|write|list) (matches read_deny|outside allowed paths)",
     r"(install )?linked to a path outside allowed reads",
+    r"(install )?" + re.escape(compare.AGENT_CONFIG_REASON),  # (#224)
     r"contacted a domain not in network\.allow_domains",
     re.escape(compare.DNS_REASON),
     re.escape(compare.UNIDENTIFIED),
