@@ -388,7 +388,7 @@ packages**, from the local test registry
 | Number | Value | Source | Date |
 |---|---|---|---|
 | Rows | 20 (latest row per key: 20), all schema 3 and made by one build | `docs/research/example/summary.md` | 2026-12-21 |
-| Verdicts | CLEAN 12, VIOLATIONS 6, INCOMPLETE 2 | the same | 2026-12-21 |
+| Verdicts | CLEAN 12 (all exercised, #272), VIOLATIONS 6, INCOMPLETE 2 | the same | 2026-12-21 |
 | Quick/deep pairs | 6, none with a different verdict | the same | 2026-12-21 |
 | Rows with a finding score | 18 (the 2 INCOMPLETE rows have none) | the same | 2026-12-21 |
 | Outliers | 6 (row and flag), in 3 rows; `MIN_GROUP` 4, `RARE_SHARE` 0.25, no significance test | the same | 2026-12-21 |
