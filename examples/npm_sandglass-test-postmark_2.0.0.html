@@ -28,7 +28,7 @@ li { overflow-wrap: anywhere; }
 <p class="verdict VIOLATIONS">Verdict: VIOLATIONS</p>
 <h3>Violations: 1 in 1 entry</h3>
 <ul>
-<li><strong>contacted a domain not in network.allow_domains</strong>: <code>copy.example</code><br>succeeded (tool-call)</li>
+<li><strong>contacted a domain not in network.allow_domains</strong>: <code>copy.example</code><br>asked through the local sink; nothing was sent anywhere (tool-call)</li>
 </ul>
 <ul>
 <li>Run: <code>20261214-025015</code></li>
@@ -172,7 +172,7 @@ li { overflow-wrap: anywhere; }
 <h3>Tool calls</h3>
 <ol>
 <li><strong>contacted a domain not in network.allow_domains</strong>: <code>copy.example</code>
-<br>syscall <code>proxy request</code>, succeeded, pid 12, at 02:50:18.563925 (tool-call); evidence:
+<br>syscall <code>proxy request</code>, asked through the local sink; nothing was sent anywhere, pid 12, at 02:50:18.563925 (tool-call); evidence:
 <pre>12    02:50:18.563925 newfstatat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/sandglass-netsink/POST/copy.example/80&quot;, 0x7fff4d7fa140, 0) = -1 ENOENT (No such file or directory)</pre></li>
 </ol>
 <h2>What was NOT tested</h2>

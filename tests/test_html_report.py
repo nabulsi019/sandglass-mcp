@@ -202,6 +202,42 @@ def test_a_grouped_entry_says_why_and_how_many_failed(errors, status):
     assert f"<br>network not allowed; {status} (tool-call)</li>" in block
 
 
+def query(name="x.example") -> dict:
+    return event(name, mode="domain", syscall="dns query", reason="looked up a domain", qtype="A")
+
+
+def step(error=None) -> dict:
+    """One of the resolver's own lookup steps: a connect to the nameserver, without the name."""
+    return event('{sa_family=AF_INET, sin_port=htons(53), sin_addr=inet_addr("127.0.0.1")}', error=error,
+                 mode="network", syscall="connect")
+
+
+REQUEST = event("x.example", mode="domain", syscall="proxy request", reason="contacted a domain")
+SINK, NXDOMAIN = "asked through the local sink; nothing was sent anywhere", "looked up only; answered NXDOMAIN"
+
+
+@pytest.mark.parametrize("violations, names, status", [
+    ([REQUEST], [], SINK),
+    ([REQUEST, REQUEST], [], SINK),
+    ([query(), step(), step("ENOENT"), REQUEST], ["x.example"], SINK),
+    ([query()], ["x.example"], NXDOMAIN),
+    ([query(), query(), step(), step("ENOENT")], ["x.example"], NXDOMAIN),
+    ([step(), step("ENOENT")], [], "lookup steps only; the sandbox has no network"),  # no name recorded
+    ([step()], ["a.example", "b.example"], "lookup steps only; the sandbox has no network"),
+])
+def test_a_domain_or_a_lookup_never_reads_as_succeeded(violations, names, status):
+    # The sink and the DNS recorder record every request with "succeeded": true.
+    r = report_with(violations)
+    r["violation_groups"] = group_violations(violations, [], ["127.0.0.1"],
+                                             [{"name": name, "phase": "tool-call"} for name in names])
+    assert len(r["violation_groups"]) == 1
+    evidence = sections(html_report.render(r))["Violations with evidence"]
+    assert f"{status} (tool-call)" in first_block(r)
+    assert "succeeded" not in first_block(r) + evidence and "failed" not in first_block(r) + evidence
+    if len(violations) == 1:
+        assert f"</code>, {status}, pid 7" in evidence
+
+
 def test_the_first_entries_have_the_same_title_as_in_the_evidence_section():
     r = full_report("tok")
     titles = re.findall(r"<li>(<strong>.*?)<br>", first_block(r))
