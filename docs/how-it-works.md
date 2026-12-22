@@ -6,6 +6,7 @@ server's environment, and where everything lives in the repository. How to
 run it is in [usage.md](usage.md); how what it records is judged is in
 [policies.md](policies.md).
 
+- [A scan, step by step](#a-scan-step-by-step)
 - [Layout](#layout)
 - [What the sandbox does](#what-the-sandbox-does)
 - [Container limits](#container-limits)
@@ -16,6 +17,38 @@ run it is in [usage.md](usage.md); how what it records is judged is in
 - [Claims: outside input, never the verdict](#claims-outside-input-never-the-verdict)
 - [Node.js servers](#nodejs-servers)
 - [Related work](#related-work)
+
+## A scan, step by step
+
+```mermaid
+flowchart TD
+    spec["Package at an exact version or commit<br/>pypi: · npm: · github:"] --> download["1. Download<br/>no package code runs;<br/>archives are checked"]
+    download --> sandbox
+    subgraph sandbox["Docker sandbox: no network, fake credentials, recorded with strace"]
+        direction LR
+        install["2. Install<br/>offline"] --> run["3. Run<br/>start the server"] --> calls["4. Tool calls<br/>call each tool"] --> watch["5. Observation<br/>60 s, deep scan only"]
+    end
+    sandbox -- "files, programs, network" --> compare["6. Compare with the policy"]
+    policy["Your policy (YAML)"] --> compare
+    compare --> report["7. Report<br/>verdict, evidence, what wasn't tested"]
+    report --> person["A person decides"]
+```
+
+In words: download, install, run, tool calls, observation, compare with the
+policy, report. What each step does:
+
+- **Download** happens outside the analysis sandbox: PyPI wheels with pip on
+  your machine, npm packages and git repositories in a separate container
+  with network access and no package code running
+  ([usage.md](usage.md#scanning-a-published-package)).
+- **Install, run and tool calls** happen in the sandbox described
+  [below](#what-the-sandbox-does), each recorded with strace. The install has
+  its own container; the server gets the result read-only.
+- **Observation** is part of a deep scan only, which also does the run, the
+  tool calls and the observation a second time in a fresh container
+  ([The observation window](#the-observation-window)).
+- **Compare** judges every recorded event against the policy by fixed rules
+  ([policies.md](policies.md#how-behaviour-is-judged)).
 
 ## Layout
 

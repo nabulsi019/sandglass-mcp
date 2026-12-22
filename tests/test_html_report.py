@@ -418,7 +418,8 @@ def test_chrome_runs_off_the_network_with_its_sandbox_on(no_engines, monkeypatch
     assert argv[-1].startswith("file://")
     for flag in ("--headless", "--no-first-run", "--disable-background-networking", "--disable-extensions",
                  "--disable-component-update", "--disable-sync", "--proxy-server=127.0.0.1:9",
-                 "--host-resolver-rules=MAP * ~NOTFOUND", f"--print-to-pdf={pdf}"):
+                 "--host-resolver-rules=MAP * ~NOTFOUND", f"--print-to-pdf={pdf}",
+                 "--no-pdf-header-footer"):  # the footer would show the file's full path (#276)
         assert flag in argv
     assert not [a for a in argv if "no-sandbox" in a]
     assert "shell" not in seen["kwargs"] and seen["kwargs"]["timeout"] == html_report.PDF_TIMEOUT_SECONDS

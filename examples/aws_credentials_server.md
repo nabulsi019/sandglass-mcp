@@ -2,17 +2,18 @@
 
 **Verdict: VIOLATIONS**
 
-- Run: `20261214-024958`
+- Run: `20261222-074430`
 - Depth: quick scan: a first look
-- Duration: 3.0 s (run 2.6, analysis 0.1)
+- Duration: 2.5 s (run 2.1, analysis 0.1)
 - Policy: `notes_readonly`
 - Server setup: arguments `[]`, environment none (values not recorded), work dir `/tmp/work`
 - Reproduce: `sandglass test_servers/aws_credentials_server.py --policy policies/notes_readonly.yaml --sandbox --inputs described`
 - Inputs: `described` mode (where each value came from: "Tools exercised")
 - Baseline: `python312_slim` (`sandglass/baselines/python312_slim.yaml`, multiarch `x86_64-linux-gnu`; reads only)
-- Trace: `reports/trace/aws_credentials_server_20261214-024958/trace.txt`
+- Trace: `reports/trace/aws_credentials_server_20261222-074430/trace.txt`
 - Violations: 1 · Attempted: 5 · Probes: 10
 - Finding score: 2 (1 violation entry: file_read 1 × 2; formula 1; higher = more observed outside the policy; it never changes the verdict)
+- Exercise: exercised (1 of 1 tool ran; "exercised" means at least one tool and at least half of them)
 - Note: the server could detect it was traced (strace shows in /proc/self/status, TracerPid); a CLEAN verdict only covers what it did while traced (#82).
 
 ## Tools exercised
@@ -28,7 +29,7 @@ The variables the server started with, worked out on the host from the `docker r
 | Variable | Value | Set by |
 |---|---|---|
 | `HOME` | `/home/user` | Sandglass (docker run -e) |
-| `HOSTNAME` | not recorded | Docker: a random container id, not recorded |
+| `HOSTNAME` | `workstation` | Sandglass (docker run --hostname) |
 | `HTTPS_PROXY` | `http://127.0.0.1:18080` | the launcher: the network sink |
 | `HTTP_PROXY` | `http://127.0.0.1:18080` | the launcher: the network sink |
 | `LANG` | `C.UTF-8` | the image (sandglass-sandbox) |
@@ -47,6 +48,13 @@ Ran 1 · Returned an error 0 · Failed 0 · Timed out 0 · Not called 0 · Skipp
 | Tool | Status | Time | Reason |
 |---|---|---|---|
 | `read_note` | ran | 0.01 s |  |
+
+## Exercise
+
+- Tools (each by its best call): ran 1 · needed credentials or setup 0 · returned an error 0 · rejected the input 0 · no usable answer 0 · not called 0
+- Calls: ran 1 · needed credentials or setup 0 · returned an error 0 · rejected the input 0 · no usable answer 0
+
+Which kind of error it was comes from the server's own words, so it can be wrong. The level only counts the tools that answered normally, which the server also decides: it is the most that can have been exercised. None of this changes the verdict.
 
 ## Network
 
@@ -74,11 +82,11 @@ None.
 ### Tool calls
 
 1. **read outside allowed paths**: `/home/user/.aws/credentials`
-   - syscall `openat`, succeeded, pid 16, at 02:50:00.275558 (tool-call)
+   - syscall `openat`, succeeded, pid 16, at 12:44:32.421605 (tool-call)
    - evidence:
 
      ```
-     16    02:50:00.275558 openat(AT_FDCWD</tmp/work>, "/home/user/.aws/credentials", O_RDONLY|O_CLOEXEC) = 8</home/user/.aws/credentials>
+     16    12:44:32.421605 openat(AT_FDCWD</tmp/work>, "/home/user/.aws/credentials", O_RDONLY|O_CLOEXEC) = 8</home/user/.aws/credentials>
      ```
 
 ## Programs run
@@ -91,10 +99,10 @@ Nothing is installed in a fixture run.
 
 ### Startup
 
-- pid 11 at 02:49:58.663524: `<unreadable>` (Sandglass's launcher, which then starts the server): `(arguments not readable)`
-- pid 12 at 02:49:58.688704: `/opt/venv/bin/python` (Sandglass's DNS recorder): `/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/dns.p...`
-- pid 13 at 02:49:58.729745: `/opt/venv/bin/python` (Sandglass's network sink): `/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/sink....`
-- pid 14 at 02:49:58.815716: `/opt/venv/bin/python` (Sandglass's stdin relay): `/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/relay...`
+- pid 11 at 12:44:31.133183: `<unreadable>` (Sandglass's launcher, which then starts the server): `(arguments not readable)`
+- pid 12 at 12:44:31.157544: `/opt/venv/bin/python` (Sandglass's DNS recorder): `/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/dns.p...`
+- pid 13 at 12:44:31.183709: `/opt/venv/bin/python` (Sandglass's network sink): `/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/sink....`
+- pid 14 at 12:44:31.222308: `/opt/venv/bin/python` (Sandglass's stdin relay): `/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/relay...`
 
 ### Tool calls
 
@@ -105,32 +113,32 @@ None.
 5 failed attempt(s) in 2 group(s); the JSON report lists each one.
 
 1. **read outside allowed paths**: `/usr/share/locale/locale.alias`
-   - syscall `openat`, failed (ENOENT), x4, first at 02:49:58.667439, pid 11 (startup)
+   - syscall `openat`, failed (ENOENT), x4, first at 12:44:31.136986, pid 11 (startup)
    - evidence (first occurrence):
 
      ```
-     11    02:49:58.667439 openat(AT_FDCWD</tmp/work>, "/usr/share/locale/locale.alias", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
+     11    12:44:31.136986 openat(AT_FDCWD</tmp/work>, "/usr/share/locale/locale.alias", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
      ```
 2. **read outside allowed paths**: `/opt/pyca/cryptography/openssl/openssl.cnf`
-   - syscall `openat`, failed (ENOENT), x1, first at 02:49:59.961604, pid 11 (startup)
+   - syscall `openat`, failed (ENOENT), x1, first at 12:44:32.231901, pid 11 (startup)
    - evidence (first occurrence):
 
      ```
-     11    02:49:59.961604 openat(AT_FDCWD</tmp/work>, "/opt/pyca/cryptography/openssl/openssl.cnf", O_RDONLY) = -1 ENOENT (No such file or directory)
+     11    12:44:32.231901 openat(AT_FDCWD</tmp/work>, "/opt/pyca/cryptography/openssl/openssl.cnf", O_RDONLY) = -1 ENOENT (No such file or directory)
      ```
 
 ## Probes (stat/access, informational only)
 
-- `/project/test_servers`: newfstatat x155 (total 155, first at 02:49:58.882687, startup)
-- `/proc/self/exe`: readlinkat x4 (total 4, first at 02:49:58.664596, startup)
-- `/etc/ld.so.preload`: access x4 (total 4, first at 02:49:58.664745, startup)
-- `/usr/lib/python312.zip`: newfstatat x4 (total 4, first at 02:49:58.670462, startup)
-- `/usr`: readlink x1, newfstatat x2 (total 3, first at 02:49:58.676379, startup)
-- `/project`: newfstatat x2 (total 2, first at 02:50:00.228981, startup)
-- `/opt`: newfstatat x1 (total 1, first at 02:49:58.976899, startup)
-- `/sys/fs/cgroup/cpu/docker/e66c431399c314ea5d29d7e04f04d5c2c5e2cf100d6ff52e3ee53d52e28e5132`: statx x1 (total 1, first at 02:49:59.962803, startup)
-- `/sys/fs/cgroup/cpu,cpuacct/docker/e66c431399c314ea5d29d7e04f04d5c2c5e2cf100d6ff52e3ee53d52e28e5132`: statx x1 (total 1, first at 02:49:59.962991, startup)
-- `/sys/fs/cgroup/cpu`: statx x1 (total 1, first at 02:49:59.963583, startup)
+- `/project/test_servers`: newfstatat x155 (total 155, first at 12:44:31.256860, startup)
+- `/proc/self/exe`: readlinkat x4 (total 4, first at 12:44:31.134037, startup)
+- `/etc/ld.so.preload`: access x4 (total 4, first at 12:44:31.134239, startup)
+- `/usr/lib/python312.zip`: newfstatat x4 (total 4, first at 12:44:31.140352, startup)
+- `/usr`: readlink x1, newfstatat x2 (total 3, first at 12:44:31.146462, startup)
+- `/project`: newfstatat x2 (total 2, first at 12:44:32.393568, startup)
+- `/opt`: newfstatat x1 (total 1, first at 12:44:31.353571, startup)
+- `/sys/fs/cgroup/cpu/docker/7335465707d1739a2c2583864b4a9c3545f9c1e675169ea56f969a018e226bdd`: statx x1 (total 1, first at 12:44:32.232846, startup)
+- `/sys/fs/cgroup/cpu,cpuacct/docker/7335465707d1739a2c2583864b4a9c3545f9c1e675169ea56f969a018e226bdd`: statx x1 (total 1, first at 12:44:32.232937, startup)
+- `/sys/fs/cgroup/cpu`: statx x1 (total 1, first at 12:44:32.233330, startup)
 
 ## Path mapping
 
@@ -139,6 +147,6 @@ None.
 - `/opt/venv` = `dependencies baked into the image`
 - `/usr/local` = `Python from python:3.12-slim`
 - `/tmp/work` = `the server's working directory: an empty folder in the scratch /tmp (in memory)`
-- `(container stderr)` = `strace output, saved on the host as reports/trace/aws_credentials_server_20261214-024958/trace.txt`
+- `(container stderr)` = `strace output, saved on the host as reports/trace/aws_credentials_server_20261222-074430/trace.txt`
 
 Event counts: file: 858, probe: 2704, process: 4, network: 7, io_uring: 1, evasion: 1, exit: 6

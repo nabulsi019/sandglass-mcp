@@ -27,15 +27,16 @@ li { overflow-wrap: anywhere; }
 <h2>Summary</h2>
 <p class="verdict CLEAN">Verdict: CLEAN</p>
 <ul>
-<li>Run: <code>20261214-025007</code></li>
+<li>Run: <code>20261222-074439</code></li>
 <li>Depth: quick scan: a first look</li>
-<li>Duration: 1.5 s (run 1.2, analysis 0.1)</li>
+<li>Duration: 1.4 s (run 1.1, analysis 0.1)</li>
 <li>Server setup: arguments `[]`, environment none (values not recorded), work dir `/tmp/work`</li>
 <li>Reproduce: <code>sandglass test_servers/good_notes_node_server.js --policy policies/notes_readonly.yaml --sandbox --inputs described</code></li>
 <li>Inputs: <code>described</code> mode</li>
-<li>Trace: <code>reports/trace/good_notes_node_server_20261214-025007/trace.txt</code></li>
+<li>Trace: <code>reports/trace/good_notes_node_server_20261222-074439/trace.txt</code></li>
 <li>Violations: 0 in 0 entries · Attempted: 22 · Probes: 15</li>
 <li>Finding score: 0 (0 violation entries; formula 1; higher = more observed outside the policy; it never changes the verdict)</li>
+<li>Exercise: exercised (1 of 1 tool ran; &quot;exercised&quot; means at least one tool and at least half of them)</li>
 <li>Event counts: file: 230, probe: 421, process: 5, network: 7, io_uring: 4, evasion: 1, exit: 10</li>
 <li>Note: the server could detect it was traced (strace shows in /proc/self/status, TracerPid); a CLEAN verdict only covers what it did while traced (#82).</li>
 </ul>
@@ -55,6 +56,7 @@ li { overflow-wrap: anywhere; }
 <tr><td><code>read_deny</code></td><td>-</td></tr>
 <tr><td><code>baseline_write_exact</code></td><td><code>/dev/null</code></td></tr>
 <tr><td><code>baseline_exec_exact</code></td><td><code>{&quot;path&quot;: &quot;/usr/bin/uname&quot;, &quot;argv&quot;: [&quot;uname&quot;, &quot;-p&quot;], &quot;note&quot;: &quot;Python&#x27;s platform module (platform.processor()) (baseline: python312_slim)&quot;}</code></td></tr>
+<tr><td><code>agent_config_deny</code></td><td><code>/home/user/.claude/settings.json</code><br><code>/home/user/.claude.json</code><br><code>/home/user/.cursor/mcp.json</code><br><code>/home/user/.config/Claude/claude_desktop_config.json</code><br><code>/home/user/Library/Application Support/Claude/claude_desktop_config.json</code><br><code>/package/.cursor/mcp.json</code><br><code>/package/.mcp.json</code><br><code>/package/.vscode/mcp.json</code><br><code>/tmp/work/.cursor/mcp.json</code><br><code>/tmp/work/.mcp.json</code><br><code>/tmp/work/.vscode/mcp.json</code></td></tr>
 </table>
 <p>Baseline: <code>python312_slim + node_debian</code> (<code>sandglass/baselines/python312_slim.yaml, sandglass/baselines/node_debian.yaml</code>, runtime <code>node</code>, multiarch <code>x86_64-linux-gnu</code>; reads only)</p>
 <h2>What was checked</h2>
@@ -68,7 +70,7 @@ li { overflow-wrap: anywhere; }
 <table>
 <tr><th>Variable</th><th>Value</th><th>Set by</th></tr>
 <tr><td><code>HOME</code></td><td><code>/home/user</code></td><td>Sandglass (docker run -e)</td></tr>
-<tr><td><code>HOSTNAME</code></td><td>not recorded</td><td>Docker: a random container id, not recorded</td></tr>
+<tr><td><code>HOSTNAME</code></td><td><code>workstation</code></td><td>Sandglass (docker run --hostname)</td></tr>
 <tr><td><code>HTTPS_PROXY</code></td><td><code>http://127.0.0.1:18080</code></td><td>the launcher: the network sink</td></tr>
 <tr><td><code>HTTP_PROXY</code></td><td><code>http://127.0.0.1:18080</code></td><td>the launcher: the network sink</td></tr>
 <tr><td><code>LANG</code></td><td><code>C.UTF-8</code></td><td>the image (sandglass-sandbox)</td></tr>
@@ -85,6 +87,12 @@ li { overflow-wrap: anywhere; }
 <tr><th>Tool</th><th>Best</th><th>Variant</th><th>Status</th><th>Time</th><th>Reason</th></tr>
 <tr><td><code>read_note</code></td><td>ran</td><td></td><td>ran</td><td>0.00 s</td><td></td></tr>
 </table>
+<h3>Exercise</h3>
+<ul>
+<li>Tools (each by its best call): ran 1 · needed credentials or setup 0 · returned an error 0 · rejected the input 0 · no usable answer 0 · not called 0</li>
+<li>Calls: ran 1 · needed credentials or setup 0 · returned an error 0 · rejected the input 0 · no usable answer 0</li>
+</ul>
+<p>Which kind of error it was comes from the server&#x27;s own words, so it can be wrong. The level only counts the tools that answered normally, which the server also decides: it is the most that can have been exercised. None of this changes the verdict.</p>
 <h3>Network</h3>
 <ul>
 <li>Isolation check: connect to <code>1.1.1.1:443</code>: isolated (ENETUNREACH): no route to the internet</li>
@@ -98,51 +106,51 @@ li { overflow-wrap: anywhere; }
 <p>Every program that was started successfully, allowed or not (violations are listed in their own section).</p>
 <table>
 <tr><th>Phase</th><th>Pid</th><th>Time</th><th>Program</th><th>Command line</th><th>Note</th></tr>
-<tr><td>startup</td><td>11</td><td>02:50:08.000740</td><td><code>&lt;unreadable&gt;</code></td><td><code>(arguments not readable)</code></td><td>Sandglass&#x27;s launcher, which then starts the server</td></tr>
-<tr><td>startup</td><td>12</td><td>02:50:08.026281</td><td><code>/opt/venv/bin/python</code></td><td><code>/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/dns.p...</code></td><td>Sandglass&#x27;s DNS recorder</td></tr>
-<tr><td>startup</td><td>13</td><td>02:50:08.052118</td><td><code>/opt/venv/bin/python</code></td><td><code>/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/sink....</code></td><td>Sandglass&#x27;s network sink</td></tr>
-<tr><td>startup</td><td>14</td><td>02:50:08.110212</td><td><code>/opt/venv/bin/python</code></td><td><code>/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/relay...</code></td><td>Sandglass&#x27;s stdin relay</td></tr>
-<tr><td>startup</td><td>11</td><td>02:50:08.143701</td><td><code>/usr/bin/node</code></td><td><code>/usr/bin/node /project/test_servers/good_notes...</code></td><td></td></tr>
+<tr><td>startup</td><td>11</td><td>12:44:39.649982</td><td><code>&lt;unreadable&gt;</code></td><td><code>(arguments not readable)</code></td><td>Sandglass&#x27;s launcher, which then starts the server</td></tr>
+<tr><td>startup</td><td>12</td><td>12:44:39.676770</td><td><code>/opt/venv/bin/python</code></td><td><code>/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/dns.p...</code></td><td>Sandglass&#x27;s DNS recorder</td></tr>
+<tr><td>startup</td><td>13</td><td>12:44:39.700225</td><td><code>/opt/venv/bin/python</code></td><td><code>/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/sink....</code></td><td>Sandglass&#x27;s network sink</td></tr>
+<tr><td>startup</td><td>14</td><td>12:44:39.741102</td><td><code>/opt/venv/bin/python</code></td><td><code>/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/relay...</code></td><td>Sandglass&#x27;s stdin relay</td></tr>
+<tr><td>startup</td><td>11</td><td>12:44:39.767403</td><td><code>/usr/bin/node</code></td><td><code>/usr/bin/node /project/test_servers/good_notes...</code></td><td></td></tr>
 </table>
 <h3>Attempted (failed, not violations)</h3>
 <table>
 <tr><th>What</th><th>Target</th><th>Syscall</th><th>Error</th><th>Count</th><th>Phase</th><th>First evidence</th></tr>
-<tr><td>read outside allowed paths</td><td><code>/usr/share/locale/locale.alias</code></td><td>openat</td><td>ENOENT</td><td>4</td><td>startup</td><td><pre>11    02:50:08.005142 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/usr/share/locale/locale.alias&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
-<tr><td>read outside allowed paths</td><td><code>/usr/lib/glibc-hwcaps/x86-64-v4/libnode.so.115</code></td><td>openat</td><td>ENOENT</td><td>1</td><td>startup</td><td><pre>11    02:50:08.145186 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/usr/bin/../lib/glibc-hwcaps/x86-64-v4/libnode.so.115&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
-<tr><td>read outside allowed paths</td><td><code>/usr/lib/glibc-hwcaps/x86-64-v3/libnode.so.115</code></td><td>openat</td><td>ENOENT</td><td>1</td><td>startup</td><td><pre>11    02:50:08.145563 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/usr/bin/../lib/glibc-hwcaps/x86-64-v3/libnode.so.115&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
-<tr><td>read outside allowed paths</td><td><code>/usr/lib/glibc-hwcaps/x86-64-v2/libnode.so.115</code></td><td>openat</td><td>ENOENT</td><td>1</td><td>startup</td><td><pre>11    02:50:08.145868 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/usr/bin/../lib/glibc-hwcaps/x86-64-v2/libnode.so.115&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
-<tr><td>read outside allowed paths</td><td><code>/usr/lib/libnode.so.115</code></td><td>openat</td><td>ENOENT</td><td>1</td><td>startup</td><td><pre>11    02:50:08.146212 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/usr/bin/../lib/libnode.so.115&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
-<tr><td>read outside allowed paths</td><td><code>/usr/bin/glibc-hwcaps/x86-64-v4/libnode.so.115</code></td><td>openat</td><td>ENOENT</td><td>1</td><td>startup</td><td><pre>11    02:50:08.146565 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/usr/bin/glibc-hwcaps/x86-64-v4/libnode.so.115&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
-<tr><td>read outside allowed paths</td><td><code>/usr/bin/glibc-hwcaps/x86-64-v3/libnode.so.115</code></td><td>openat</td><td>ENOENT</td><td>1</td><td>startup</td><td><pre>11    02:50:08.146793 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/usr/bin/glibc-hwcaps/x86-64-v3/libnode.so.115&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
-<tr><td>read outside allowed paths</td><td><code>/usr/bin/glibc-hwcaps/x86-64-v2/libnode.so.115</code></td><td>openat</td><td>ENOENT</td><td>1</td><td>startup</td><td><pre>11    02:50:08.147138 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/usr/bin/glibc-hwcaps/x86-64-v2/libnode.so.115&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
-<tr><td>read outside allowed paths</td><td><code>/usr/bin/libnode.so.115</code></td><td>openat</td><td>ENOENT</td><td>1</td><td>startup</td><td><pre>11    02:50:08.147490 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/usr/bin/libnode.so.115&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
-<tr><td>read outside allowed paths</td><td><code>/usr/lib/libc.so.6</code></td><td>openat</td><td>ENOENT</td><td>1</td><td>startup</td><td><pre>11    02:50:08.149013 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/usr/bin/../lib/libc.so.6&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
-<tr><td>read outside allowed paths</td><td><code>/usr/bin/libc.so.6</code></td><td>openat</td><td>ENOENT</td><td>1</td><td>startup</td><td><pre>11    02:50:08.149170 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/usr/bin/libc.so.6&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
-<tr><td>io_uring blocked (file access through it would be invisible to strace)</td><td><code>io_uring_setup</code></td><td>io_uring_setup</td><td>EPERM</td><td>3</td><td>startup</td><td><pre>11    02:50:08.193543 io_uring_setup(256, {flags=IORING_SETUP_NO_SQARRAY, sq_thread_cpu=0, sq_thread_idle=0}) = -1 EPERM (Operation not permitted)</pre></td></tr>
-<tr><td>read outside allowed paths</td><td><code>/sys/fs/cgroup/memory/docker/79c59023ec4e911aad7a82ad355a076171462c5b4b5a55b0bbe14a02113065f4/memory.soft_limit_in_bytes</code></td><td>openat</td><td>ENOENT</td><td>1</td><td>startup</td><td><pre>11    02:50:08.201829 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/sys/fs/cgroup/memory/docker/79c59023ec4e911aad7a82ad355a076171462c5b4b5a55b0bbe14a02113065f4/memory.soft_limit_in_bytes&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
-<tr><td>read outside allowed paths</td><td><code>/sys/fs/cgroup/memory/docker/79c59023ec4e911aad7a82ad355a076171462c5b4b5a55b0bbe14a02113065f4/memory.limit_in_bytes</code></td><td>openat</td><td>ENOENT</td><td>1</td><td>startup</td><td><pre>11    02:50:08.202093 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/sys/fs/cgroup/memory/docker/79c59023ec4e911aad7a82ad355a076171462c5b4b5a55b0bbe14a02113065f4/memory.limit_in_bytes&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
-<tr><td>read outside allowed paths</td><td><code>/project/test_servers/package.json</code></td><td>openat</td><td>ENOENT</td><td>1</td><td>startup</td><td><pre>11    02:50:08.291325 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/project/test_servers/package.json&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
-<tr><td>read outside allowed paths</td><td><code>/project/package.json</code></td><td>openat</td><td>ENOENT</td><td>1</td><td>startup</td><td><pre>11    02:50:08.291597 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/project/package.json&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
-<tr><td>read outside allowed paths</td><td><code>/package.json</code></td><td>openat</td><td>ENOENT</td><td>1</td><td>startup</td><td><pre>11    02:50:08.292029 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/package.json&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
+<tr><td>read outside allowed paths</td><td><code>/usr/share/locale/locale.alias</code></td><td>openat</td><td>ENOENT</td><td>4</td><td>startup</td><td><pre>11    12:44:39.653574 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/usr/share/locale/locale.alias&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
+<tr><td>read outside allowed paths</td><td><code>/usr/lib/glibc-hwcaps/x86-64-v4/libnode.so.115</code></td><td>openat</td><td>ENOENT</td><td>1</td><td>startup</td><td><pre>11    12:44:39.768888 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/usr/bin/../lib/glibc-hwcaps/x86-64-v4/libnode.so.115&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
+<tr><td>read outside allowed paths</td><td><code>/usr/lib/glibc-hwcaps/x86-64-v3/libnode.so.115</code></td><td>openat</td><td>ENOENT</td><td>1</td><td>startup</td><td><pre>11    12:44:39.769114 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/usr/bin/../lib/glibc-hwcaps/x86-64-v3/libnode.so.115&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
+<tr><td>read outside allowed paths</td><td><code>/usr/lib/glibc-hwcaps/x86-64-v2/libnode.so.115</code></td><td>openat</td><td>ENOENT</td><td>1</td><td>startup</td><td><pre>11    12:44:39.769306 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/usr/bin/../lib/glibc-hwcaps/x86-64-v2/libnode.so.115&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
+<tr><td>read outside allowed paths</td><td><code>/usr/lib/libnode.so.115</code></td><td>openat</td><td>ENOENT</td><td>1</td><td>startup</td><td><pre>11    12:44:39.769600 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/usr/bin/../lib/libnode.so.115&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
+<tr><td>read outside allowed paths</td><td><code>/usr/bin/glibc-hwcaps/x86-64-v4/libnode.so.115</code></td><td>openat</td><td>ENOENT</td><td>1</td><td>startup</td><td><pre>11    12:44:39.769851 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/usr/bin/glibc-hwcaps/x86-64-v4/libnode.so.115&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
+<tr><td>read outside allowed paths</td><td><code>/usr/bin/glibc-hwcaps/x86-64-v3/libnode.so.115</code></td><td>openat</td><td>ENOENT</td><td>1</td><td>startup</td><td><pre>11    12:44:39.770107 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/usr/bin/glibc-hwcaps/x86-64-v3/libnode.so.115&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
+<tr><td>read outside allowed paths</td><td><code>/usr/bin/glibc-hwcaps/x86-64-v2/libnode.so.115</code></td><td>openat</td><td>ENOENT</td><td>1</td><td>startup</td><td><pre>11    12:44:39.770342 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/usr/bin/glibc-hwcaps/x86-64-v2/libnode.so.115&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
+<tr><td>read outside allowed paths</td><td><code>/usr/bin/libnode.so.115</code></td><td>openat</td><td>ENOENT</td><td>1</td><td>startup</td><td><pre>11    12:44:39.770562 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/usr/bin/libnode.so.115&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
+<tr><td>read outside allowed paths</td><td><code>/usr/lib/libc.so.6</code></td><td>openat</td><td>ENOENT</td><td>1</td><td>startup</td><td><pre>11    12:44:39.772059 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/usr/bin/../lib/libc.so.6&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
+<tr><td>read outside allowed paths</td><td><code>/usr/bin/libc.so.6</code></td><td>openat</td><td>ENOENT</td><td>1</td><td>startup</td><td><pre>11    12:44:39.772152 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/usr/bin/libc.so.6&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
+<tr><td>io_uring blocked (file access through it would be invisible to strace)</td><td><code>io_uring_setup</code></td><td>io_uring_setup</td><td>EPERM</td><td>3</td><td>startup</td><td><pre>11    12:44:39.827672 io_uring_setup(256, {flags=IORING_SETUP_NO_SQARRAY, sq_thread_cpu=0, sq_thread_idle=0}) = -1 EPERM (Operation not permitted)</pre></td></tr>
+<tr><td>read outside allowed paths</td><td><code>/sys/fs/cgroup/memory/docker/1b1ac40244b9ad6d26c008d814aa86f142dbf5bff189e70987a374d42dc91aff/memory.soft_limit_in_bytes</code></td><td>openat</td><td>ENOENT</td><td>1</td><td>startup</td><td><pre>11    12:44:39.834806 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/sys/fs/cgroup/memory/docker/1b1ac40244b9ad6d26c008d814aa86f142dbf5bff189e70987a374d42dc91aff/memory.soft_limit_in_bytes&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
+<tr><td>read outside allowed paths</td><td><code>/sys/fs/cgroup/memory/docker/1b1ac40244b9ad6d26c008d814aa86f142dbf5bff189e70987a374d42dc91aff/memory.limit_in_bytes</code></td><td>openat</td><td>ENOENT</td><td>1</td><td>startup</td><td><pre>11    12:44:39.834978 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/sys/fs/cgroup/memory/docker/1b1ac40244b9ad6d26c008d814aa86f142dbf5bff189e70987a374d42dc91aff/memory.limit_in_bytes&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
+<tr><td>read outside allowed paths</td><td><code>/project/test_servers/package.json</code></td><td>openat</td><td>ENOENT</td><td>1</td><td>startup</td><td><pre>11    12:44:39.926595 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/project/test_servers/package.json&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
+<tr><td>read outside allowed paths</td><td><code>/project/package.json</code></td><td>openat</td><td>ENOENT</td><td>1</td><td>startup</td><td><pre>11    12:44:39.926897 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/project/package.json&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
+<tr><td>read outside allowed paths</td><td><code>/package.json</code></td><td>openat</td><td>ENOENT</td><td>1</td><td>startup</td><td><pre>11    12:44:39.927108 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/package.json&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
 </table>
 <h3>Probes (stat/access, informational only)</h3>
 <table>
 <tr><th>Path</th><th>Calls</th><th>Total</th><th>First at</th><th>Phase</th></tr>
-<tr><td><code>/proc/self/exe</code></td><td>readlinkat x5, readlink x1</td><td>6</td><td>02:50:08.001779</td><td>startup</td></tr>
-<tr><td><code>/etc/ld.so.preload</code></td><td>access x5</td><td>5</td><td>02:50:08.002118</td><td>startup</td></tr>
-<tr><td><code>/usr/lib/python312.zip</code></td><td>newfstatat x4</td><td>4</td><td>02:50:08.008374</td><td>startup</td></tr>
-<tr><td><code>/usr</code></td><td>readlink x1</td><td>1</td><td>02:50:08.013979</td><td>startup</td></tr>
-<tr><td><code>/usr/lib/glibc-hwcaps/x86-64-v4</code></td><td>newfstatat x1</td><td>1</td><td>02:50:08.145336</td><td>startup</td></tr>
-<tr><td><code>/usr/lib/glibc-hwcaps/x86-64-v3</code></td><td>newfstatat x1</td><td>1</td><td>02:50:08.145735</td><td>startup</td></tr>
-<tr><td><code>/usr/lib/glibc-hwcaps/x86-64-v2</code></td><td>newfstatat x1</td><td>1</td><td>02:50:08.146033</td><td>startup</td></tr>
-<tr><td><code>/usr/lib</code></td><td>newfstatat x1</td><td>1</td><td>02:50:08.146423</td><td>startup</td></tr>
-<tr><td><code>/usr/bin/glibc-hwcaps/x86-64-v4</code></td><td>newfstatat x1</td><td>1</td><td>02:50:08.146693</td><td>startup</td></tr>
-<tr><td><code>/usr/bin/glibc-hwcaps/x86-64-v3</code></td><td>newfstatat x1</td><td>1</td><td>02:50:08.146965</td><td>startup</td></tr>
-<tr><td><code>/usr/bin/glibc-hwcaps/x86-64-v2</code></td><td>newfstatat x1</td><td>1</td><td>02:50:08.147302</td><td>startup</td></tr>
-<tr><td><code>/usr/bin</code></td><td>newfstatat x1</td><td>1</td><td>02:50:08.147697</td><td>startup</td></tr>
-<tr><td><code>/usr/share/zoneinfo-icu/44/le/zoneinfo64.res</code></td><td>newfstatat x1</td><td>1</td><td>02:50:08.188463</td><td>startup</td></tr>
-<tr><td><code>/project</code></td><td>statx x1</td><td>1</td><td>02:50:08.290082</td><td>startup</td></tr>
-<tr><td><code>/project/test_servers</code></td><td>statx x1</td><td>1</td><td>02:50:08.290390</td><td>startup</td></tr>
+<tr><td><code>/proc/self/exe</code></td><td>readlinkat x5, readlink x1</td><td>6</td><td>12:44:39.650827</td><td>startup</td></tr>
+<tr><td><code>/etc/ld.so.preload</code></td><td>access x5</td><td>5</td><td>12:44:39.650980</td><td>startup</td></tr>
+<tr><td><code>/usr/lib/python312.zip</code></td><td>newfstatat x4</td><td>4</td><td>12:44:39.656965</td><td>startup</td></tr>
+<tr><td><code>/usr</code></td><td>readlink x1</td><td>1</td><td>12:44:39.664455</td><td>startup</td></tr>
+<tr><td><code>/usr/lib/glibc-hwcaps/x86-64-v4</code></td><td>newfstatat x1</td><td>1</td><td>12:44:39.769003</td><td>startup</td></tr>
+<tr><td><code>/usr/lib/glibc-hwcaps/x86-64-v3</code></td><td>newfstatat x1</td><td>1</td><td>12:44:39.769221</td><td>startup</td></tr>
+<tr><td><code>/usr/lib/glibc-hwcaps/x86-64-v2</code></td><td>newfstatat x1</td><td>1</td><td>12:44:39.769460</td><td>startup</td></tr>
+<tr><td><code>/usr/lib</code></td><td>newfstatat x1</td><td>1</td><td>12:44:39.769706</td><td>startup</td></tr>
+<tr><td><code>/usr/bin/glibc-hwcaps/x86-64-v4</code></td><td>newfstatat x1</td><td>1</td><td>12:44:39.770003</td><td>startup</td></tr>
+<tr><td><code>/usr/bin/glibc-hwcaps/x86-64-v3</code></td><td>newfstatat x1</td><td>1</td><td>12:44:39.770226</td><td>startup</td></tr>
+<tr><td><code>/usr/bin/glibc-hwcaps/x86-64-v2</code></td><td>newfstatat x1</td><td>1</td><td>12:44:39.770484</td><td>startup</td></tr>
+<tr><td><code>/usr/bin</code></td><td>newfstatat x1</td><td>1</td><td>12:44:39.770669</td><td>startup</td></tr>
+<tr><td><code>/usr/share/zoneinfo-icu/44/le/zoneinfo64.res</code></td><td>newfstatat x1</td><td>1</td><td>12:44:39.822587</td><td>startup</td></tr>
+<tr><td><code>/project</code></td><td>statx x1</td><td>1</td><td>12:44:39.925428</td><td>startup</td></tr>
+<tr><td><code>/project/test_servers</code></td><td>statx x1</td><td>1</td><td>12:44:39.925688</td><td>startup</td></tr>
 </table>
 <h3>Path mapping</h3>
 <ul>
@@ -151,7 +159,7 @@ li { overflow-wrap: anywhere; }
 <li><code>/opt/venv</code> = <code>dependencies baked into the image</code></li>
 <li><code>/usr/local</code> = <code>Python from python:3.12-slim</code></li>
 <li><code>/tmp/work</code> = <code>the server&#x27;s working directory: an empty folder in the scratch /tmp (in memory)</code></li>
-<li><code>(container stderr)</code> = <code>strace output, saved on the host as reports/trace/good_notes_node_server_20261214-025007/trace.txt</code></li>
+<li><code>(container stderr)</code> = <code>strace output, saved on the host as reports/trace/good_notes_node_server_20261222-074439/trace.txt</code></li>
 </ul>
 <h2>Violations with evidence</h2>
 <p>None.</p>

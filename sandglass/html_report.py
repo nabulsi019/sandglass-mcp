@@ -606,13 +606,14 @@ def find_chrome() -> str | None:
 def chrome_argv(chrome: str, html_path: Path, pdf_path: Path, profile: str) -> list[str]:
     """Headless Chrome printing our HTML to a PDF, kept off the network: no
     background or component traffic, a proxy that goes nowhere, and every
-    host name unresolvable. An argv list, never a shell string. Chrome's own
-    sandbox stays on (no --no-sandbox, ever)."""
+    host name unresolvable. No page footer: Chrome's would print the file's
+    full path, with the user's name in it, on every page (#276). An argv list,
+    never a shell string. Chrome's own sandbox stays on (no --no-sandbox, ever)."""
     return [chrome, "--headless", "--no-first-run", "--disable-background-networking",
             "--disable-extensions", "--disable-component-update", "--disable-sync",
             f"--user-data-dir={profile}", "--proxy-server=127.0.0.1:9",
             "--host-resolver-rules=MAP * ~NOTFOUND", f"--print-to-pdf={pdf_path}",
-            html_path.resolve().as_uri()]
+            "--no-pdf-header-footer", html_path.resolve().as_uri()]
 
 
 def _pdf_playwright(html_path: Path, pdf_path: Path) -> None:

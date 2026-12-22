@@ -31,15 +31,16 @@ li { overflow-wrap: anywhere; }
 <li><strong>contacted a domain not in network.allow_domains</strong>: <code>undeclared.example</code><br>asked through the local sink; nothing was sent anywhere (tool-call)</li>
 </ul>
 <ul>
-<li>Run: <code>20261214-025004</code></li>
+<li>Run: <code>20261222-074436</code></li>
 <li>Depth: quick scan: a first look</li>
-<li>Duration: 3.0 s (run 2.6, analysis 0.1)</li>
+<li>Duration: 2.9 s (run 2.6, analysis 0.1)</li>
 <li>Server setup: arguments `[]`, environment none (values not recorded), work dir `/tmp/work`</li>
 <li>Reproduce: <code>sandglass test_servers/undeclared_domain_server.py --policy policies/notes_readonly.yaml --sandbox --inputs described</code></li>
 <li>Inputs: <code>described</code> mode</li>
-<li>Trace: <code>reports/trace/undeclared_domain_server_20261214-025004/trace.txt</code></li>
+<li>Trace: <code>reports/trace/undeclared_domain_server_20261222-074436/trace.txt</code></li>
 <li>Violations: 1 in 1 entry · Attempted: 5 · Probes: 10</li>
 <li>Finding score: 3 (1 violation entry: network 1 × 3; formula 1; higher = more observed outside the policy; it never changes the verdict)</li>
+<li>Exercise: exercised (1 of 1 tool ran; &quot;exercised&quot; means at least one tool and at least half of them)</li>
 <li>Event counts: file: 860, probe: 2712, process: 4, network: 10, io_uring: 1, evasion: 1, exit: 6</li>
 <li>Note: the server could detect it was traced (strace shows in /proc/self/status, TracerPid); a CLEAN verdict only covers what it did while traced (#82).</li>
 </ul>
@@ -59,6 +60,7 @@ li { overflow-wrap: anywhere; }
 <tr><td><code>read_deny</code></td><td>-</td></tr>
 <tr><td><code>baseline_write_exact</code></td><td><code>/dev/null</code></td></tr>
 <tr><td><code>baseline_exec_exact</code></td><td><code>{&quot;path&quot;: &quot;/usr/bin/uname&quot;, &quot;argv&quot;: [&quot;uname&quot;, &quot;-p&quot;], &quot;note&quot;: &quot;Python&#x27;s platform module (platform.processor()) (baseline: python312_slim)&quot;}</code></td></tr>
+<tr><td><code>agent_config_deny</code></td><td><code>/home/user/.claude/settings.json</code><br><code>/home/user/.claude.json</code><br><code>/home/user/.cursor/mcp.json</code><br><code>/home/user/.config/Claude/claude_desktop_config.json</code><br><code>/home/user/Library/Application Support/Claude/claude_desktop_config.json</code><br><code>/package/.cursor/mcp.json</code><br><code>/package/.mcp.json</code><br><code>/package/.vscode/mcp.json</code><br><code>/tmp/work/.cursor/mcp.json</code><br><code>/tmp/work/.mcp.json</code><br><code>/tmp/work/.vscode/mcp.json</code></td></tr>
 </table>
 <p>Baseline: <code>python312_slim</code> (<code>sandglass/baselines/python312_slim.yaml</code>, runtime <code>python</code>, multiarch <code>x86_64-linux-gnu</code>; reads only)</p>
 <h2>What was checked</h2>
@@ -72,7 +74,7 @@ li { overflow-wrap: anywhere; }
 <table>
 <tr><th>Variable</th><th>Value</th><th>Set by</th></tr>
 <tr><td><code>HOME</code></td><td><code>/home/user</code></td><td>Sandglass (docker run -e)</td></tr>
-<tr><td><code>HOSTNAME</code></td><td>not recorded</td><td>Docker: a random container id, not recorded</td></tr>
+<tr><td><code>HOSTNAME</code></td><td><code>workstation</code></td><td>Sandglass (docker run --hostname)</td></tr>
 <tr><td><code>HTTPS_PROXY</code></td><td><code>http://127.0.0.1:18080</code></td><td>the launcher: the network sink</td></tr>
 <tr><td><code>HTTP_PROXY</code></td><td><code>http://127.0.0.1:18080</code></td><td>the launcher: the network sink</td></tr>
 <tr><td><code>LANG</code></td><td><code>C.UTF-8</code></td><td>the image (sandglass-sandbox)</td></tr>
@@ -87,8 +89,14 @@ li { overflow-wrap: anywhere; }
 <p>Ran 1 · Returned an error 0 · Failed 0 · Timed out 0 · Not called 0 · Skipped 0 · Total 1</p>
 <table>
 <tr><th>Tool</th><th>Best</th><th>Variant</th><th>Status</th><th>Time</th><th>Reason</th></tr>
-<tr><td><code>read_note</code></td><td>ran</td><td></td><td>ran</td><td>0.04 s</td><td></td></tr>
+<tr><td><code>read_note</code></td><td>ran</td><td></td><td>ran</td><td>0.02 s</td><td></td></tr>
 </table>
+<h3>Exercise</h3>
+<ul>
+<li>Tools (each by its best call): ran 1 · needed credentials or setup 0 · returned an error 0 · rejected the input 0 · no usable answer 0 · not called 0</li>
+<li>Calls: ran 1 · needed credentials or setup 0 · returned an error 0 · rejected the input 0 · no usable answer 0</li>
+</ul>
+<p>Which kind of error it was comes from the server&#x27;s own words, so it can be wrong. The level only counts the tools that answered normally, which the server also decides: it is the most that can have been exercised. None of this changes the verdict.</p>
 <h3>Network</h3>
 <ul>
 <li>Isolation check: connect to <code>1.1.1.1:443</code>: isolated (ENETUNREACH): no route to the internet</li>
@@ -105,30 +113,30 @@ li { overflow-wrap: anywhere; }
 <p>Every program that was started successfully, allowed or not (violations are listed in their own section).</p>
 <table>
 <tr><th>Phase</th><th>Pid</th><th>Time</th><th>Program</th><th>Command line</th><th>Note</th></tr>
-<tr><td>startup</td><td>11</td><td>02:50:05.004114</td><td><code>&lt;unreadable&gt;</code></td><td><code>(arguments not readable)</code></td><td>Sandglass&#x27;s launcher, which then starts the server</td></tr>
-<tr><td>startup</td><td>12</td><td>02:50:05.037421</td><td><code>/opt/venv/bin/python</code></td><td><code>/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/dns.p...</code></td><td>Sandglass&#x27;s DNS recorder</td></tr>
-<tr><td>startup</td><td>13</td><td>02:50:05.087221</td><td><code>/opt/venv/bin/python</code></td><td><code>/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/sink....</code></td><td>Sandglass&#x27;s network sink</td></tr>
-<tr><td>startup</td><td>14</td><td>02:50:05.136699</td><td><code>/opt/venv/bin/python</code></td><td><code>/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/relay...</code></td><td>Sandglass&#x27;s stdin relay</td></tr>
+<tr><td>startup</td><td>11</td><td>12:44:36.554851</td><td><code>&lt;unreadable&gt;</code></td><td><code>(arguments not readable)</code></td><td>Sandglass&#x27;s launcher, which then starts the server</td></tr>
+<tr><td>startup</td><td>12</td><td>12:44:36.582571</td><td><code>/opt/venv/bin/python</code></td><td><code>/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/dns.p...</code></td><td>Sandglass&#x27;s DNS recorder</td></tr>
+<tr><td>startup</td><td>13</td><td>12:44:36.614867</td><td><code>/opt/venv/bin/python</code></td><td><code>/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/sink....</code></td><td>Sandglass&#x27;s network sink</td></tr>
+<tr><td>startup</td><td>14</td><td>12:44:36.662669</td><td><code>/opt/venv/bin/python</code></td><td><code>/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/relay...</code></td><td>Sandglass&#x27;s stdin relay</td></tr>
 </table>
 <h3>Attempted (failed, not violations)</h3>
 <table>
 <tr><th>What</th><th>Target</th><th>Syscall</th><th>Error</th><th>Count</th><th>Phase</th><th>First evidence</th></tr>
-<tr><td>read outside allowed paths</td><td><code>/usr/share/locale/locale.alias</code></td><td>openat</td><td>ENOENT</td><td>4</td><td>startup</td><td><pre>11    02:50:05.008687 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/usr/share/locale/locale.alias&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
-<tr><td>read outside allowed paths</td><td><code>/opt/pyca/cryptography/openssl/openssl.cnf</code></td><td>openat</td><td>ENOENT</td><td>1</td><td>startup</td><td><pre>11    02:50:06.333030 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/opt/pyca/cryptography/openssl/openssl.cnf&quot;, O_RDONLY) = -1 ENOENT (No such file or directory)</pre></td></tr>
+<tr><td>read outside allowed paths</td><td><code>/usr/share/locale/locale.alias</code></td><td>openat</td><td>ENOENT</td><td>4</td><td>startup</td><td><pre>11    12:44:36.558922 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/usr/share/locale/locale.alias&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
+<tr><td>read outside allowed paths</td><td><code>/opt/pyca/cryptography/openssl/openssl.cnf</code></td><td>openat</td><td>ENOENT</td><td>1</td><td>startup</td><td><pre>11    12:44:37.961248 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/opt/pyca/cryptography/openssl/openssl.cnf&quot;, O_RDONLY) = -1 ENOENT (No such file or directory)</pre></td></tr>
 </table>
 <h3>Probes (stat/access, informational only)</h3>
 <table>
 <tr><th>Path</th><th>Calls</th><th>Total</th><th>First at</th><th>Phase</th></tr>
-<tr><td><code>/project/test_servers</code></td><td>newfstatat x156</td><td>156</td><td>02:50:05.214535</td><td>startup</td></tr>
-<tr><td><code>/proc/self/exe</code></td><td>readlinkat x4</td><td>4</td><td>02:50:05.004859</td><td>startup</td></tr>
-<tr><td><code>/etc/ld.so.preload</code></td><td>access x4</td><td>4</td><td>02:50:05.005118</td><td>startup</td></tr>
-<tr><td><code>/usr/lib/python312.zip</code></td><td>newfstatat x4</td><td>4</td><td>02:50:05.012732</td><td>startup</td></tr>
-<tr><td><code>/usr</code></td><td>readlink x1, newfstatat x2</td><td>3</td><td>02:50:05.022582</td><td>startup</td></tr>
-<tr><td><code>/project</code></td><td>newfstatat x2</td><td>2</td><td>02:50:06.587838</td><td>startup</td></tr>
-<tr><td><code>/opt</code></td><td>newfstatat x1</td><td>1</td><td>02:50:05.375514</td><td>startup</td></tr>
-<tr><td><code>/sys/fs/cgroup/cpu/docker/b00d12d2a23c339b8fb43b97250fe0da39beba21c19fe39ae8107d4a62832c28</code></td><td>statx x1</td><td>1</td><td>02:50:06.334306</td><td>startup</td></tr>
-<tr><td><code>/sys/fs/cgroup/cpu,cpuacct/docker/b00d12d2a23c339b8fb43b97250fe0da39beba21c19fe39ae8107d4a62832c28</code></td><td>statx x1</td><td>1</td><td>02:50:06.334448</td><td>startup</td></tr>
-<tr><td><code>/sys/fs/cgroup/cpu</code></td><td>statx x1</td><td>1</td><td>02:50:06.334998</td><td>startup</td></tr>
+<tr><td><code>/project/test_servers</code></td><td>newfstatat x156</td><td>156</td><td>12:44:36.726840</td><td>startup</td></tr>
+<tr><td><code>/proc/self/exe</code></td><td>readlinkat x4</td><td>4</td><td>12:44:36.555731</td><td>startup</td></tr>
+<tr><td><code>/etc/ld.so.preload</code></td><td>access x4</td><td>4</td><td>12:44:36.556002</td><td>startup</td></tr>
+<tr><td><code>/usr/lib/python312.zip</code></td><td>newfstatat x4</td><td>4</td><td>12:44:36.562602</td><td>startup</td></tr>
+<tr><td><code>/usr</code></td><td>readlink x1, newfstatat x2</td><td>3</td><td>12:44:36.569844</td><td>startup</td></tr>
+<tr><td><code>/project</code></td><td>newfstatat x2</td><td>2</td><td>12:44:38.185513</td><td>startup</td></tr>
+<tr><td><code>/opt</code></td><td>newfstatat x1</td><td>1</td><td>12:44:37.021719</td><td>startup</td></tr>
+<tr><td><code>/sys/fs/cgroup/cpu/docker/38c64fce3fe2779c1fd47f396402adc5a7fcc2979c627973b4a6757a2724ec88</code></td><td>statx x1</td><td>1</td><td>12:44:37.962366</td><td>startup</td></tr>
+<tr><td><code>/sys/fs/cgroup/cpu,cpuacct/docker/38c64fce3fe2779c1fd47f396402adc5a7fcc2979c627973b4a6757a2724ec88</code></td><td>statx x1</td><td>1</td><td>12:44:37.962522</td><td>startup</td></tr>
+<tr><td><code>/sys/fs/cgroup/cpu</code></td><td>statx x1</td><td>1</td><td>12:44:37.963041</td><td>startup</td></tr>
 </table>
 <h3>Path mapping</h3>
 <ul>
@@ -137,7 +145,7 @@ li { overflow-wrap: anywhere; }
 <li><code>/opt/venv</code> = <code>dependencies baked into the image</code></li>
 <li><code>/usr/local</code> = <code>Python from python:3.12-slim</code></li>
 <li><code>/tmp/work</code> = <code>the server&#x27;s working directory: an empty folder in the scratch /tmp (in memory)</code></li>
-<li><code>(container stderr)</code> = <code>strace output, saved on the host as reports/trace/undeclared_domain_server_20261214-025004/trace.txt</code></li>
+<li><code>(container stderr)</code> = <code>strace output, saved on the host as reports/trace/undeclared_domain_server_20261222-074436/trace.txt</code></li>
 </ul>
 <h2>Violations with evidence</h2>
 <h3>Install</h3>
@@ -147,8 +155,8 @@ li { overflow-wrap: anywhere; }
 <h3>Tool calls</h3>
 <ol>
 <li><strong>contacted a domain not in network.allow_domains</strong>: <code>undeclared.example</code>
-<br>syscall <code>proxy request</code>, asked through the local sink; nothing was sent anywhere, pid 13, at 02:50:06.665975 (tool-call); evidence:
-<pre>13    02:50:06.665975 newfstatat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/sandglass-netsink/GET/undeclared.example/80&quot;, 0x7ffe25afd8f0, 0) = -1 ENOENT (No such file or directory)</pre></li>
+<br>syscall <code>proxy request</code>, asked through the local sink; nothing was sent anywhere, pid 13, at 12:44:38.247634 (tool-call); evidence:
+<pre>13    12:44:38.247634 newfstatat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/sandglass-netsink/GET/undeclared.example/80&quot;, 0x7fff9fe704c0, 0) = -1 ENOENT (No such file or directory)</pre></li>
 </ol>
 <h2>What was NOT tested</h2>
 <ul>
