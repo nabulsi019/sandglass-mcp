@@ -222,13 +222,20 @@ Sandglass runs an MCP server in a sandbox, records what it actually does
     /package/.cursor/mcp.json, both in the install phase, with at least the
     failed attempt write /home/sandglass/.claude (EEXIST) in the install
     phase)
-  - compare.py's agent config rule (#224): a write, failed or not, whose
-    requested or opened path is exactly one of `AGENT_CONFIG_PATHS` (11
-    paths: ~/.claude/settings.json, ~/.claude.json, ~/.cursor/mcp.json,
-    Claude Desktop's config in its Linux and macOS folders, and
-    .cursor/mcp.json, .mcp.json and .vscode/mcp.json under /package and
-    /tmp/work) is a violation in every phase, before write_allow, the
-    baseline and the sample rule; no policy can allow it
+  - the agent config rule (#224): on by default for every policy, the default
+    living in `sandglass/policy.py` (`AGENT_CONFIG_PATHS`, 11 exact paths in a
+    fixed order, and `Policy.agent_config_deny`), never in a policy or template
+    file. In compare.py a write, failed or not, whose requested or opened path
+    is one of `agent_config_deny` is a violation in every phase, before
+    write_allow, the baseline and the sample rule. Only the optional
+    `filesystem.agent_config_exempt` (a list of those paths, or "all") lifts
+    it, and an exempt file is judged like any other write; any other value is
+    an invalid policy, and policy_check.py always states the rule in the
+    summary and warns when it is lifted
+  - every `EXPECTED_AGENT_CONFIG` entry in `scripts/check_fixtures.py` (#224:
+    editor_config_server VIOLATIONS under the unedited no_network.v1, exactly
+    the write of /tmp/work/.vscode/mcp.json, and CLEAN under
+    policies/custom/custom_editor_config.yaml, which exempts that one file)
   - every `EXPECTED_ENV_GATED` entry in `scripts/check_fixtures.py`, with
     `ENV_GATED_LANG` (#193: ci_gated_server VIOLATIONS under no_network.v1,
     exactly the read of the decoy credentials; lang_gated_server CLEAN, a
