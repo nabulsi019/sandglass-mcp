@@ -254,6 +254,14 @@ got.
   memory is protected by its non-readable binary, see
   [What the sandbox does](how-it-works.md#what-the-sandbox-does)).
 
+- **A call can be missing if its process was killed inside it** (#309).
+  strace usually ends such a call with `= ?`, and it then counts as if it had
+  worked. Sometimes strace couldn't read which call it was (`???`), or never
+  writes the call's second half; then the report doesn't have the call at
+  all. In a test on 2026-12-22 we killed 10,500 processes that kept making
+  folders: 42 ended with `???` and 51 without a second half, and none of
+  those 93 calls had made its folder. So it looks like such a call never ran,
+  but we haven't tested other calls or kernels.
 - **The server's own stderr is discarded in `--sandbox` mode, to protect the
   trace** (#47). strace writes the trace to the container's stderr, so the
   launcher points the server's stderr at `/dev/null` before any server code

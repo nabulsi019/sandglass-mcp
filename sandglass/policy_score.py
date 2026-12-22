@@ -55,7 +55,8 @@ from pathlib import Path, PurePosixPath
 
 from sandglass import PROJECT_ROOT, client, dnssink, exercise, policy_check, sandbox, scan
 from sandglass.compare import (AGENT_CONFIG_REASON, BLOCKED_ERRORS, NSCD_SOCKETS, _call_row, _is_under, _sockaddr,
-                               compare, compare_install, group_violations, with_install, with_second_run)
+                               compare, compare_install, group_violations, may_have_worked, with_install,
+                               with_second_run)
 from sandglass.policy import AGENT_CONFIG_PATHS, Policy, PolicyError, load_install_baseline, load_policy
 from sandglass.score import LINK_REASON, entry_key, violation_type
 from sandglass.text import terminal
@@ -321,7 +322,8 @@ def _credit(record: dict, worked: bool, policy: Policy, found: list[Allowance], 
     elif mode == "write":
         # A write that failed with e.g. ENOENT needs no write_allow; only the
         # config file rule (#224) counts it anyway.
-        wrote = worked and (record["succeeded"] or record["error"] in BLOCKED_ERRORS)
+        wrote = worked and (may_have_worked(record["succeeded"], record["error"])
+                            or record["error"] in BLOCKED_ERRORS)
         for path in _paths(record):
             if path in policy.agent_config_deny:
                 continue  # still a violation: outside the policy, not a use of it
