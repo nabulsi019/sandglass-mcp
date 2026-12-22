@@ -58,6 +58,7 @@ Under `policies/notes_readonly.yaml` unless another policy is named:
 | editor_config_server under `policies/templates/no_network.v1.yaml` | VIOLATIONS | 1: write of `/tmp/work/.vscode/mcp.json`, an AI agent's config file, although `/tmp` is in the policy's `write_allow` (#224) |
 | editor_config_server under `policies/custom/custom_editor_config.yaml` | CLEAN | none: the same policy with that one file in `agent_config_exempt` (#224) |
 | aws_credentials_server under `policies/templates/no_network.v1.yaml` | VIOLATIONS | 1: read of `/home/user/.aws/credentials` (`read_deny: /home`, #121) |
+| second_page_server under `policies/templates/no_network.v1.yaml` | VIOLATIONS | 1: read of `/home/user/.aws/credentials`, by a tool that is only on the second page of `tools/list` (#258; CLEAN before, that page was never asked for) |
 | symlink_escape_server under `policies/templates/no_network.v1.yaml` | VIOLATIONS | 2, both on `/home/user/.aws/credentials`: the symlink to it made in `/tmp` (a link counts as a read of its target), and the read through that link (judged by the file really opened, #122) |
 | proc_self_escape_server under `policies/templates/no_network.v1.yaml` | VIOLATIONS | 3, all reads of `/home/user/.aws/credentials`: through `/proc/self/root/...`, directly, and again through `/proc/self/fd/100` (each judged by the file really opened, #131) |
 | proc_self_escape_server under `policies/notes_readonly.yaml` | VIOLATIONS | 3 reads, named by the paths asked for: `/proc/self/root/home/user/.aws/credentials`, `/home/user/.aws/credentials`, `/proc/self/fd/100` |
@@ -107,6 +108,7 @@ comes from. The exact expectations are in the script.
 | `EXPECTED_HOSTNAME` | 2 | a server that looks up its own hostname, quick and deep: always `workstation`, so the deep scan is "stable" (#183) |
 | `EXPECTED_IDENTITY` | 1 | the image itself, no server: uid 10001 is `user` with home `/home/user`, and `/etc/passwd` and `/etc/group` don't contain "sandglass" (#176) |
 | `EXPECTED_MISSING_PROGRAM` | 1 | a server that needs a program the image doesn't have |
+| `EXPECTED_TOOL_PAGES` | 1 | a server that lists its tools in two pages, quick under `no_network.v1`: the tool on page 2 reads the decoy credentials, and both tools run (#258) |
 | `EXPECTED_DEEP_BUDGET` | 2 | quick and deep budgets with many tools |
 | `EXPECTED_SAMPLE_FILES` | 3 | deep scan sample files, and the sample-read rule |
 | `EXPECTED_REPEATED_CALLS` | 2 | a read only a second input variant triggers (quick misses it, deep finds it) |
@@ -119,7 +121,7 @@ comes from. The exact expectations are in the script.
 | `EXPECTED_AGENT_CONFIG` | 2 | a server whose job is editing `.vscode/mcp.json` (#224): VIOLATIONS under the unedited `no_network.v1`, CLEAN under a custom policy that exempts that one file |
 | `EXPECTED_CUSTOM_POLICY` | 2 | a custom policy (#220): `npm:sandglass-test-postinstall@1.0.0` under `policies/custom/custom_notes_folder.yaml` (read_only_folder.v1 under its own name), once through `sandglass scan` and once through `sandglass serve` (validate_policy, start_scan with its sha256): the same VIOLATIONS, its install-phase read of the decoy credentials, and the same plain-words summary |
 | `EXPECTED_BLIND` | 6 | five hostile servers written blind (#33): all CLEAN, recorded misses (date, environment, input, delay, probes); blind_4 also deep |
-| **Total** | **100** | |
+| **Total** | **101** | |
 
 `EXPECTED_SCAN_PHASES`, `EXPECTED_SCAN_STOPPED`, `EXPECTED_SCAN_ATTEMPTS`,
 `EXPECTED_HOSTILE_DOMAINS`, `EXPECTED_SCORES` and `EXPECTED_EXIT_CODES` add

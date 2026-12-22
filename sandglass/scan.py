@@ -48,6 +48,7 @@ Every failure is a ScanError with a plain reason; the scan is then INCOMPLETE.
 
 import base64
 import configparser
+import contextlib
 import hashlib
 import json
 import os
@@ -71,18 +72,20 @@ from sandglass import sandbox
 
 ECOSYSTEMS = ("pypi", "npm", "github")
 
+# These patterns are used with fullmatch (#245): "$" alone would also match
+# before a final newline. re.ASCII: \d is 0-9 only, not every script's digits.
 # PyPI project names (PEP 508): letters, digits, ".", "_", "-"; starts and
 # ends with a letter or digit.
 PYPI_NAME_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$")
 # An exact PEP 440 version as published on PyPI: optional epoch, release
 # numbers, optional pre-release (a/b/rc), post- and dev-release. No local
 # versions ("+..."), no wildcards, no operators.
-PYPI_VERSION_RE = re.compile(r"^(\d+!)?\d+(\.\d+)*((a|b|rc)\d+)?(\.post\d+)?(\.dev\d+)?$")
+PYPI_VERSION_RE = re.compile(r"^(\d+!)?\d+(\.\d+)*((a|b|rc)\d+)?(\.post\d+)?(\.dev\d+)?$", re.ASCII)
 # npm package names: lowercase, optionally "@scope/name", at most 214 characters.
 NPM_NAME_RE = re.compile(r"^(@[a-z0-9][a-z0-9._~-]*/)?[a-z0-9][a-z0-9._~-]*$")
 # An exact semver version: MAJOR.MINOR.PATCH, optional -prerelease and +build.
 NPM_VERSION_RE = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)"
-                            r"(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$")
+                            r"(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$", re.ASCII)
 # (#190) A GitHub owner (user or organisation) and a repository name, as
 # GitHub allows them, and a full commit hash: exactly 40 lowercase hex
 # characters. A branch, tag or short hash could point at other code tomorrow.
@@ -156,15 +159,15 @@ def parse_spec(text: str) -> PackageSpec:
     if version == "latest":
         raise SpecError(f"{text!r}: 'latest' is not allowed; give the exact version to scan")
     if ecosystem == "pypi":
-        if not PYPI_NAME_RE.match(name):
+        if not PYPI_NAME_RE.fullmatch(name):
             raise SpecError(f"{text!r}: {name!r} is not a valid PyPI project name")
-        if not PYPI_VERSION_RE.match(version):
+        if not PYPI_VERSION_RE.fullmatch(version):
             raise SpecError(f"{text!r}: {version!r} is not an exact version "
                             "(ranges, wildcards and local versions are not allowed)")
     else:
-        if not NPM_NAME_RE.match(name) or len(name) > 214:
+        if not NPM_NAME_RE.fullmatch(name) or len(name) > 214:
             raise SpecError(f"{text!r}: {name!r} is not a valid npm package name")
-        if not NPM_VERSION_RE.match(version):
+        if not NPM_VERSION_RE.fullmatch(version):
             raise SpecError(f"{text!r}: {version!r} is not an exact version "
                             "(ranges like ^1.2.3, ~1.2, 1.x or >=1 are not allowed)")
     return PackageSpec(ecosystem, name, version)
@@ -176,10 +179,10 @@ def _parse_github(text: str, rest: str) -> PackageSpec:
     if not at or not name or not commit:
         raise SpecError(f"{text!r}: missing @<commit> (the full 40-character commit hash)")
     parts = name.split("/")
-    if (len(parts) != 2 or not GITHUB_OWNER_RE.match(parts[0])
-            or not GITHUB_REPO_RE.match(parts[1]) or parts[1] in (".", "..")):
+    if (len(parts) != 2 or not GITHUB_OWNER_RE.fullmatch(parts[0])
+            or not GITHUB_REPO_RE.fullmatch(parts[1]) or parts[1] in (".", "..")):
         raise SpecError(f"{text!r}: {name!r} is not a GitHub <owner>/<repo>")
-    if not COMMIT_RE.match(commit):
+    if not COMMIT_RE.fullmatch(commit):
         raise SpecError(f"{text!r}: {commit!r} is not a full commit hash (40 lowercase hex "
                         "characters); a branch, tag or short hash is not allowed")
     return PackageSpec("github", name, commit)
@@ -188,6 +191,25 @@ def _parse_github(text: str, rest: str) -> PackageSpec:
 # ---------------------------------------------------------------------------
 # Step 2: download on the host
 # ---------------------------------------------------------------------------
+
+@contextlib.contextmanager
+def only_scan_errors():
+    """(#258) Around the whole download step: a broken or hostile package's
+    metadata can fail in more ways than the code below names (a list where an
+    object belongs, nesting too deep, a bad entry_points.txt). All of them
+    are a ScanError, so the scan is INCOMPLETE with a report and a batch goes
+    on. A fault of this machine (a full disk, no memory) is not the
+    package's: a SandboxError, so a batch stops and scans it again later."""
+    try:
+        yield
+    except (ScanError, sandbox.SandboxError):
+        raise
+    except (OSError, MemoryError) as exc:
+        why = f": {exc.strerror}" if getattr(exc, "strerror", None) else ""
+        raise sandbox.SandboxError(f"the host failed during the download ({type(exc).__name__}{why})") from exc
+    except Exception as exc:
+        raise ScanError(f"the package's metadata can't be read ({type(exc).__name__}); not installed") from exc
+
 
 def download(spec: PackageSpec, folder: Path, multiarch: str,
              registry_dir: Path | None = None) -> Prepared:
@@ -410,7 +432,12 @@ def _console_scripts(wheel: Path) -> list[str]:
         parser.optionxform = str  # keep the script names' case
         with whl.open(names[0]) as data:
             parser.read_string(_read_member(data, names[0]).decode("utf-8"))
-    return sorted(parser["console_scripts"]) if parser.has_section("console_scripts") else []
+    scripts = sorted(parser["console_scripts"]) if parser.has_section("console_scripts") else []
+    for name in scripts:
+        if not is_script_name(name):
+            raise ScanError(f"refused script name in entry_points.txt: {name!r} is not a plain file name; "
+                            "not installed")
+    return scripts
 
 
 # The npm download container (#138). Its network is Docker's default bridge,
@@ -786,17 +813,37 @@ def _package_json_from_tarball(tarball: Path) -> dict:
 
 
 def _npm_bins(spec: PackageSpec, package_json: dict) -> dict[str, str]:
-    """package.json "bin": a string (named after the package) or {name: path}."""
+    """package.json "bin": a string (named after the package) or {name: path},
+    with the names checked (_package_bins, #240)."""
     return _package_bins(spec.name, package_json)
 
 
 def _package_bins(package_name: str, package_json: dict) -> dict[str, str]:
     """_npm_bins for a package known by its name only (#215: a git repository's
-    package.json name)."""
+    package.json name).
+
+    Each name becomes a file name, and is shown in the terminal and the
+    report, so it must be a plain one (#240). npm itself shortens a
+    "@scope/name" to "name", so that exact form is taken the same way; two
+    bins that end up with the same name are refused, because npm and
+    Sandglass could then start different files."""
     bins = package_json.get("bin") or {}
     if isinstance(bins, str):
-        return {package_name.split("/")[-1]: bins}
-    return {str(k): str(v) for k, v in bins.items()}
+        bins = {package_name.split("/")[-1]: bins}
+    if not isinstance(bins, dict):  # e.g. a list or a number
+        raise ScanError("package.json's bin is not a string or an object; not installed")
+    named = {}
+    for full_name, target in bins.items():
+        scope, slash, short = full_name.partition("/")
+        name = short if slash and scope.startswith("@") and is_script_name(scope[1:]) else full_name
+        if not is_script_name(name):
+            raise ScanError(f"refused bin name in package.json: {full_name!r} is not a plain file name; "
+                            "not installed")
+        if name in named:
+            raise ScanError(f"refused bin name in package.json: {full_name!r} is the same command as another "
+                            "one; not installed")
+        named[name] = str(target)
+    return named
 
 
 # ---------------------------------------------------------------------------
@@ -1060,6 +1107,11 @@ def python_requirements(pyproject: dict) -> list[str]:
 SCRIPT_NAME_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 
 
+def is_script_name(name: str) -> bool:
+    """A plain file name: for console scripts and npm bins alike (#240)."""
+    return bool(SCRIPT_NAME_RE.fullmatch(name)) and name not in (".", "..")
+
+
 def python_scripts(pyproject: dict) -> list[str]:
     """[project.scripts] names (the console scripts the build will make).
     Dynamic scripts, or a name that isn't a plain file name -> ScanError."""
@@ -1068,7 +1120,7 @@ def python_scripts(pyproject: dict) -> list[str]:
         raise ScanError("pyproject.toml's scripts are dynamic; v1 needs them listed; not installed")
     names = sorted(project.get("scripts") or {})
     for name in names:
-        if not SCRIPT_NAME_RE.match(name) or name in (".", ".."):
+        if not is_script_name(name):
             raise ScanError(f"script name {name!r} in pyproject.toml is not a plain file name; not installed")
     return names
 
@@ -1165,14 +1217,7 @@ def _prepare_npm_repo(spec: PackageSpec, folder: Path, tar: Path, multiarch: str
     package_json = _package_json_from_tar(tar)
     requirements = npm_requirements(package_json)
     name = package_json["name"]
-    if not isinstance(package_json.get("bin") or {}, (str, dict)):  # e.g. a list or a number
-        raise ScanError("package.json's bin is not a string or an object; not installed")
-    bins = _package_bins(name, package_json)
-    for bin_name in bins:  # each becomes a file name, and is shown in the terminal and the report
-        if not SCRIPT_NAME_RE.fullmatch(bin_name) or bin_name in (".", ".."):
-            raise ScanError(f"refused bin name in package.json: {bin_name!r} is not a plain file name; "
-                            "not installed")
-    entries = _npm_entries(name, bins)
+    entries = _npm_entries(name, _package_bins(name, package_json))
     project, files, labels, versions, not_downloaded = folder / "project", [tar], {}, {}, []
     if requirements:
         if registry_dir is not None and NPM_DOWNLOAD_REGISTRY is None:

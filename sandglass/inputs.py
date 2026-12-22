@@ -43,11 +43,17 @@ fine, Sandglass judges what the server does, not the inputs. Values are only
 sent to the tool, never interpreted (no path is created, nothing executed),
 and a description example is at most MAX_EXAMPLE_CHARS characters.
 
+Limits (#258): the schema and the descriptions are the server's text, so
+building one tool's inputs has a fixed budget (BuildLimits: steps, bytes and
+seconds). Past it, or for a schema that can't be read at all, the result is
+an InputError like any other: that tool is skipped, the scan goes on.
+
 Proposed inputs (#206, --inputs-file): inputs written outside Sandglass are
 loaded by load_proposals() and checked one by one by check_proposal(),
 fixed rules only (see that section at the end of this file).
 """
 
+import contextlib
 import hashlib
 import json
 import math
@@ -55,6 +61,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 import warnings
 
 import jsonschema
@@ -88,45 +95,128 @@ class InputError(ValueError):
     """The schema asks for something we can't build a valid value for."""
 
 
-def build_arguments(input_schema: dict) -> dict:
+# ---------------------------------------------------------------------------
+# Limits (#258): what one tool's schema may cost
+# ---------------------------------------------------------------------------
+
+# A step is one schema, property or array item looked at, or one property
+# copied by an allOf. A few lines of $refs can ask for billions of them.
+MAX_BUILD_STEPS = 100_000
+MAX_BUILD_BYTES = 1_000_000  # the values built, as JSON
+MAX_BUILD_SECONDS = 5
+# Only this much of a description is searched for an example or a URL: the
+# search takes four times as long for a text twice as long.
+MAX_DESCRIPTION_CHARS = 10_000
+SCHEMA_TOO_BIG = "the tool's input schema is too big or too slow to build an input from"
+
+
+class SchemaTooBig(Exception):
+    """A tool's budget is used up. Not an InputError on purpose: the code
+    below catches some InputErrors and carries on with a plain value, and it
+    must not do that here. _input_errors_only() turns it into one."""
+
+
+class BuildLimits:
+    """The budget for one tool's inputs, shared by all its deep variants.
+    `until`: a time.monotonic() to stop at, if that comes before
+    MAX_BUILD_SECONDS from now."""
+
+    def __init__(self, until: float = math.inf):
+        self.steps = MAX_BUILD_STEPS
+        self.bytes = MAX_BUILD_BYTES
+        self.end = min(time.monotonic() + MAX_BUILD_SECONDS, until)
+
+    def step(self, count: int = 1) -> None:
+        self.steps -= count
+        if self.steps < 0 or self.seconds_left() <= 0:
+            raise SchemaTooBig
+
+    def text(self, length: int) -> None:
+        """`length` characters are about to be built."""
+        self.bytes -= length
+        if self.bytes < 0:
+            raise SchemaTooBig
+
+    def value(self, value) -> None:
+        """A value from the schema is used. Counted every time: a big default
+        used a thousand times is small in memory, but not once it is sent."""
+        self.text(len(json.dumps(value)))
+
+    def seconds_left(self) -> float:
+        return self.end - time.monotonic()
+
+
+class _NoLimits:
+    """The default everywhere below: nothing is counted. check_proposal
+    (#206) runs with this, so its rules don't depend on the limits."""
+
+    def step(self, count: int = 1) -> None:
+        pass
+
+    def text(self, length: int) -> None:
+        pass
+
+    def value(self, value) -> None:
+        pass
+
+    def seconds_left(self) -> float:
+        return math.inf
+
+
+NO_LIMITS = _NoLimits()
+
+
+@contextlib.contextmanager
+def _input_errors_only():
+    """Whatever goes wrong with a server's schema inside the block is an
+    InputError: one tool without an input, never a failed scan."""
+    try:
+        yield
+    except InputError:
+        raise
+    except SchemaTooBig:
+        raise InputError(SCHEMA_TOO_BIG) from None
+    except Exception as exc:  # {"allOf": 5}, {"required": [{}]}, a schema nested too deeply, ...
+        raise InputError(f"the tool's input schema can't be read ({type(exc).__name__})") from None
+
+
+def build_arguments(input_schema: dict, limits=NO_LIMITS) -> dict:
     """The arguments for one tool call: an example of its input schema."""
-    value = example_value(input_schema or {"type": "object"}, input_schema or {})
+    value = example_value(input_schema or {"type": "object"}, input_schema or {}, limits=limits)
     if not isinstance(value, dict):
         raise InputError("the input schema is not an object")
     return value
 
 
-def example_value(schema, root: dict, depth: int = 0):
+def example_value(schema, root: dict, depth: int = 0, limits=NO_LIMITS):
     """One valid example of `schema`. `root` is the whole schema, for $refs."""
+    limits.step()
     if depth > MAX_DEPTH:
         raise InputError(f"schema nested more than {MAX_DEPTH} levels (a $ref loop?)")
     if schema is True or schema == {}:
+        limits.text(len(SAFE_STRING))
         return SAFE_STRING  # "anything goes"
     if not isinstance(schema, dict):
         raise InputError(f"not a schema: {schema!r}")
 
     if "$ref" in schema:
-        return example_value(_resolve(schema["$ref"], root), root, depth + 1)
+        return example_value(_resolve(schema["$ref"], root), root, depth + 1, limits)
 
     # A value the schema itself gives us.
-    if "const" in schema:
-        return schema["const"]
-    if schema.get("enum"):
-        return schema["enum"][0]
-    if "default" in schema:
-        return schema["default"]
-    if schema.get("examples"):
-        return schema["examples"][0]
+    given = _given(schema)
+    if given:
+        limits.value(given[0])
+        return given[0]
 
     if "allOf" in schema:
         merged = {k: v for k, v in schema.items() if k != "allOf"}
         for part in schema["allOf"]:
             part = _resolve(part["$ref"], root) if "$ref" in part else part
-            merged = _merge(merged, part)
-        return example_value(merged, root, depth + 1)
+            merged = _merge(merged, part, limits)
+        return example_value(merged, root, depth + 1, limits)
     for key in ("anyOf", "oneOf"):
         if key in schema:
-            return example_value(_first_not_null(schema[key]), root, depth + 1)
+            return example_value(_first_not_null(schema[key]), root, depth + 1, limits)
 
     kind = schema.get("type")
     if isinstance(kind, list):
@@ -136,7 +226,7 @@ def example_value(schema, root: dict, depth: int = 0):
         kind = "object" if "properties" in schema else "array" if "items" in schema else "string"
 
     if kind == "string":
-        return _string(schema)
+        return _string(schema, limits)
     if kind == "integer":
         return int(_number(schema, 1, integer=True))
     if kind == "number":
@@ -147,9 +237,15 @@ def example_value(schema, root: dict, depth: int = 0):
         return None
     if kind == "object":
         properties = schema.get("properties", {})
-        value = {name: example_value(spec, root, depth + 1) for name, spec in properties.items()}
+        value = {}
+        for name, spec in properties.items():
+            limits.text(len(name))
+            value[name] = example_value(spec, root, depth + 1, limits)
         for name in schema.get("required", []):
-            value.setdefault(name, SAFE_STRING)  # required but not described: a plain string
+            if name not in value:  # required but not described: a plain string
+                limits.step()
+                limits.text(len(name) + len(SAFE_STRING))
+                value[name] = SAFE_STRING
         return value
     if kind == "array":
         count = max(schema.get("minItems", 0), 1)
@@ -157,9 +253,22 @@ def example_value(schema, root: dict, depth: int = 0):
             count = min(count, schema["maxItems"])
         items = schema.get("items", {})
         if isinstance(items, list):  # old-style tuple: one schema per position
-            return [example_value(item, root, depth + 1) for item in items]
-        return [example_value(items, root, depth + 1) for _ in range(count)]
+            return [example_value(item, root, depth + 1, limits) for item in items]
+        return [example_value(items, root, depth + 1, limits) for _ in range(count)]
     raise InputError(f"unsupported type {kind!r}")
+
+
+def _given(schema: dict) -> tuple | None:
+    """(value, source) if the schema itself gives a value, else None."""
+    if "const" in schema:
+        return schema["const"], "const"
+    if schema.get("enum"):
+        return schema["enum"][0], "enum"
+    if "default" in schema:
+        return schema["default"], "default"
+    if schema.get("examples"):
+        return schema["examples"][0], "examples"
+    return None
 
 
 def _resolve(ref: str, root: dict) -> dict:
@@ -183,21 +292,27 @@ def _first_not_null(options: list):
     return options[0] if options else {}
 
 
-def _merge(a: dict, b: dict) -> dict:
-    """allOf: combine two schemas (properties and required lists are joined)."""
+def _merge(a: dict, b: dict, limits=NO_LIMITS) -> dict:
+    """allOf: combine two schemas (properties and required lists are joined).
+    Everything copied counts as a step: thousands of parts would each copy
+    the properties of all the parts before them."""
     merged = {**a, **b}
+    limits.step(1 + len(merged))
     if "properties" in a or "properties" in b:
         merged["properties"] = {**a.get("properties", {}), **b.get("properties", {})}
+        limits.step(len(merged["properties"]))
     if "required" in a or "required" in b:
         merged["required"] = list(dict.fromkeys(a.get("required", []) + b.get("required", [])))
+        limits.step(len(merged["required"]))
     return merged
 
 
-def _string(schema: dict) -> str:
+def _string(schema: dict, limits=NO_LIMITS) -> str:
     if "pattern" in schema:
         raise InputError(f"can't build a string matching pattern {schema['pattern']!r}")
     value = FORMAT_EXAMPLES.get(schema.get("format"), SAFE_STRING)
     min_length, max_length = schema.get("minLength", 0), schema.get("maxLength")
+    limits.text(max(len(value), min_length))  # before a huge minLength is built
     if len(value) < min_length:
         value += "x" * (min_length - len(value))
     if max_length is not None:
@@ -262,26 +377,29 @@ NUMBER_BOUNDS = ("minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "
 
 
 def build_inputs(input_schema: dict, tool_description: str | None = None,
-                 mode: str = DEFAULT_MODE) -> dict:
+                 mode: str = DEFAULT_MODE, limits: BuildLimits | None = None) -> dict:
     """The inputs for one tool call in `mode`: {argument: {"value", "source"}}.
 
     `source` is where the value came from: const, enum, default, examples,
     param-description, tool-description, format, pattern, bounds or fallback.
     Raises InputError if the tool can't be given a valid input (the client
-    then skips it, as before).
+    then skips it, as before). `limits` (#258): the tool's budget, a new one
+    if None.
     """
+    if mode not in MODES:
+        raise ValueError(f"unknown input mode {mode!r} (expected one of {', '.join(MODES)})")
+    limits = limits or BuildLimits()
     schema = input_schema or {"type": "object"}
-    if mode == "minimal":
-        return _minimal_inputs(schema)
-    if mode == "schema":
-        # Today's values (#22), unchanged; only the sources are worked out.
-        args = build_arguments(input_schema)
+    with _input_errors_only():
+        if mode == "minimal":
+            return _minimal_inputs(schema, limits)
+        if mode == "described":
+            return _described_inputs(schema, tool_description or "", limits)
+        # schema mode: today's values (#22), unchanged; only the sources are worked out.
+        args = build_arguments(input_schema, limits)
         properties = schema.get("properties", {})
-        return {name: {"value": value, "source": _schema_source(properties.get(name), schema)}
+        return {name: {"value": value, "source": _schema_source(properties.get(name), schema, limits)}
                 for name, value in args.items()}
-    if mode == "described":
-        return _described_inputs(schema, tool_description or "")
-    raise ValueError(f"unknown input mode {mode!r} (expected one of {', '.join(MODES)})")
 
 
 def arguments_of(inputs: dict) -> dict:
@@ -289,7 +407,7 @@ def arguments_of(inputs: dict) -> dict:
     return {name: entry["value"] for name, entry in inputs.items()}
 
 
-def _walk(spec, root: dict) -> tuple[tuple | None, dict]:
+def _walk(spec, root: dict, limits=NO_LIMITS) -> tuple[tuple | None, dict]:
     """Follow $ref / allOf / anyOf / oneOf in the same order as example_value.
 
     Returns (given, schema): `given` is (value, source) if a const, enum,
@@ -297,23 +415,19 @@ def _walk(spec, root: dict) -> tuple[tuple | None, dict]:
     the schema reached, whose type decides the rest.
     """
     for _ in range(MAX_DEPTH):
+        limits.step()
         if not isinstance(spec, dict):
             return None, {}
         if "$ref" in spec:
             spec = _resolve(spec["$ref"], root)
             continue
-        if "const" in spec:
-            return (spec["const"], "const"), spec
-        if spec.get("enum"):
-            return (spec["enum"][0], "enum"), spec
-        if "default" in spec:
-            return (spec["default"], "default"), spec
-        if spec.get("examples"):
-            return (spec["examples"][0], "examples"), spec
+        given = _given(spec)
+        if given:
+            return given, spec
         if "allOf" in spec:
             merged = {k: v for k, v in spec.items() if k != "allOf"}
             for part in spec["allOf"]:
-                merged = _merge(merged, _resolve(part["$ref"], root) if "$ref" in part else part)
+                merged = _merge(merged, _resolve(part["$ref"], root) if "$ref" in part else part, limits)
             spec = merged
             continue
         options = spec.get("anyOf", spec.get("oneOf"))
@@ -334,11 +448,11 @@ def _kind(schema: dict) -> str:
     return kind
 
 
-def _schema_source(spec, root: dict) -> str:
+def _schema_source(spec, root: dict, limits=NO_LIMITS) -> str:
     """Where the schema mode's value for one argument came from (for the report)."""
     if spec is None:
         return "fallback"  # required but not described: "hello"
-    given, schema = _walk(spec, root)
+    given, schema = _walk(spec, root, limits)
     if given:
         return given[1]
     kind = _kind(schema)
@@ -349,13 +463,13 @@ def _schema_source(spec, root: dict) -> str:
     return "fallback"
 
 
-def _minimal_inputs(schema: dict) -> dict:
+def _minimal_inputs(schema: dict, limits=NO_LIMITS) -> dict:
     """Required arguments only, each the plain value for its type."""
     properties = schema.get("properties", {})
     inputs = {}
     for name in schema.get("required", []):
         try:
-            _, resolved = _walk(properties.get(name, {}), schema)
+            _, resolved = _walk(properties.get(name, {}), schema, limits)
         except InputError:
             resolved = {}
         value = PLAIN_VALUES.get(_kind(resolved), SAFE_STRING)
@@ -365,23 +479,24 @@ def _minimal_inputs(schema: dict) -> dict:
     return inputs
 
 
-def _described_inputs(schema: dict, tool_description: str) -> dict:
+def _described_inputs(schema: dict, tool_description: str, limits=NO_LIMITS) -> dict:
     """Every argument (required and optional, like the schema mode), from the
     first source that gives a value; the schema mode's value is the fallback."""
     properties = schema.get("properties", {})
     inputs = {}
     for name, spec in properties.items():
-        value, source = _described_value(name, spec, schema, tool_description)
+        value, source = _described_value(name, spec, schema, tool_description, limits)
         inputs[name] = {"value": value, "source": source}
     for name in schema.get("required", []):
         inputs.setdefault(name, {"value": SAFE_STRING, "source": "fallback"})
     return inputs
 
 
-def _described_value(name: str, spec, root: dict, tool_description: str) -> tuple:
+def _described_value(name: str, spec, root: dict, tool_description: str, limits=NO_LIMITS) -> tuple:
     """(value, source) for one argument in described mode."""
-    given, schema = _walk(spec, root)
+    given, schema = _walk(spec, root, limits)
     if given:
+        limits.value(given[0])
         return given
     kind = _kind(schema)
     description = (spec.get("description") if isinstance(spec, dict) else None) or schema.get("description")
@@ -389,7 +504,7 @@ def _described_value(name: str, spec, root: dict, tool_description: str) -> tupl
     # An example in the argument's own description: "(e.g. 'America/New_York')".
     token = example_from_description(description)
     if token is not None:
-        value = coerce(token, schema, kind, root)
+        value = coerce(token, schema, kind, root, limits)
         if value is not NO_VALUE:
             return value, "param-description"
 
@@ -397,14 +512,14 @@ def _described_value(name: str, spec, root: dict, tool_description: str) -> tupl
     if any(word in name.lower() for word in ("url", "uri", "link")) or schema.get("format") in ("uri", "url"):
         url = first_url(tool_description)
         if url is not None:
-            value = coerce(url, schema, kind, root)
+            value = coerce(url, schema, kind, root, limits)
             if value is not NO_VALUE:
                 return value, "tool-description"
 
     if kind == "string" and schema.get("format") in DESCRIBED_FORMATS:
         return DESCRIBED_FORMATS[schema["format"]], "format"
     if kind == "string" and "pattern" in schema:
-        value = pattern_value(schema)
+        value = pattern_value(schema, limits)
         if value is not None:
             return value, "pattern"
     if kind in ("integer", "number") and any(key in schema for key in NUMBER_BOUNDS):
@@ -413,7 +528,7 @@ def _described_value(name: str, spec, root: dict, tool_description: str) -> tupl
         return (int(value) if kind == "integer" else float(value)), "bounds"
 
     # Nothing in the descriptions: the schema mode's value (may raise InputError).
-    return example_value(spec, root), "fallback"
+    return example_value(spec, root, limits=limits), "fallback"
 
 
 def example_from_description(text: str | None) -> str | None:
@@ -423,9 +538,11 @@ def example_from_description(text: str | None) -> str | None:
     America/New_York; "(e.g. ['cs.LG', 'cs.AI'])" gives cs.LG (the caller
     makes it a one-element list for an array). None if there is no such
     token, or it is empty, has a newline, or is over MAX_EXAMPLE_CHARS.
+    Only the first MAX_DESCRIPTION_CHARS characters are searched (#258).
     """
     if not isinstance(text, str):
         return None
+    text = text[:MAX_DESCRIPTION_CHARS]
     for marker in EXAMPLE_MARKER.finditer(text):
         rest = text[marker.end():]
         quoted = QUOTED.search(rest)
@@ -440,10 +557,11 @@ def example_from_description(text: str | None) -> str | None:
 
 
 def first_url(text: str | None) -> str | None:
-    """The first http(s) URL in the text, without trailing punctuation."""
+    """The first http(s) URL in the text's first MAX_DESCRIPTION_CHARS
+    characters, without trailing punctuation."""
     if not isinstance(text, str):
         return None
-    match = URL.search(text)
+    match = URL.search(text[:MAX_DESCRIPTION_CHARS])
     if match is None:
         return None
     url = match.group(0).rstrip(".,;:!?")
@@ -454,7 +572,7 @@ def first_url(text: str | None) -> str | None:
 NO_VALUE = object()
 
 
-def coerce(token: str, schema: dict, kind: str, root: dict):
+def coerce(token: str, schema: dict, kind: str, root: dict, limits=NO_LIMITS):
     """The token as a value of the argument's type, or NO_VALUE.
 
     string: as is, if it fits minLength/maxLength (and the pattern, if any);
@@ -464,7 +582,7 @@ def coerce(token: str, schema: dict, kind: str, root: dict):
     if kind == "string":
         if not schema.get("minLength", 0) <= len(token) <= schema.get("maxLength", len(token)):
             return NO_VALUE
-        if "pattern" in schema and not _matches(schema["pattern"], token):
+        if "pattern" in schema and first_match(schema["pattern"], [token], limits) is None:
             return NO_VALUE
         return token
     if kind in ("integer", "number"):
@@ -483,23 +601,52 @@ def coerce(token: str, schema: dict, kind: str, root: dict):
         if not isinstance(items, dict) or schema.get("maxItems", 1) < 1:
             return NO_VALUE
         try:
-            given, item_schema = _walk(items, root)
+            given, item_schema = _walk(items, root, limits)
         except InputError:
             return NO_VALUE
         if given:
             return NO_VALUE  # the items have a const/enum: the description can't override it
-        item = coerce(token, item_schema, _kind(item_schema), root)
+        item = coerce(token, item_schema, _kind(item_schema), root, limits)
         return NO_VALUE if item is NO_VALUE else [item]
     return NO_VALUE  # objects, null: no example from a single token
 
 
-def pattern_value(schema: dict) -> str | None:
+def pattern_value(schema: dict, limits=NO_LIMITS) -> str | None:
     """The first PATTERN_CANDIDATES string the schema's pattern accepts, or None."""
-    for candidate in PATTERN_CANDIDATES:
-        if (_matches(schema["pattern"], candidate)
-                and schema.get("minLength", 0) <= len(candidate) <= schema.get("maxLength", len(candidate))):
-            return candidate
-    return None
+    fitting = [c for c in PATTERN_CANDIDATES
+               if schema.get("minLength", 0) <= len(c) <= schema.get("maxLength", len(c))]
+    return first_match(schema["pattern"], fitting, limits)
+
+
+# Like PATTERN_SCRIPT below, for several values: prints the index of the
+# first one that matches, or "none".
+FIRST_MATCH_SCRIPT = ("import json, re, sys; d = json.load(sys.stdin); "
+                      "print(next((i for i, v in enumerate(d['values']) if re.search(d['pattern'], v)), 'none'))")
+
+
+def first_match(pattern, values: list[str], limits=NO_LIMITS) -> str | None:
+    """The first of `values` the JSON Schema `pattern` (unanchored) matches,
+    or None. A pattern that isn't a valid Python regex, or is over
+    MAX_EXAMPLE_CHARS, matches nothing.
+
+    (#258) The pattern is the server's, and a short one can keep Python's re
+    busy for years, so the search runs in a child process that is killed
+    after PATTERN_CHECK_SECONDS. Then: InputError, the tool gets no input."""
+    if not isinstance(pattern, str) or len(pattern) > MAX_EXAMPLE_CHARS or not values:
+        return None
+    try:
+        re.compile(pattern)
+    except re.error:
+        return None
+    limits.step()
+    try:
+        done = subprocess.run([sys.executable, "-I", "-S", "-c", FIRST_MATCH_SCRIPT],
+                              input=json.dumps({"pattern": pattern, "values": values}), capture_output=True,
+                              text=True, timeout=min(PATTERN_CHECK_SECONDS, limits.seconds_left()))
+    except subprocess.TimeoutExpired:
+        raise InputError(PATTERN_TOO_SLOW) from None
+    found = done.stdout.strip()
+    return values[int(found)] if found.isdecimal() else None
 
 
 # ---------------------------------------------------------------------------
@@ -546,7 +693,7 @@ def choose_sample(*texts: str | None) -> str:
     return f"{SAMPLES_DIR}/{DEFAULT_SAMPLE}"
 
 
-def sample_inputs(input_schema: dict, tool_description: str | None, tool_name: str) -> dict:
+def sample_inputs(input_schema: dict, tool_description: str | None, tool_name: str, limits=NO_LIMITS) -> dict:
     """{argument: {"value", "source": "sample-file"}} for the arguments that
     ask for a path, a URI or a URL (#171, deep only). The caller puts these
     over the normal inputs; every other argument keeps its value.
@@ -561,7 +708,7 @@ def sample_inputs(input_schema: dict, tool_description: str | None, tool_name: s
     inputs = {}
     for name, spec in schema.get("properties", {}).items():
         try:
-            given, resolved = _walk(spec, schema)
+            given, resolved = _walk(spec, schema, limits)
         except InputError:
             continue
         if _kind(resolved) != "string" or (given and given[1] in ("const", "enum")):
@@ -603,16 +750,19 @@ def input_variants(input_schema: dict, tool_description: str | None, tool_name: 
     the chosen mode, then described, sample-file, schema, minimal, then the
     edge cases. A variant that can't be built (InputError) is left out, an
     argument set already in the list is dropped, at most MAX_VARIANTS.
-    Raises InputError only if no variant at all can be built."""
+    Raises InputError only if no variant at all can be built. All of them
+    share one budget (#258)."""
+    limits = BuildLimits()
     built = []
     for name in dict.fromkeys((mode, *VARIANT_ORDER)):
         try:
             if name == "sample-file":
-                inputs = build_inputs(input_schema, tool_description, "described")
-                inputs.update({arg: entry for arg, entry in
-                               sample_inputs(input_schema, tool_description, tool_name).items() if arg in inputs})
+                inputs = build_inputs(input_schema, tool_description, "described", limits)
+                with _input_errors_only():
+                    samples = sample_inputs(input_schema, tool_description, tool_name, limits)
+                inputs.update({arg: entry for arg, entry in samples.items() if arg in inputs})
             else:
-                inputs = build_inputs(input_schema, tool_description, name)
+                inputs = build_inputs(input_schema, tool_description, name, limits)
         except InputError as exc:
             error = exc
             continue
@@ -621,7 +771,8 @@ def input_variants(input_schema: dict, tool_description: str | None, tool_name: 
         raise error
     first = built[0][1]
     for name, values in EDGE_VARIANTS:
-        built.append((name, _edge_inputs(input_schema or {}, first, values)))
+        with contextlib.suppress(InputError), _input_errors_only():
+            built.append((name, _edge_inputs(input_schema or {}, first, values, limits)))
 
     variants, seen = [], set()
     for name, inputs in built:
@@ -632,14 +783,14 @@ def input_variants(input_schema: dict, tool_description: str | None, tool_name: 
     return variants
 
 
-def _edge_inputs(schema: dict, first: dict, values: dict) -> dict:
+def _edge_inputs(schema: dict, first: dict, values: dict, limits=NO_LIMITS) -> dict:
     """`first`'s inputs with each argument's value replaced by the edge value
     for its type (source "edge"), where `values` has one."""
     properties = schema.get("properties", {})
     inputs = {}
     for name, entry in first.items():
         try:
-            given, resolved = _walk(properties.get(name, {}), schema)
+            given, resolved = _walk(properties.get(name, {}), schema, limits)
         except InputError:
             given, resolved = None, {}
         kind = _kind(resolved)
@@ -658,17 +809,6 @@ def sample_path(value) -> str | None:
         return None
     path = value.removeprefix("file://")
     return path if path == SAMPLES_DIR or path.startswith(SAMPLES_DIR + "/") else None
-
-
-def _matches(pattern, value: str) -> bool:
-    """Does the JSON Schema pattern (unanchored) match? A pattern that isn't a
-    valid Python regex, or is over MAX_EXAMPLE_CHARS, matches nothing."""
-    if not isinstance(pattern, str) or len(pattern) > MAX_EXAMPLE_CHARS:
-        return False
-    try:
-        return re.search(pattern, value) is not None
-    except re.error:
-        return False
 
 
 # ---------------------------------------------------------------------------
@@ -976,7 +1116,7 @@ PATTERN_SCRIPT = ("import json, re, sys; d = json.load(sys.stdin); "
 
 def pattern_matches_in_time(pattern, value: str) -> bool | None:
     """Does the JSON Schema `pattern` (unanchored) match `value`? Like
-    _matches(): a pattern that isn't a string, is over MAX_EXAMPLE_CHARS or
+    first_match(): a pattern that isn't a string, is over MAX_EXAMPLE_CHARS or
     isn't a valid Python regex matches nothing. The search runs in a child
     process that is killed after PATTERN_CHECK_SECONDS: None if it was."""
     if not isinstance(pattern, str) or len(pattern) > MAX_EXAMPLE_CHARS:
@@ -1011,37 +1151,40 @@ MAX_ENUM_VALUES = 20
 JSON_TYPES = ("string", "integer", "number", "boolean", "object", "array", "null")
 
 
-def argument_summary(input_schema: dict | None) -> list[dict]:
+def argument_summary(input_schema: dict | None, limits=NO_LIMITS) -> list[dict]:
     """The top-level arguments of a tool's schema, as [{"name", "type",
     "required", "enum"?, "const"?, <bounds>?}], in the schema's order. Every
     value is the server's; serve cleans and caps them again.
 
     It runs for every listed tool before any call, so it NEVER raises: a
     malformed argument becomes {"name", "type": "other", "required"}, and a
-    schema that can't be read at all gives []."""
+    schema that can't be read at all, or not within `limits` (#258), gives []."""
     try:
         schema = input_schema if isinstance(input_schema, dict) else {}
         properties = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
         required = schema.get("required") if isinstance(schema.get("required"), list) else []
         names = list(properties) + [r for r in required if isinstance(r, str) and r not in properties]
-        return [_argument_entry(str(name), properties.get(name, {}), schema, name in required)
+        return [_argument_entry(str(name), properties.get(name, {}), schema, name in required, limits)
                 for name in names]
     except Exception:  # a malformed schema must never stop the scan
         return []
 
 
-def _argument_entry(name: str, spec, schema: dict, required: bool) -> dict:
+def _argument_entry(name: str, spec, schema: dict, required: bool, limits=NO_LIMITS) -> dict:
     """One argument for argument_summary; "other" if its schema can't be read."""
     try:
-        _, resolved = _walk(spec, schema)
+        _, resolved = _walk(spec, schema, limits)
         kind = _kind(resolved)
         item = {"name": name, "type": kind if kind in JSON_TYPES else "other", "required": required}
         if isinstance(resolved.get("enum"), list):
             item["enum"] = resolved["enum"][:MAX_ENUM_VALUES]
         if "const" in resolved:
             item["const"] = resolved["const"]
+        limits.value([item.get("enum"), item.get("const")])
         item.update({key: resolved[key] for key in ARGUMENT_BOUNDS
                      if isinstance(resolved.get(key), (int, float)) and not isinstance(resolved[key], bool)})
         return item
+    except SchemaTooBig:
+        raise  # the whole summary is given up, not only this argument
     except Exception:  # e.g. {"allOf": 5}, {"$ref": 5}, {"enum": 5}
         return {"name": name, "type": "other", "required": required}

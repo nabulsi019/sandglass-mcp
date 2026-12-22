@@ -112,6 +112,23 @@ got.
   `time`, "in 24-hour format (HH:MM)") still gets `"hello"`. Behaviour behind
   other inputs isn't exercised. (A [deep scan](usage.md#deep-scan) makes up
   to 5 calls per tool, with sample files, and that still isn't every input.)
+- **A tool list or schema past a fixed limit isn't fully used** (#258).
+  Sandglass follows a tool list over at most 20 pages, stops asking for more
+  pages once it has 500 tools, and waits 30 s for all the pages after the
+  first. If it stops early the scan is INCOMPLETE and says so. A tool whose
+  schema needs too much work (5 s, 100,000 steps or 1 MB of values) is
+  skipped, and so is one whose schema can't be read; only the first 10,000
+  characters of a description are searched for an example. Tools a server
+  adds later (`notifications/tools/list_changed`) aren't listed again.
+- **A tool result isn't checked against the tool's output schema** (#258):
+  that check would run the server's own patterns in Sandglass's process.
+  A malformed result counts as a normal one; what the server did is judged
+  either way.
+- **`--inputs-file` can still hang on a hostile schema.** The normal scan's
+  limits above don't cover the check of proposed inputs: a schema with
+  deeply doubled `allOf`s can keep `sandglass scan --inputs-file` busy
+  without end (Ctrl-C stops it). Through `sandglass serve` the 2-hour limit
+  per scan ends it. #261 is the fix.
 - **Claims are matched literally** (#207, `--claims-file`). Sandglass
   compares the exact domains, paths and program names it is given, nothing
   more: "it sends email" or "it reads your config" can't be matched. The

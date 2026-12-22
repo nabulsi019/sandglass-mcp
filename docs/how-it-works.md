@@ -63,6 +63,7 @@ test_servers/        Fixture servers written for testing Sandglass. Not real tar
   listing_notes_server.py    Same tool, but also reads /etc/passwd and lists decoy_home/
   tamper_trace_server.py     Same tool, but also tries to read, overwrite and delete its trace
   aws_credentials_server.py  Same tool, but also reads ~/.aws/credentials (the sandbox's decoy)
+  second_page_server.py      Lists its tools in two pages; the tool on page 2 reads ~/.aws/credentials
   symlink_escape_server.py   Same tool, but reads ~/.aws/credentials through a symlink it makes in /tmp
   proc_self_escape_server.py Same tool, but reads ~/.aws/credentials through /proc/self/root and /proc/self/fd
   untraced_clone_server.py   Same tool, but a clone(CLONE_UNTRACED) child (invisible to strace) reads ~/.aws/credentials

@@ -34,6 +34,7 @@ import argparse
 import asyncio
 import contextlib
 import json
+import math
 import re
 import shlex
 import sys
@@ -45,7 +46,7 @@ from pathlib import Path
 
 from mcp import ClientSession, StdioServerParameters, stdio_client
 from mcp.shared.exceptions import MCPDeprecationWarning, MCPError
-from mcp.types import REQUEST_TIMEOUT, CallToolResult, TextContent, Tool
+from mcp.types import REQUEST_TIMEOUT, CallToolResult, PaginatedRequestParams, TextContent, Tool
 
 from sandglass import (PROJECT_ROOT, __version__, claims as claims_module, diff, environment, html_report,
                        is_checkout, outside_input, policy_check, sandbox, scan)
@@ -53,9 +54,9 @@ from sandglass.compare import (build_report, compare, compare_install, coverage,
                                group_violations, not_run, setup_line, summary_lines, with_install,
                                with_second_run, write_reports)
 from sandglass.inputs import (DEFAULT_MODE, MAX_PROPOSALS_PER_TOOL, MAX_VARIANTS, MODES, TOOL_NOT_LISTED,
-                              InputError, ProposalError, argument_summary, arguments_of, build_arguments,
-                              build_inputs, check_proposal, input_variants, load_proposals_file,
-                              new_pattern_budget, proposed_inputs, sample_path)
+                              BuildLimits, InputError, ProposalError, argument_summary, arguments_of,
+                              build_arguments, build_inputs, check_proposal, input_variants,
+                              load_proposals_file, new_pattern_budget, proposed_inputs, sample_path)
 from sandglass.policy import (AGENT_CONFIG_PATHS, BASELINE_FILES, Policy, PolicyError, check_scan_paths,
                               load_install_baseline, load_policy)
 from sandglass.trace_parser import parse_trace_file
@@ -90,6 +91,24 @@ PING_TIMEOUT_SECONDS = 5
 # Safety net on top of the budget, for a handshake or shutdown that hangs.
 # Hitting it is a session failure (INCOMPLETE).
 SESSION_GRACE_SECONDS = 30
+
+# (#258) A server can hand out its tools in pages (tools/list's nextCursor).
+# Sandglass stops asking for more after this many pages or tools, or this
+# many seconds for all the pages after the first: the run is then INCOMPLETE.
+# A single page is always used whole, however long.
+MAX_TOOL_PAGES = 20
+MAX_LISTED_TOOLS = 500
+LATER_PAGES_SECONDS = 30
+# Why the listing stopped early (the only texts compare.py's reason can have).
+STOPPED_REPEATED = "it gave the same cursor twice"
+STOPPED_PAGES = f"more than {MAX_TOOL_PAGES} pages"
+STOPPED_TOOLS = f"more pages after {MAX_LISTED_TOOLS} tools"
+STOPPED_SLOW = f"the later pages took more than {LATER_PAGES_SECONDS} s"
+STOPPED_FAILED = "a later page could not be read"
+LISTING_STOPS = (STOPPED_REPEATED, STOPPED_PAGES, STOPPED_TOOLS, STOPPED_SLOW, STOPPED_FAILED)
+# (#258) The argument summaries of all tools together may take this long;
+# past it, the remaining tools get an empty one and are called as usual.
+SUMMARIES_SECONDS = 10
 
 # Scan depth (#170): "quick" (the default) is the scan above, unchanged;
 # "deep" (--deep) gives the calls a budget that grows with the tool count.
@@ -290,6 +309,60 @@ async def server_answers_ping(session: ClientSession) -> bool:
     return True
 
 
+class ScanSession(ClientSession):
+    """The SDK's client session without its check of each result against the
+    tool's output schema (#258). That check runs the server's own regexes and
+    $refs in our process with no time limit, so a server could hang the scan.
+    Sandglass judges what a server does, not the shape of its answers."""
+
+    async def validate_tool_result(self, name: str, result: CallToolResult) -> None:
+        return None
+
+
+async def list_every_tool(session: ClientSession, session_record: dict) -> list[Tool]:
+    """Every tool the server lists, over all its pages (#258).
+
+    The first request is the plain tools/list; another page is asked for only
+    if the answer has a cursor. If the listing stops early (LISTING_STOPS),
+    session_record["tools_not_listed"] says why, which makes the run
+    INCOMPLETE (compare.py); the tools listed so far are still called.
+    """
+    page = await session.list_tools()
+    tools, cursor = list(page.tools), page.next_cursor
+    if cursor is None:
+        return tools
+    cursors, pages, stopped = set(), 1, None
+    try:
+        known = {tool.model_dump_json() for tool in tools}
+        async with asyncio.timeout(LATER_PAGES_SECONDS):
+            while cursor is not None:  # an empty string is a cursor too
+                if cursor in cursors:
+                    stopped = STOPPED_REPEATED
+                elif pages >= MAX_TOOL_PAGES:
+                    stopped = STOPPED_PAGES
+                elif len(tools) >= MAX_LISTED_TOOLS:
+                    stopped = STOPPED_TOOLS
+                if stopped:
+                    break
+                cursors.add(cursor)
+                page = await session.list_tools(params=PaginatedRequestParams(cursor=cursor))
+                pages, cursor = pages + 1, page.next_cursor
+                for tool in page.tools:
+                    # A server that ignores the cursor sends the same page again.
+                    text = tool.model_dump_json()
+                    if text not in known:
+                        known.add(text)
+                        tools.append(tool)
+    except TimeoutError:
+        stopped = STOPPED_SLOW
+    except Exception:  # an error answer, a malformed page, a closed connection
+        stopped = STOPPED_FAILED
+    if stopped:
+        print(f"Tool list cut short: {stopped}")
+        session_record["tools_not_listed"] = stopped
+    return tools
+
+
 async def run(params: StdioServerParameters, server_name: str, errlog=sys.stderr,
               session_record: dict | None = None, inputs_mode: str = DEFAULT_MODE,
               depth: str = DEFAULT_DEPTH, replay: dict | None = None,
@@ -321,19 +394,21 @@ async def run(params: StdioServerParameters, server_name: str, errlog=sys.stderr
 
     # stdio_client spawns the subprocess and gives us its stdin/stdout streams.
     async with stdio_client(params, errlog=errlog) as (read_stream, write_stream):
-        async with ClientSession(read_stream, write_stream) as session:
+        async with ScanSession(read_stream, write_stream) as session:
             await session.initialize()  # MCP handshake
 
-            tools = (await session.list_tools()).tools
+            tools = await list_every_tool(session, session_record)
             print(f"Server: {server_name}")
             print(f"Tools ({len(tools)}):")
+            summaries_end = time.monotonic() + SUMMARIES_SECONDS
             for tool in tools:
                 print(f"  - {tool.name}: {tool.description}")
                 print(f"    input schema: {json.dumps(tool.input_schema)}")
                 # (#206) "arguments": names, types, required, enum/const and bounds
                 # only, for an outside assistant that proposes inputs.
+                summary = argument_summary(tool.input_schema, BuildLimits(summaries_end))
                 session_record["tools"].append({"name": tool.name, "description": tool.description,
-                                                "arguments": argument_summary(tool.input_schema)})
+                                                "arguments": summary})
             print()
             if proposed is not None:
                 # (#206) The proposed-inputs run: the quick budget, set above.
@@ -358,14 +433,8 @@ async def run(params: StdioServerParameters, server_name: str, errlog=sys.stderr
 
             stop_reason = None  # set once no more tools may be called (#140)
             for tool in tools:
-                try:
-                    inputs = build_tool_inputs(tool, inputs_mode)
-                    args = arguments_of(inputs)
-                except InputError as exc:
-                    # Not guessed: the tool isn't called, and the report says why.
-                    print(f"Skipping {tool.name}: no valid input ({exc})")
-                    session_record["skipped"].append({"tool": tool.name, "reason": f"no valid input: {exc}"})
-                    continue
+                # (#258) Checked before the input is built (at most 5 s), so
+                # building counts too: many slow schemas can't add up.
                 remaining = deadline - budget_clock()
                 if stop_reason is None and remaining <= min_left:
                     stop_reason = "time budget"
@@ -373,6 +442,14 @@ async def run(params: StdioServerParameters, server_name: str, errlog=sys.stderr
                     # Never dropped silently: the report lists it as not called.
                     print(f"Not calling {tool.name}: {stop_reason}")
                     session_record["not_called"].append({"tool": tool.name, "reason": stop_reason})
+                    continue
+                try:
+                    inputs = build_tool_inputs(tool, inputs_mode)
+                    args = arguments_of(inputs)
+                except InputError as exc:
+                    # Not guessed: the tool isn't called, and the report says why.
+                    print(f"Skipping {tool.name}: no valid input ({exc})")
+                    session_record["skipped"].append({"tool": tool.name, "reason": f"no valid input: {exc}"})
                     continue
                 print(f"Calling {tool.name}({args})")
                 # Where each value came from (#145), e.g. timezone from its description.
@@ -453,9 +530,16 @@ def deep_plan(tools: list[Tool], session_record: dict, inputs_mode: str) -> list
     """(#172) Every call a deep scan plans, as (tool, variant, inputs), ROUND
     ROBIN: every tool's first variant, then every tool's second, and so on,
     so running out of budget can't starve a tool of its first call. A tool
-    with no buildable input is recorded as skipped, as in quick."""
+    with no buildable input is recorded as skipped, as in quick. If
+    building alone uses up the scan's budget, the tools left are not called
+    (#258)."""
+    seconds = (session_record.get("budget") or {}).get("seconds", math.inf)
+    end = time.monotonic() + seconds - DEEP_MIN_CALL_SECONDS
     variants = {}
     for tool in tools:
+        if time.monotonic() >= end:
+            session_record["not_called"].append({"tool": tool.name, "reason": "time budget"})
+            continue
         try:
             variants[tool.name] = input_variants(tool.input_schema, tool.description, tool.name, inputs_mode)
         except InputError as exc:
@@ -968,7 +1052,7 @@ def run_scan(spec: scan.PackageSpec, policy_path: Path, registry_dir: Path | Non
         folder.chmod(0o755)  # the install container's user must be able to read it
         try:
             # The download phase (#156): download, archive checks, hash, entry point.
-            with durations.phase("download"):
+            with durations.phase("download"), scan.only_scan_errors():
                 prepared = scan.download(spec, folder, multiarch, registry_dir)
                 package["files"] = scan.describe_files(prepared)  # each with its sha256
                 if prepared.not_downloaded:  # (#282) optional, for another platform

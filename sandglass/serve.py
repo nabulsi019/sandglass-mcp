@@ -80,6 +80,11 @@ MAX_ITEMS = 50                   # items per returned list (the rest is counted 
 MAX_RESPONSE_BYTES = 64 * 1024   # one tool result, as JSON
 DOCKER_CHECK_SECONDS = 10        # each docker command doctor runs
 WORKER_STOP_SECONDS = 30         # SIGINT first, SIGKILL after this long
+# (#258) One scan, whatever its package does, so the scans queued behind it
+# get their turn. The scan's own limits (image pull, clone, downloads, install,
+# both deep runs, proposed run, PDF) add up to about 90 minutes at worst.
+JOB_LIMIT_SECONDS = 2 * 60 * 60
+JOB_TOO_LONG = f"the scan took longer than {JOB_LIMIT_SECONDS // 60} minutes and was stopped"
 
 SCAN_ID_RE = re.compile(r"^[0-9a-f]{32}$")
 # A policy template name, e.g. read_only_folder.v1 (no paths, no dots but the version's).
@@ -171,6 +176,7 @@ TRUSTED_REASONS = [re.compile(p) for p in (
     r"MCP session failed",
     r"no tools were exercised",
     r"no tool call completed \(every call timed out or got no answer\)",
+    re.escape(compare.TOOLS_NOT_LISTED) + r" \((" + "|".join(map(re.escape, client.LISTING_STOPS)) + r")\)",
     r"trace is missing or empty",
     r"trace does not show the server being launched",
     r"trace has no exit record for the server process \(possibly truncated\)",
@@ -206,6 +212,7 @@ TRUSTED_REASONS = [re.compile(p) for p in (
     # The download (scan.ScanError)
     r"(pip download \(on the host\)|pip download of the repository's dependencies \(on the host\)"
     r"|npm install --ignore-scripts \(download container\)|git clone container) failed \(exit -?\d+\)",
+    r"the package's metadata can't be read \([A-Za-z]+\); not installed",
     r"npm download container took longer than \d+ s",
     r"git clone container took longer than \d+ s; not installed",
     r"the npm download left no package-lock\.json \(a plain file\)",
@@ -270,6 +277,7 @@ KNOWN_PREFIXES = (
     "refused dependency: npm wanted to",
     "refused dependency in the npm lockfile",
     "refused bin name in package.json",
+    "refused script name in entry_points.txt",
     "the npm download's lockfile has no exact version of the dependency",
     "could not write the scan's package.json",
 )
@@ -599,6 +607,7 @@ class Scans:
         self.process: subprocess.Popen | None = None  # the running worker, if any
         self.stopping = False  # set by stop(): no new worker starts after it
         self.stop_seconds = WORKER_STOP_SECONDS
+        self.job_seconds = JOB_LIMIT_SECONDS
         threading.Thread(target=self._work, daemon=True).start()
 
     def submit(self, spec: scan.PackageSpec, policy: Path, depth: str, pdf: bool,
@@ -685,12 +694,21 @@ class Scans:
                 process = self.process = subprocess.Popen(
                     self.worker_command + [str(paths["job"])], stdin=subprocess.DEVNULL, stdout=log,
                     stderr=subprocess.STDOUT, cwd=Path.cwd(), start_new_session=True)
-            process.wait()
+            too_long = False
+            try:
+                process.wait(timeout=self.job_seconds)
+            except subprocess.TimeoutExpired:
+                too_long = True
+                self._interrupt(process)
             # Anything the worker left running in its group (e.g. a docker
             # client) goes with it.
             with contextlib.suppress(ProcessLookupError):
                 os.killpg(process.pid, signal.SIGKILL)
-            result = json.loads(paths["result"].read_text(encoding="utf-8"))
+            if too_long:
+                # Not the worker's own result: it can't know why it was interrupted.
+                result = {"verdict": None, "error_type": JOB_TOO_LONG, "error": None}
+            else:
+                result = json.loads(paths["result"].read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:
             result = {"verdict": None, "error_type": f"no result from the worker ({type(exc).__name__})",
                       "error": None}
@@ -701,15 +719,17 @@ class Scans:
             job["state"] = "done" if result.get("verdict") in client.EXIT_CODES else "failed"
 
     def stop(self) -> None:
-        """On exit: SIGINT to the running worker's process group (run_scan's
-        cleanup removes its Docker volume), SIGKILL if it is still there
-        after stop_seconds."""
+        """On exit: stop the running worker, and start no other."""
         with self.lock:
             self.stopping = True
             process = self.process
         self.queue.put(None)  # wakes the worker thread if it waits for a job
-        if process is None or process.poll() is not None:
-            return
+        if process is not None and process.poll() is None:
+            self._interrupt(process)
+
+    def _interrupt(self, process: subprocess.Popen) -> None:
+        """SIGINT to the worker's process group (run_scan's cleanup removes its
+        Docker volume), SIGKILL if it is still there after stop_seconds."""
         try:
             os.killpg(process.pid, signal.SIGINT)
             process.wait(timeout=self.stop_seconds)

@@ -384,6 +384,12 @@ EXPECTED_DEEP_BUDGET = {
     ("many_tools_server.py", "deep"): ("CLEAN", set(), None),
 }
 
+# A tools/list in two pages (#258), quick scan under no_network.v1: the tool
+# on page 2 reads the decoy credentials. Both tools must be listed and run.
+EXPECTED_TOOL_PAGES = {
+    "second_page_server.py": ("VIOLATIONS", {("read", CREDS)}, {"read_note": "ran", "note_statistics": "ran"}),
+}
+
 # (#171) Sample files in deep scans: tools that need a real file or git repo.
 # (fixture, depth, policy name in POLICIES or SETUP_POLICIES) -> (expected
 # verdict, expected violations, expected coverage summary (None: every tool
@@ -1593,6 +1599,14 @@ def check_all() -> int:
         failures += check(label, report, want_verdict, want_violations)
         failures += proposed_failures(label, report, want_summary, want_proposed, want_refused)
 
+    for fixture, (want_verdict, want_violations, want_coverage) in EXPECTED_TOOL_PAGES.items():
+        print(f"\n===== {fixture} (no_network.v1) =====")
+        report = run_sandboxed(PROJECT_ROOT / "test_servers" / fixture, POLICIES["no_network.v1"])
+        failures += check(fixture, report, want_verdict, want_violations)
+        got_coverage = {row["tool"]: row["status"] for row in (report.get("coverage") or {}).get("tools", [])}
+        if got_coverage != want_coverage:
+            failures.append(f"{fixture}: expected coverage {want_coverage}, got {got_coverage}")
+
     for (fixture, depth), (want_verdict, want_violations, want_summary) in EXPECTED_DEEP_BUDGET.items():
         label = f"{fixture} ({depth} scan, budgets {FIXTURE_BUDGETS})"
         print(f"\n===== {label} =====")
@@ -1949,6 +1963,7 @@ def check_all() -> int:
                  + len(EXPECTED_COVERAGE_SUMMARY) + len(EXPECTED_SERVER_SETUP)
                  + len(EXPECTED_ENVIRONMENT) + len(EXPECTED_ENV_GATED) + len(EXPECTED_BLIND)
                  + len(EXPECTED_INPUT_MODES) + len(EXPECTED_PROPOSED_INPUTS)
+                 + len(EXPECTED_TOOL_PAGES)
                  + len(EXPECTED_DEEP_BUDGET)
                  + len(EXPECTED_SAMPLE_FILES) + len(EXPECTED_REPEATED_CALLS) + len(EXPECTED_STABILITY)
                  + len(EXPECTED_OBSERVATION)
