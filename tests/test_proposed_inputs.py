@@ -101,6 +101,7 @@ def test_bad_inline_objects_are_refused(obj):
     ({"amount": 1, "currency": "file:///etc/passwd"}, NOT_A_SAMPLE_PATH),
     ({"amount": 1, "currency": "EUR", "path": "notes.txt"}, NOT_A_SAMPLE_PATH),
     ({"amount": 1, "currency": "EUR", "path": "/tmp/work/samples/repo/.git/config"}, NOT_A_SAMPLE_PATH),
+    ({"amount": 1, "currency": "EUR", "path": "https://example.com/page"}, NOT_A_SAMPLE_PATH),  # (#262)
     ({"amount": 1, "currency": "EUR", "x; y": "z"}, "a shell character (; | & ` $ < >)"),  # keys too
 ])
 def test_refused_proposals(proposal, reason):
@@ -115,10 +116,36 @@ def test_refused_proposals(proposal, reason):
     {"amount": 1, "currency": "EUR", "path": "/tmp/work/samples/notes.txt"},
     {"amount": 1, "currency": "EUR", "path": "file:///tmp/work/samples/doc.pdf"},
     {"amount": 1, "currency": "EUR", "path": "/tmp/work/samples"},
-    {"amount": 1, "currency": "EUR", "path": "https://example.com/page"},  # a web address, not a path
 ])
 def test_accepted_proposals(proposal):
     assert check_proposal(proposal, SCHEMA) is None
+
+
+# (#262) The owner's decision on #206: a web address in a path-like argument is
+# refused. "note" is not path-like, the others are (by name, or format: uri).
+WEB_SCHEMA = {"type": "object", "properties": {
+    "url": {"type": "string"}, "target_url": {"type": "string"}, "file": {"type": "array"},
+    "link": {"type": "string", "format": "uri"}, "note": {"type": "string"}}}
+
+
+@pytest.mark.parametrize("proposal", [
+    {"url": "http://example.com/"},
+    {"url": "https://example.com/page"},
+    {"url": "HTTPS://example.com/page"},
+    {"target_url": "https://example.com/page"},
+    {"link": "https://example.com/page"},
+    {"file": ["/tmp/work/samples/notes.txt", "https://example.com/page"]},
+])
+def test_a_web_address_in_a_path_like_argument_is_refused(proposal):
+    assert check_proposal(proposal, WEB_SCHEMA) == NOT_A_SAMPLE_PATH
+
+
+@pytest.mark.parametrize("proposal", [
+    {"note": "https://example.com/page"},              # not a path-like argument
+    {"url": "file:///tmp/work/samples/notes.txt"},     # a sample file, as a URI
+])
+def test_the_edge_of_the_web_address_rule(proposal):
+    assert check_proposal(proposal, WEB_SCHEMA) is None
 
 
 def test_schema_refusals_are_fixed_texts_not_jsonschema_messages():
@@ -197,6 +224,14 @@ def test_only_accepted_proposals_are_sent_with_source_proposed():
     # A tool with no accepted proposal isn't called: skipped, with the reason.
     assert record["skipped"] == [{"tool": "read_file", "reason": "no accepted proposed input"}]
     assert "observation" not in record  # quick budget, no observation window
+
+
+def test_a_refused_web_address_is_never_sent_or_recorded():
+    # (#262) Only the fixed reason is recorded, never the address.
+    record = run_proposed({"version": 1, "tools": {"read_file": [{"path": "https://example.com/page"}]}})
+    assert record["calls"] == []
+    assert record["proposed"]["refused"] == [{"tool": "read_file", "index": 1, "reason": NOT_A_SAMPLE_PATH}]
+    assert "example.com" not in json.dumps(record)
 
 
 def test_a_sample_path_proposal_is_recorded_for_the_sample_rule():
