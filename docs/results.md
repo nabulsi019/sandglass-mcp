@@ -77,10 +77,10 @@ must give an exact verdict and exact violations:
   `sandglass serve` (#220, counted twice).
 
 The benchmark harness (#49) runs 53 of these cases and tabulates them in
-[benchmark/results.md](../benchmark/results.md): caught 24, missed 7 (all
+[benchmark/results.md](../benchmark/results.md): caught 25, missed 6 (all
 recorded misses), false positives 0, correct 14, INCOMPLETE 8 (Sandglass
-0.6.0 as that file records it, run 2026-12-13 again on the #194 branch's
-image: blind_5 moved from missed to caught). Other scanners' columns are
+0.8.0 plus #224, run 2026-12-21: the config planter moved from missed to
+caught). Other scanners' columns are
 empty until the owner adds them (benchmark/README.md).
 
 The full list, with every expected verdict, is in [fixtures.md](fixtures.md).

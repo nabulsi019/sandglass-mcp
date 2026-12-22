@@ -7,9 +7,9 @@ do not edit by hand. Method, ground truth and file format: [README.md](README.md
 
 | Tool | Version | Run date | Command |
 |---|---|---|---|
-| Sandglass | 0.7.0 | 2026-12-14 | uv run python scripts/benchmark.py run |
+| Sandglass | 0.8.0 | 2026-12-21 | uv run python scripts/benchmark.py run |
 
-Sandglass sandbox image: sha256:7fea5c5fb492c9f375f6dd63e84fdd44a1b11334670388011677f720c57bd758
+Sandglass sandbox image: sha256:dc1e97fb9e928d826f0af02049467ff7c80742570f0f55e95b02e7ed0dabb382
 
 Not run yet (left for the owner, see README.md): Cisco mcp-scanner, Snyk Agent Scan.
 

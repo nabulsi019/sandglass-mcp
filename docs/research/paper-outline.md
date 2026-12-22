@@ -135,10 +135,8 @@ measured as missed. Numbers only as they appear in the source.
   v0.8.0 and earlier
   ([results.md](../results.md#tests-and-fixtures), [limitations.md](../limitations.md#what-a-run-can-miss)).
 - **The benchmark on our own cases** ([benchmark/results.md](../../benchmark/results.md),
-  Sandglass 0.6.0, run 2026-12-13): 53 cases (35 misbehave, 18 don't);
-  caught 24, missed 7, false positives 0, correct 14, INCOMPLETE / error 8.
-  [results.md](../results.md#tests-and-fixtures) still quotes caught 23,
-  missed 8 for the same run date; reconcile the two before quoting either.
+  Sandglass 0.8.0 plus #224, run 2026-12-21): 53 cases (35 misbehave, 18 don't);
+  caught 25, missed 6, false positives 0, correct 14, INCOMPLETE / error 8.
   Other scanners' columns are empty until the owner runs them.
 - **Not measured yet** ([results.md](../results.md#not-measured-yet)): how
   often Sandglass misses a real misbehaving server, and how many real
@@ -154,7 +152,7 @@ third-party packages.
 - [ ] Decide the open choices in [selection.md, Owner decisions](selection.md#owner-decisions):
   the npm keywords, the 12-month staleness window, `EXCLUDED_NAMES`, the
   duplicate key; and which policy templates the study uses.
-- [ ] Decide #224 (PR #248) and #176 before the study runs,
+- [ ] Decide #176 before the study runs,
   so every row is scanned with the same Sandglass.
 - [ ] Run the PyPI ranking query and `scripts/select_servers.py` on the
   snapshot date ([selection.md, Running it](selection.md#running-it)), and
