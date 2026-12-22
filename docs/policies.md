@@ -376,6 +376,15 @@ run normally is counted next to the verdict, e.g. `CLEAN (but 6 of 9 tools
 returned errors)` or `VIOLATIONS (and 1 of 4 tools timed out, 1 not
 called)`. The verdict word and the exit code don't change.
 
+The report also sums up how much was exercised (#272): why each call that
+didn't run failed (rejected the input, needed credentials or setup, another
+error), and whether at least half of the tools ran. See
+[usage.md](usage.md#exercise-rate-272). It never changes the verdict either.
+
+To see whether a policy fits a run (what fell outside it, and which of its
+allowances were never used), see `sandglass policy-score` (#273,
+[usage.md](usage.md#scoring-a-policy-against-a-run)).
+
 **Durations** (#156). Every report records wall-clock time, measured on the
 host: the total, and each phase: **download** (scans: download, archive and
 hash checks), **install** (scans), **run** (the server's startup and tool

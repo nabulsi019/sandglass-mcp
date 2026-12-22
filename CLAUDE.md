@@ -346,6 +346,23 @@ Sandglass runs an MCP server in a sandbox, records what it actually does
     batch row of npm:sandglass-test-postinstall 2), with `WEIGHTS` and
     `FORMULA` in `sandglass/score.py` (a change is a new formula number,
     made on purpose); the score never changes the verdict or the exit code
+  - every `EXPECTED_EXERCISE` entry in `scripts/check_fixtures.py` (#272: the
+    exercise counts and level of eight runs, e.g. tool_error_server exercised
+    with 1 of 2 tools, exactly half, and error_kinds_server CLEAN under
+    no_network.v1 but "little or nothing exercised", one call of each kind),
+    with the rules and the threshold in `sandglass/exercise.py` (a change is
+    a new `RULES` number, made on purpose); the exercise rate never changes
+    the verdict or the exit code, and no text changes its level
+  - every `EXPECTED_POLICY_SCORES` entry in `scripts/check_fixtures.py`, with
+    the policies in `tests/data/policy_score/` (#273: ten scores of
+    five policies against runs the script already makes, e.g. wide.yaml's four needless
+    allowances "unused" against good_notes_server and "not exercised" against
+    tool_error_server, and the config planter's two writes outside
+    read_only_folder.v1 as agent_config); in `sandglass/policy_score.py`: every
+    rule comes from compare.py judging the saved trace again, never a second
+    copy; the guard (the report's own policy must give the report's own
+    result, for every run that isn't INCOMPLETE); and a policy score never
+    changes a verdict or an exit code of a scan
   - `EXPECTED_EXIT_CODES` in `scripts/check_fixtures.py` (the exit code of
     every verdict: 0 CLEAN, 1 VIOLATIONS, 3 INCOMPLETE; 2 is a usage error)
   - the sandbox hardening flags (--network none, --read-only, non-root user,
