@@ -144,6 +144,94 @@ def test_server_text_is_escaped_in_every_section(verdict):
         assert ESCAPED in text, f"no escaped server text in {heading!r}"
 
 
+# --- the first violations, under the verdict (#297) ---------------------------------
+
+def event(target="/etc/x", phase="tool-call", error=None, mode="read", **more) -> dict:
+    return {"reason": "read outside allowed paths", "syscall": "openat", "target": target, "mode": mode,
+            "timestamp": "10:00:00.000001", "phase": phase, "pid": 7, "succeeded": error is None, "error": error,
+            "evidence": "the strace line", **more}
+
+
+def connect(error: str | None) -> dict:
+    """One connect to a fixed address: several of them are one entry (#141)."""
+    return event("AF_INET 192.0.2.1:443", error=error, mode="network", syscall="connect",
+                 reason="network not allowed", family="AF_INET", address="192.0.2.1", port=443)
+
+
+def report_with(violations: list[dict], verdict: str = "VIOLATIONS") -> dict:
+    r = full_report("tok", verdict, "quick")
+    r.update(violations=violations, violation_groups=group_violations(violations, [], ["127.0.0.1"]))
+    return r
+
+
+def first_block(r: dict) -> str:
+    """The summary's HTML from the verdict to its general list (which starts with "Run:")."""
+    summary = sections(html_report.render(r))["Summary"]
+    return summary[summary.index("</p>") + 4:summary.index("<li>Run: ")].removesuffix("\n<ul>\n").strip()
+
+
+@pytest.mark.parametrize("count, shown, more", [(1, 1, None), (5, 5, None), (6, 5, 1), (40, 5, 35)])
+def test_the_first_five_entries_come_right_after_the_verdict(count, shown, more):
+    block = first_block(report_with([event(f"/etc/file{i}") for i in range(count)]))
+    entries = "entry" if count == 1 else "entries"
+    assert block.startswith(f"<h3>Violations: {count} in {count} {entries}</h3>")  # the total first
+    assert re.findall(r"/etc/file(\d+)<", block) == [str(i) for i in range(shown)]
+    assert ("more, below" in block) == (more is not None)
+    if more:
+        assert block.endswith(f'<p>and {more} more, below under "Violations with evidence".</p>')
+    assert "the strace line" not in block  # the evidence stays below
+
+
+def test_an_entry_says_what_when_and_whether_it_succeeded():
+    block = first_block(report_with([event("/a", "tool-call", "EACCES", run=2), event("/b", "install")]))
+    assert re.findall(r"<li>(.*)</li>", block) == [  # by phase, as in the evidence section
+        "<strong>read outside allowed paths</strong>: <code>/b</code><br>succeeded (install)",
+        "<strong>read outside allowed paths</strong>: <code>/a</code><br>failed (EACCES) (tool-call, run 2)"]
+
+
+@pytest.mark.parametrize("errors, status", [
+    ([None, None], "all 2 succeeded"),
+    (["ENETUNREACH"] * 3, "all 3 failed (ENETUNREACH)"),
+    ([None, "ENETUNREACH", "EPERM", "EPERM"], "3 of 4 failed (ENETUNREACH, EPERM)"),
+])
+def test_a_grouped_entry_says_why_and_how_many_failed(errors, status):
+    r = report_with([connect(error) for error in errors])
+    [group] = r["violation_groups"]
+    block = first_block(r)
+    assert f"<strong>{group['label']}</strong> ×{len(errors)}" in block
+    assert f"<br>network not allowed; {status} (tool-call)</li>" in block
+
+
+def test_the_first_entries_have_the_same_title_as_in_the_evidence_section():
+    r = full_report("tok")
+    titles = re.findall(r"<li>(<strong>.*?)<br>", first_block(r))
+    below = re.findall(r"<li>(<strong>.*)\n<br>", sections(html_report.render(r))["Violations with evidence"])
+    assert len(titles) == 4 and titles == below
+
+
+def test_hostile_text_is_escaped_in_the_first_entries():
+    block = first_block(full_report(PAYLOAD))
+    assert block.count(ESCAPED) >= 4  # three files and the grouped domain
+    assert PAYLOAD not in block and "<script" not in block
+
+
+def test_a_clean_report_has_no_violations_block():
+    r = full_report("tok", "CLEAN")
+    assert first_block(r) == ""
+    assert "<h3>" not in sections(html_report.render(r))["Summary"]
+
+
+def test_incomplete_gives_its_reasons_first_then_any_violations():
+    r = report_with([], "INCOMPLETE")
+    r["incomplete_reasons"] = ["the trace is cut"]
+    reasons = "<h3>Why INCOMPLETE</h3>\n<ul>\n<li>the trace is cut</li>\n</ul>"
+    assert first_block(r) == reasons
+    r["violations"] = [event()]
+    r["violation_groups"] = None  # an older report has none: worked out again
+    assert first_block(r).startswith(reasons + "\n<h3>Violations: 1 in 1 entry</h3>")
+    assert html_report.render(r).count("Why INCOMPLETE") == 1
+
+
 def test_the_page_loads_and_runs_nothing():
     page = html_report.render(full_report(PAYLOAD))
     assert 'http-equiv="Content-Security-Policy"' in page
