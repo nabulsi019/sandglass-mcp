@@ -32,6 +32,9 @@
 #                "valid"; on a copy without `network`: exit 2; and
 #                `validate_policy` through `sandglass serve`: valid, a sha256,
 #                no warnings
+#  11. policy-score  `sandglass policy-score` on step 7's postmark 2.0.0 report
+#                and its saved trace: exit 0, scored, exactly one domain
+#                outside the policy
 #
 # Every Sandglass command is the wheel's, run from its own empty folder in a
 # temp dir, so its reports land there (never in the checkout). Only our own
@@ -221,3 +224,15 @@ code=0
     validate "$SG" "$REGISTRY" "$TEMPLATES/read_only_folder.v1.yaml") \
     || die "validate_policy through sandglass serve is wrong (see above)"
 pass "template valid (exit 0), copy without network invalid (exit 2), validate_policy: valid, sha256, no warnings"
+
+# ---------------------------------------------------------------------------
+step policy-score "sandglass policy-score on the postmark 2.0.0 report of the diff step: scored, one domain outside the policy"
+SCORE_DIR="$(fresh policy-score)"
+# The diff step scanned both versions; their traces are next to the reports.
+SCORED_JSON="$(only "$DIFF_DIR"/reports/npm_sandglass-test-postmark_2.0.0_*.json)"
+code=0
+(cd "$SCORE_DIR" && "$SG" policy-score "$TEMPLATES/listed_domains_only.v1.yaml" "$SCORED_JSON" \
+    --output "$SCORE_DIR/scores.jsonl") || code=$?
+[ "$code" -eq 0 ] || die "expected exit code 0, got $code"
+"${CHECK[@]}" policy-score "$SCORE_DIR/scores.jsonl" || die "the policy score is wrong"
+pass "exit 0, scored: 1 domain outside the policy ($(basename "$SCORED_JSON"))"

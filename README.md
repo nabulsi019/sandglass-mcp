@@ -4,7 +4,7 @@ Sandglass runs a [Model Context Protocol](https://modelcontextprotocol.io) (MCP)
 It records what the server **actually does** (files, programs, network) and compares that with a **policy** you choose.
 You get a report to read before you approve the server; **CLEAN never means safe**.
 
-Status: v0.8.0 on `main`. Not published on PyPI yet, so you install it from a checkout of
+Status: v0.9.0 on `main`. Not published on PyPI yet, so you install it from a checkout of
 <https://github.com/nabulsi019/sandglass-mcp> (formerly **MCP Guard**).
 
 ## How a scan works

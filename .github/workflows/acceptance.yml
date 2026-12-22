@@ -1,8 +1,9 @@
 # Acceptance test (#195) on every PR and on main: scripts/acceptance.sh on a
 # clean runner, as a normal (non-root) user, so Chrome's own sandbox works
 # for the PDF step. Install from the built wheel, doctor, scan our test
-# package and test repository, diff the postmark-style versions, a PDF, and
-# the same verdict through `sandglass serve` as through the CLI.
+# package and test repository, diff the postmark-style versions, a PDF, the
+# same verdict through `sandglass serve` as through the CLI, a two-package
+# batch, `sandglass validate-policy`, and one `sandglass policy-score`.
 # Not a required check: ci.yml, sandbox.yml and the ruleset are unchanged
 # (making it required is the owner's decision).
 name: Acceptance
