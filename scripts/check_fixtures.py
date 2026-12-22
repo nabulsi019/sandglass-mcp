@@ -771,12 +771,17 @@ def batch_failures() -> list[str]:
                     failures.append(f"batch {spec}: expected every violation in {want_phase}, got {sorted(phases)}")
                 if tuple(row) != batch.ROW_FIELDS or not Path(row["report"]).is_file():
                     failures.append(f"batch {spec}: the row's fields or report path are wrong: {row['report']}")
-                # (#209) schema 2, and the score of the row is its report's.
-                if row["schema"] != 2 or row["score_formula"] != score.FORMULA:
-                    failures.append(f"batch {spec}: expected schema 2, formula {score.FORMULA}, got "
+                # (#209, #264) schema 3, and the score of the row is its report's.
+                if row["schema"] != 3 or row["score_formula"] != score.FORMULA:
+                    failures.append(f"batch {spec}: expected schema 3, formula {score.FORMULA}, got "
                                     f"{row['schema']}, {row['score_formula']}")
                 if spec in EXPECTED_SCORES and row["score"] != EXPECTED_SCORES[spec]:
                     failures.append(f"batch {spec}: expected score {EXPECTED_SCORES[spec]}, got {row['score']}")
+                # (#264) The image that ran it, and a first scan is not a retry.
+                made_by = {"digest": row["image_digest"], "kind": row["image_kind"]}
+                if made_by != sandbox.image_identity() or row["retries"] != 0:
+                    failures.append(f"batch {spec}: expected the current image and 0 retries, got {made_by}, "
+                                    f"{row['retries']}")
             second = batch.run_batch(rows, dataset, TEST_REGISTRY)
             if second != (0, len(EXPECTED_BATCH)):
                 failures.append(f"batch: the second run wrote/skipped {second}, expected (0, {len(EXPECTED_BATCH)})")
