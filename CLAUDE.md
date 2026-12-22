@@ -143,6 +143,14 @@ Sandglass runs an MCP server in a sandbox, records what it actually does
     (#148: missing_program_server INCOMPLETE under notes_readonly, no
     violations, with exactly the reason "the server needs a program the
     sandbox doesn't have: sandglass-missing-program")
+  - every `EXPECTED_LIMITS` entry in `scripts/check_fixtures.py` (#266:
+    fork_loop_server and memory_fill_server INCOMPLETE under no_network.v1,
+    no violations, with exactly their limit's reason, run with `PIDS_LIMIT`
+    or `SERVER_MEMORY` lowered, test code only), the limits in
+    `sandglass/sandbox.py` (`limit_args` and `NO_PRIVILEGES` on the server,
+    install, npm download and clone containers, and a size on every tmpfs),
+    and compare.py's rules for them (`_limit_problems`: a SIGKILL death that
+    nothing in the trace explains, or a fork refused with EAGAIN, is INCOMPLETE)
   - every `EXPECTED_DEEP_BUDGET` entry in `scripts/check_fixtures.py`, with
     `FIXTURE_BUDGETS` (#170: many_tools_server CLEAN under no_network.v1 in
     both depths: quick with tools "not called" in its coverage summary, deep
