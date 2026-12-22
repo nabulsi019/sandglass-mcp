@@ -690,15 +690,16 @@ NODE_CPUS = {"x86_64": "x64", "aarch64": "arm64"}
 
 def _for_another_platform(key: str, info: dict, multiarch: str) -> bool:
     """(#282) Whether npm leaves this lockfile entry out of the cache: it is
-    optional, and its "os" or "cpu" isn't the sandbox's (a prebuilt binary for
-    macOS, say). npm still downloads what such a package depends on. An
-    optional package for the sandbox's own platform is required: if its
-    download failed, the scan stays INCOMPLETE."""
+    optional, not bundled (inside its parent's tarball), and its "os" or "cpu"
+    isn't the sandbox's (a prebuilt binary for macOS, say). npm still
+    downloads what such a package depends on. An optional package for the
+    sandbox's own platform is required: if its download failed, the scan
+    stays INCOMPLETE."""
     cpu = NODE_CPUS.get(multiarch.split("-", 1)[0])
     # Its name goes in the report: only plain package names and an exact version.
     plain = (all(map(_npm_name_ok, key.removeprefix("node_modules/").split("/node_modules/")))
              and NPM_VERSION_RE.fullmatch(str(info.get("version"))))
-    if info.get("optional") is not True or cpu is None or not plain:
+    if info.get("optional") is not True or info.get("inBundle") or cpu is None or not plain:
         return False
     return not (_platform_matches("linux", info.get("os")) and _platform_matches(cpu, info.get("cpu")))
 

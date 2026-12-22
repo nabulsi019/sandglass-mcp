@@ -282,6 +282,7 @@ def test_an_optional_dependency_for_another_platform_is_listed_not_required(tmp_
     {"optional": True, "os": ["linux"], "cpu": ["x64"]},     # the sandbox's own: its download failed
     {"optional": True, "os": ["!darwin"], "cpu": ["any"]},
     {"optional": True, "os": 5},
+    {"optional": True, "os": ["darwin"], "inBundle": True},  # bundled: never listed as not downloaded
     {"optional": True, "os": ["darwin"], "version": "1.0.0\n## x"},  # its name would go in the report
 ])
 def test_every_other_missing_package_still_stops_the_scan(tmp_path, info):

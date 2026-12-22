@@ -1849,6 +1849,7 @@ def check_all() -> int:
             left_out = report.get("package", {}).get("not_downloaded")
             if left_out != want_left_out:
                 failures.append(f"{label}: expected {want_left_out} not downloaded, the report says {left_out}")
+
     # (#267) Dependencies outside the registry: refused before any request.
     with local_npm_registry() as url_downloads, elsewhere_server(scan.NPM_DOWNLOAD_NETWORK) as requests:
         for package, wanted in EXPECTED_URL_DEPENDENCIES.items():
