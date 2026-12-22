@@ -4,16 +4,36 @@ How the study picks the MCP servers it scans (#204). The servers are picked
 by a stated rule, run by a script, never by hand. The list file the script
 writes is the record: it holds the date, the sources, every exact version,
 and every candidate it looked at, with the reason each one was left out.
+The registry answers it was made from are saved next to it, so the same list
+can be rebuilt later (#271).
 
+- [Scope](#scope)
 - [The rule](#the-rule)
 - [Exclusions](#exclusions)
 - [Running it](#running-it)
 - [The PyPI ranking (BigQuery)](#the-pypi-ranking-bigquery)
 - [The list file](#the-list-file)
+- [The saved responses](#the-saved-responses)
 - [Limits](#limits)
 - [Owner decisions](#owner-decisions)
 - [Prior work](#prior-work)
 - [Safety](#safety)
+
+## Scope
+
+The study covers PyPI packages published as **wheels**, and npm packages,
+that **declare an MCP SDK as a dependency**.
+
+- It makes **no claim about what PyPI source packages (sdists) do at install
+  time**. Sandglass installs wheels only (`pip --only-binary=:all:`), so it
+  never runs the `setup.py` or build step of a PyPI package. The study's
+  install-time results are about npm install scripts.
+- A PyPI package without a wheel is excluded (`no wheel`). One whose own
+  dependency has no wheel can be picked, and then ends INCOMPLETE when it is
+  scanned.
+- A server that bundles the SDK instead of depending on it isn't covered
+  (`no MCP SDK dependency`), and neither are servers published only as a git
+  repository.
 
 ## The rule
 
@@ -25,7 +45,8 @@ On one snapshot date (`--date`):
    page by page until the search's `total`, at most 5,000 results per keyword
    (the list's header records `total` and the number read for each keyword,
    and says so if the cap was hit). A package found by several keywords is
-   one candidate. They are ranked by `downloads.monthly` from the search
+   one candidate; a search entry without a readable name can't be one, and
+   the header counts those. They are ranked by `downloads.monthly` from the search
    answer, ties by name.
 2. **PyPI candidates:** PyPI has no search API. The ranking is a CSV file,
    `project,downloads`, made with BigQuery ([below](#the-pypi-ranking-bigquery)).
@@ -64,6 +85,7 @@ message, a yank reason) is ever written to the list.
 | `no release in 12 months` | the chosen version is more than 365 days older than the snapshot date |
 | `no server entry point` | npm: the version has no `bin` |
 | `fetch failed` | the package's registry answer failed (HTTP error, timeout, unreadable JSON); recorded and the run goes on. Rerun on the same day if many fail |
+| `unreadable metadata` | the answer came, but not in the shape the rule reads (e.g. `repository` is a list); recorded and the run goes on. Each one is named on stderr with the kind of error, and counted at the end: many of them mean the registry's format changed, or a bug in the script |
 | `no wheel` | PyPI: the version has no wheel that isn't yanked (Sandglass installs wheels only) |
 | `no dependency metadata` | PyPI: `requires_dist` is missing (null) |
 | `no MCP SDK dependency` | npm: `dependencies` has neither `@modelcontextprotocol/sdk` nor `fastmcp`; PyPI: no requirement named `mcp` or `fastmcp` (read with `packaging.requirements`) |
@@ -72,18 +94,30 @@ message, a yank reason) is ever written to the list.
 ## Running it
 
 Run it **on the snapshot date**: npm only gives today's monthly download
-count, so a list can't be rebuilt for a past date. `--fetched-on` (default:
+count, so the registries can't be asked about a past date later. (A list
+that was made on that date can be [rebuilt](#the-saved-responses) from its
+saved responses.) `--fetched-on` (default:
 today) is recorded in the header, and the script refuses a `--date` more
 than one day from it.
 
+Keep every file of it **outside the checkout**, in `~/sandglass-study/` like
+the rest of the study ([running-the-study.md](running-the-study.md)): the
+list names real packages, and the saved responses hold their maintainers'
+names and email addresses.
+
 ```bash
-# 1. The PyPI ranking (BigQuery, below), saved as pypi-mcp-30d.csv.
+# 1. The PyPI ranking (BigQuery, below), saved as ~/sandglass-study/pypi-mcp-30d.csv.
 # 2. The selection:
 uv run python scripts/select_servers.py --date 2026-12-01 \
-    --pypi-ranking pypi-mcp-30d.csv --out servers.txt
+    --pypi-ranking ~/sandglass-study/pypi-mcp-30d.csv --out ~/sandglass-study/servers.txt
 # 3. The scans (#205):
-uv run sandglass batch servers.txt --policy policies/templates/no_network.v1.yaml
+uv run sandglass batch ~/sandglass-study/servers.txt \
+    --policy policies/templates/no_network.v1.yaml --dataset ~/sandglass-study/dataset.jsonl
 ```
+
+A list that exists is never overwritten (exit 2). If an npm search page
+can't be read, the run stops with exit 1 and writes no list: one made from
+only some of the candidates would be wrong.
 
 `--npm N` and `--pypi M` change the caps; `--pypi 0` needs no ranking file.
 Only the owner runs it, on his own machine: never in CI, and the tests never
@@ -115,12 +149,49 @@ in the list's header.
 
 The format of `sandglass batch` (#205): one exact spec per line,
 full-line `#` comments. The header gives the snapshot and fetch dates, the
-npm search totals per keyword, the ranking file and its sha256, the caps and
-the counts. After the specs, a `# considered` block has one line per
+npm search totals per keyword, the ranking file and its sha256, the number
+of registry responses and the sha256 of their index, the caps and the counts. After the specs, a `# considered` block has one line per
 candidate looked at, in rank order: ecosystem, rank, name, downloads, and
 `included` or the reason, with the spec when a version was chosen. The same
-registry answers and arguments always give the same bytes. Commit the list
-file: it is the only record of the selection.
+registry answers and arguments always give the same bytes. Keep the list
+file and its saved responses with the dataset, outside this repository:
+together they are the record of the selection.
+
+## The saved responses
+
+Next to the list, `servers.txt.responses/` holds what the registries
+answered (#271):
+
+| File | What it holds |
+|---|---|
+| `00001.json.gz`, `00002.json.gz`, ... | each response body exactly as received, gzipped, numbered in the order the script asked |
+| `ranking.csv` | a copy of the PyPI ranking file |
+| `index.json` | the run's arguments, Sandglass's version, the ranking's name and sha256, and per request its URL, file, size and the sha256 of the body. A request that failed has an `error` instead: `HTTP <code>`, `timeout`, `too large` or `connection failed` |
+
+The list's header holds the sha256 of `index.json`, so the list vouches for
+the index, and the index for every response. The index is written last: a
+folder without one is an unfinished run (delete it). The same list again,
+without a network:
+
+```bash
+uv run python scripts/select_servers.py \
+    --rebuild ~/sandglass-study/servers.txt.responses --out ~/sandglass-study/rebuilt.txt
+cmp ~/sandglass-study/servers.txt ~/sandglass-study/rebuilt.txt   # prints nothing: identical
+```
+
+The same rule runs on the saved answers, with the saved arguments. It stops
+with exit 2 and writes no list if a file is missing or doesn't match its
+sha256, or if the rule asks for a response that wasn't saved or leaves one
+unused (the rule changed since: use the Sandglass version in `index.json`).
+It never falls back to the network.
+
+- **Size:** not measured yet. At most 60 search pages, then one npm document
+  or up to two PyPI documents per candidate until the caps are met; probably
+  tens of MB (an estimate). One response is at most 100 MB. The script
+  prints the real size.
+- **Look before you share it:** npm and PyPI answers include maintainers'
+  names and email addresses. The list doesn't repeat them, and still names
+  the folder it came from by the index's sha256.
 
 ## Limits
 
@@ -131,8 +202,8 @@ file: it is the only record of the selection.
   (`no MCP SDK dependency`).
 - Download counts include CI, bots and mirrors; they measure installs, not
   users.
-- npm download counts can't be recomputed for a past date, so the committed
-  list file is the record.
+- npm download counts can't be fetched for a past date, so the list and its
+  saved responses are the record.
 - Forks published under another repository URL are not caught as
   duplicates. Two packages from the same repository whose metadata names
   only the repository root (no folder) count as duplicates, even when they
