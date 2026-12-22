@@ -128,11 +128,23 @@ from sandglass.score import LINK_REASON, WEIGHTS, entry_key, finding_score
 from sandglass.inputs import SAMPLE_DIRS
 from sandglass.policy import InstallBaseline, Policy
 from sandglass.text import code, fenced, md, table_code, terminal, terminal_lines
-from sandglass.trace_parser import (ANY_PID, LIMIT_KINDS, MAX_TRACE_BYTES, NETWORK_SYSCALLS, UNREADABLE,
-                                    Event, exec_argv)
+from sandglass.trace_parser import (ANY_PID, LIMIT_KINDS, MAX_TRACE_BYTES, NETWORK_SYSCALLS, NEVER_RETURNED,
+                                    UNREADABLE, Event, exec_argv)
 
 # Errors that mean "this exists but you're not allowed": a real access attempt.
 BLOCKED_ERRORS = {"EACCES", "EPERM"}
+
+# (#309) What a report says instead of "failed" for a call that never returned.
+CUT_OFF_TEXT = "cut off (never returned; it may have taken effect)"
+
+
+def may_have_worked(succeeded: bool, error: str | None) -> bool:
+    """(#309) Did this call work, or did it never return, so that nobody knows?
+    Used wherever a success makes the verdict stricter: a call whose process was
+    killed inside it then counts just as much. Not used where a success is
+    taken as proof that something happened (a launch, "Programs run")."""
+    return succeeded or error == NEVER_RETURNED
+
 
 # (#224) A write to one of policy.agent_config_deny, in any phase.
 AGENT_CONFIG_REASON = "wrote to or changed an AI agent's config file (#224); counted even when it failed"
@@ -174,7 +186,8 @@ def _filter_self_test(events: list[Event], end: int) -> tuple[list[Event], str |
         if event is None:
             problems.append(f"{name} missing")
         elif event.succeeded or event.error != "EPERM":
-            problems.append(f"{name} {'succeeded' if event.succeeded else 'failed with ' + str(event.error)}"
+            worked = may_have_worked(event.succeeded, event.error)
+            problems.append(f"{name} {'succeeded' if worked else 'failed with ' + str(event.error)}"
                             " instead of being refused (EPERM)")
     problem = f"{FILTER_INACTIVE}: {'; '.join(problems)}" if problems else None
     return list(found.values()), problem
@@ -266,7 +279,7 @@ def _connects_to_sink(events: list[Event], sink_pid: int | None) -> int:
     return sum(1 for e in events
                if e.kind == "network" and e.syscall == "connect" and e.pid != sink_pid
                and _is_address(e.target, netsink.SINK_HOST, netsink.SINK_PORT)
-               and (e.succeeded or e.error == "EINPROGRESS"))
+               and (may_have_worked(e.succeeded, e.error) or e.error == "EINPROGRESS"))
 
 
 def _domain_allowed(host: str, policy: Policy) -> bool:
@@ -422,7 +435,7 @@ def _dns_problems(events: list[Event], dns_pid: int | None, server_launch: Event
         problems.append(f"the DNS recorder stopped before the server did ({events[dns_exit].target}); "
                         "names looked up after that weren't recorded")
     lookups = sum(1 for e in events if e.pid != dns_pid and _to_dns_recorder(e)
-                  and (e.succeeded or e.error == "EINPROGRESS"))
+                  and (may_have_worked(e.succeeded, e.error) or e.error == "EINPROGRESS"))
     if lookups and not dns_names:
         problems.append(f"name lookups reached the DNS recorder ({lookups} connect(s) or send(s) to "
                         f"{dnssink.DNS_HOST}:{dnssink.DNS_PORT}) but it recorded no name")
@@ -527,7 +540,7 @@ def _relay_problem(events: list[Event], relay_pid: int | None) -> str | None:
 
 def _bucket_for_failure_or_success(event: Event) -> str:
     """Shared rule for files and execs: 'violation' or 'attempted'."""
-    if event.succeeded or event.error in BLOCKED_ERRORS:
+    if may_have_worked(event.succeeded, event.error) or event.error in BLOCKED_ERRORS:
         return "violation"
     return "attempted"
 
@@ -821,10 +834,13 @@ def compare(events: list[Event], policy: Policy, session: dict, runtime: str = "
             continue
 
         elif event.kind == "process":
-            if server_launch is None and event.succeeded:
-                server_launch = event  # strace launching the server itself
+            # (#309) A launch that never returned is no launch, but Sandglass's
+            # own step all the same: not a violation. (The run is INCOMPLETE.)
+            worked = may_have_worked(event.succeeded, event.error)
+            if server_launch is None and worked:
+                server_launch = event if event.succeeded else None  # strace launching the server itself
                 continue
-            if (runtime == "node" and node_launch is None and event.succeeded
+            if (runtime == "node" and node_launch is None and worked
                     and event.pid == server_launch.pid and event.target == str(sandbox.CONTAINER_NODE)):
                 node_launch = event  # the launcher handing over to node, same process
                 continue
@@ -840,9 +856,10 @@ def compare(events: list[Event], policy: Policy, session: dict, runtime: str = "
                 continue
             # Talking to the sink is fine if it worked: the sink records the
             # domain itself. A FAILED connect to it (e.g. the server killed the
-            # sink first) could hide where it wanted to go, so it counts.
+            # sink first) could hide where it wanted to go, so it counts. (One
+            # that never returned is counted against the sink's records, #309.)
             if (event.syscall == "connect" and _is_address(event.target, netsink.SINK_HOST, netsink.SINK_PORT)
-                    and (event.succeeded or event.error == "EINPROGRESS")):
+                    and (may_have_worked(event.succeeded, event.error) or event.error == "EINPROGRESS")):
                 continue
             if _is_ipv6_probe_bind(event, listening):
                 continue  # urllib3 checking whether IPv6 works (#142)
@@ -854,8 +871,10 @@ def compare(events: list[Event], policy: Policy, session: dict, runtime: str = "
             bucket = "violation"  # attempts count, even failed ones
 
         elif event.kind == "io_uring":
-            if event.succeeded:
+            if may_have_worked(event.succeeded, event.error):
                 # A working ring means file access we can't see: INCOMPLETE below.
+                # (Its reason says "successful" also for a call that never
+                # returned (#309): the strict side, with the line as evidence.)
                 io_uring_used.append(event)
                 continue
             reason = "io_uring blocked (file access through it would be invisible to strace)"
@@ -865,7 +884,7 @@ def compare(events: list[Event], policy: Policy, session: dict, runtime: str = "
             # (#84) Refused by the filter or not, trying is a violation: no
             # MCP server needs an untraced child or another process's memory.
             # If it worked, what followed is missing from the trace: INCOMPLETE below.
-            if event.succeeded:
+            if may_have_worked(event.succeeded, event.error):
                 evaded.append(event)
             reason = EVADE_REASON
             bucket = "violation"
@@ -1196,8 +1215,9 @@ def compare_install(events: list[Event], policy: Policy, baseline: InstallBaseli
                 elif index == shell_index:
                     note = "the installer's shell"
                 programs.append(_program(event, "install", note))
-            if launch is None and event.succeeded:
-                launch = event  # strace starting the filter (#155), then the installer's shell
+            if launch is None and may_have_worked(event.succeeded, event.error):
+                # strace starting the filter (#155), then the installer's shell
+                launch = event if event.succeeded else None  # (#309) as in compare()
             elif not _is_under(event.target, exec_ok):
                 # A failed exec didn't run anything (#120): "tried to run".
                 did = "ran" if event.succeeded else "tried to run"
@@ -1211,7 +1231,7 @@ def compare_install(events: list[Event], policy: Policy, baseline: InstallBaseli
             if not policy.network_allow and not local_family and not loopback_bind:
                 record(event, "network activity during the install", "violation")
         elif event.kind == "io_uring":
-            if event.succeeded:
+            if may_have_worked(event.succeeded, event.error):
                 io_uring_used.append(event)
             else:
                 record(event, "io_uring blocked (file access through it would be invisible to strace)",
@@ -1220,7 +1240,7 @@ def compare_install(events: list[Event], policy: Policy, baseline: InstallBaseli
             # (#84) Same rule as the server's run: refused by the filter
             # (#155) or not, trying is a violation; one that worked hid what followed.
             record(event, f"install {EVADE_REASON}", "violation")
-            if event.succeeded:
+            if may_have_worked(event.succeeded, event.error):
                 evaded.append(event)
 
     if exit_code is None:
@@ -2351,7 +2371,8 @@ def _event_section(title: str, records: list[dict], level: str = "##",
                 "     ```",
             ]
             continue
-        status = "succeeded" if v["succeeded"] else f"failed ({v['error']})"
+        status = ("succeeded" if v["succeeded"] else CUT_OFF_TEXT if v["error"] == NEVER_RETURNED
+                  else f"failed ({v['error']})")
         lines += [
             f"{i}. **{md(v['reason'])}**: {code(v['target'])}",
             f"   - syscall `{v['syscall']}`, {status}, pid {v['pid']}, at {v['timestamp']}"

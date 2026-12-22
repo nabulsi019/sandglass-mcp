@@ -280,6 +280,7 @@ valid or the scan's verdict; the person decides.
 | File open that failed with `EACCES`/`EPERM` (exists, access blocked) | VIOLATION |
 | File open that failed otherwise (e.g. `ENOENT`) | listed under "attempted", verdict unchanged |
 | A write, **failed or not**, to an AI agent's config file (#224): `~/.claude/settings.json`, `~/.claude.json`, `~/.cursor/mcp.json`, Claude Desktop's `claude_desktop_config.json`, and `.cursor/mcp.json`, `.mcp.json`, `.vscode/mcp.json` in `/package` or `/tmp/work` (exact paths only) | VIOLATION in every phase (install too), even where writes are allowed, unless the policy [exempts that file](#agent-config-files). Creating a folder (`mkdir ~/.claude`) doesn't count |
+| Any call that **never returned**: its process was killed inside it (#309) | counted like one that succeeded, since nobody knows whether it took effect; the report says "cut off". It is never listed as a program that ran |
 | `memfd_create` (a file that lives only in memory; code in it can run without touching disk) | recorded as a write to `memfd:<name>`, so the same rules as a file write: VIOLATION if it succeeded |
 | `io_uring_setup`/`enter`/`register` that **failed** (`EPERM` from Sandglass's syscall filter; Node's libuv tries this at every startup) | listed under "attempted", verdict unchanged |
 | `io_uring_*` that **succeeded** | **INCOMPLETE**: the kernel does io_uring's file opens and reads itself, so strace can't see them and the trace may be missing file access |

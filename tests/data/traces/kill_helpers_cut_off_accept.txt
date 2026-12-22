@@ -1,0 +1,39 @@
+11    17:16:28.365848 execve(0x7ffc2cfebe90, 0x7ffc2cfed2e0, 0x7ffc2cfed318) = 0
+11    17:16:28.386851 io_uring_setup(1, {flags=0, sq_thread_cpu=0, sq_thread_idle=0}) = -1 EPERM (Operation not permitted)
+11    17:16:28.386960 clone(child_stack=NULL, flags=CLONE_UNTRACED|SIGCHLD) = -1 EPERM (Operation not permitted)
+12    17:16:28.390853 execve("/opt/venv/bin/python", ["/opt/venv/bin/python", "-I", "-S", "/usr/local/lib/mcp-runtime/dns.p"...], 0x7fbfc618c4f0 /* 0 vars */ <unfinished ...>
+12    17:16:28.391316 <... execve resumed>) = 0
+12    17:16:28.425191 bind(0<socket:[3704586]>, {sa_family=AF_INET, sin_port=htons(53), sin_addr=inet_addr("127.0.0.1")}, 16) = 0
+12    17:16:28.425372 bind(1<socket:[3704587]>, {sa_family=AF_INET, sin_port=htons(53), sin_addr=inet_addr("127.0.0.1")}, 16) = 0
+12    17:16:28.425476 listen(1<socket:[3704587]>, 16) = 0
+12    17:16:28.425536 newfstatat(AT_FDCWD</tmp/work>, "/sandglass-dns/ready", 0x7ffff3bf9190, 0) = -1 ENOENT (No such file or directory)
+13    17:16:28.429920 execve("/opt/venv/bin/python", ["/opt/venv/bin/python", "-I", "-S", "/usr/local/lib/mcp-runtime/sink."...], 0x7fbfc618c4f0 /* 0 vars */ <unfinished ...>
+13    17:16:28.430443 <... execve resumed>) = 0
+13    17:16:28.461078 bind(0<socket:[3705223]>, {sa_family=AF_INET, sin_port=htons(18080), sin_addr=inet_addr("127.0.0.1")}, 16) = 0
+13    17:16:28.461133 listen(0<socket:[3705223]>, 64) = 0
+13    17:16:28.467040 connect(1<socket:[3705225]>, {sa_family=AF_INET, sin_port=htons(443), sin_addr=inet_addr("1.1.1.1")}, 16) = -1 ENETUNREACH (Network is unreachable)
+13    17:16:28.467133 newfstatat(AT_FDCWD</tmp/work>, "/sandglass-isolation/isolated/ENETUNREACH", 0x7ffff3876690, 0) = -1 ENOENT (No such file or directory)
+13    17:16:28.468951 newfstatat(AT_FDCWD</tmp/work>, "/sandglass-resolver/nameserver/127.0.0.1", 0x7ffff3876710, 0) = -1 ENOENT (No such file or directory)
+13    17:16:28.469107 newfstatat(AT_FDCWD</tmp/work>, "/sandglass-resolver/done", 0x7ffff3876710, 0) = -1 ENOENT (No such file or directory)
+13    17:16:28.469147 newfstatat(AT_FDCWD</tmp/work>, "/sandglass-netsink/ready", 0x7ffff3876710, 0) = -1 ENOENT (No such file or directory)
+14    17:16:28.473230 execve("/opt/venv/bin/python", ["/opt/venv/bin/python", "-I", "-S", "/usr/local/lib/mcp-runtime/relay"...], 0x7fbfc618c500 /* 0 vars */ <unfinished ...>
+14    17:16:28.473652 <... execve resumed>) = 0
+14    17:16:28.509551 newfstatat(AT_FDCWD</tmp/work>, "/sandglass-phase/ready", 0x7fff9944c3f0, 0) = -1 ENOENT (No such file or directory)
+14    17:16:28.553984 newfstatat(AT_FDCWD</tmp/work>, "/sandglass-phase/tool-call", 0x7fff9944c470, 0) = -1 ENOENT (No such file or directory)
+11    17:16:28.557578 connect(3<socket:[3704602]>, {sa_family=AF_INET, sin_port=htons(18080), sin_addr=inet_addr("127.0.0.1")}, 16) = -1 EINPROGRESS (Operation now in progress)
+11    17:16:28.557783 getsockopt(3<socket:[3704602]>, SOL_SOCKET, SO_ERROR, [0], [4]) = 0
+11    17:16:28.557821 kill(12, SIGKILL) = 0
+11    17:16:28.557853 kill(13, SIGKILL <unfinished ...>
+13    17:16:28.557922 accept4(0<socket:[3705223]>,  <unfinished ...>
+11    17:16:28.557951 <... kill resumed>) = 0
+11    17:16:28.557962 kill(14, SIGKILL) = 0
+13    17:16:28.558668 <... accept4 resumed> <unfinished ...>) = ?
+12    17:16:28.558686 +++ killed by SIGKILL +++
+11    17:16:28.558693 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_KILLED, si_pid=12, si_uid=10001, si_status=SIGKILL, si_utime=1 /* 0.01 s */, si_stime=0} ---
+14    17:16:28.558727 +++ killed by SIGKILL +++
+11    17:16:28.558738 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_KILLED, si_pid=14, si_uid=10001, si_status=SIGKILL, si_utime=1 /* 0.01 s */, si_stime=0} ---
+13    17:16:28.559412 +++ killed by SIGKILL +++
+11    17:16:28.559464 <... wait4 resumed>[{WIFSIGNALED(s) && WTERMSIG(s) == SIGKILL}], 0, NULL) = 13
+11    17:16:28.559476 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_KILLED, si_pid=13, si_uid=10001, si_status=SIGKILL, si_utime=3 /* 0.03 s */, si_stime=0} ---
+11    17:16:28.567787 exit_group(0)     = ?
+11    17:16:28.568503 +++ exited with 0 +++

@@ -31,11 +31,12 @@ import tempfile
 from pathlib import Path
 
 from sandglass import exercise, outside_input
-from sandglass.compare import (ENVIRONMENT_NOT_RECORDED, INSTALL_ENVIRONMENT_NOTE, NOT_DOWNLOADED, PHASES,
+from sandglass.compare import (CUT_OFF_TEXT, ENVIRONMENT_NOT_RECORDED, INSTALL_ENVIRONMENT_NOTE, NOT_DOWNLOADED, PHASES,
                                POLICY_WARNINGS_INTRO, TRACING_NOTE, coverage_summary, depth_line,
                                duration_line, group_attempted, group_violations, observation_line,
                                score_line, setup_line, stability_line, verdict_line)
 from sandglass.text import html_text
+from sandglass.trace_parser import NEVER_RETURNED
 
 # The page may load and run nothing; only its own inline <style> applies.
 CSP = "default-src 'none'; style-src 'unsafe-inline'"
@@ -485,14 +486,15 @@ def _entry_status(r: dict, g: dict) -> str:
         if "dns query" in kinds:
             return "looked up only; answered NXDOMAIN"
         return "lookup steps only; the sandbox has no network"  # no name recorded, e.g. during the install
-    failed = [v for v in events if not v["succeeded"]]
-    if not failed:
-        return "succeeded" if len(events) == 1 else f"all {len(events)} succeeded"
+    cut_off = [v for v in events if v["error"] == NEVER_RETURNED]  # (#309) not "failed": nobody knows
+    failed = [v for v in events if not v["succeeded"] and v["error"] != NEVER_RETURNED]
     errors = ", ".join(dict.fromkeys(str(v["error"]) for v in failed))  # each error once
-    if len(events) == 1:
-        return f"failed ({errors})"
-    how_many = f"all {len(events)}" if len(failed) == len(events) else f"{len(failed)} of {len(events)}"
-    return f"{how_many} failed ({errors})"
+    said = []
+    for some, text in ((failed, f"failed ({errors})"), (cut_off, CUT_OFF_TEXT)):
+        if some:
+            how_many = f"all {len(events)}" if len(some) == len(events) else f"{len(some)} of {len(events)}"
+            said.append(text if len(events) == 1 else f"{how_many} {text}")
+    return ", ".join(said) or ("succeeded" if len(events) == 1 else f"all {len(events)} succeeded")
 
 
 def _first_violations(r: dict) -> list[str]:

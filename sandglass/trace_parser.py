@@ -12,6 +12,11 @@ Failed syscalls are KEPT, with succeeded=False and the error name. They matter:
 under --network none every connect() fails, and a failed attempt to open a
 credentials file still shows intent. compare.py decides what each one means.
 
+A call that its process never came back from (it was killed inside the call)
+ends with `= ?` or `= ? <unavailable>`, and no error name. Nobody knows whether
+it took effect, so it is KEPT with succeeded=False and the error
+NEVER_RETURNED (#309).
+
 Paths strace couldn't read (printed as a bare address) are KEPT too, with
 target "<unreadable>" (#98): compare.py makes the run INCOMPLETE.
 
@@ -128,6 +133,8 @@ CALL_RE = re.compile(r"^(\w+)\((.*)\)\s+=\s+(\S+)(?:\s+(E[A-Z0-9]+))?")
 # Second half of a call that was interrupted by another thread's output.
 RESUMED_RE = re.compile(r"^<\.\.\. (\w+) resumed>(.*)$")
 UNFINISHED = "<unfinished ...>"
+# (#309) Event.error of a call that never returned, see the top of this file.
+NEVER_RETURNED = "never returned"
 EXIT_RE = re.compile(r"^\+\+\+ (exited with \d+|killed by \w+.*) \+\+\+$")
 # (#266) What a parent sees when SIGKILL ended its child, whoever sent it.
 CHILD_KILLED_RE = re.compile(r"^--- SIGCHLD \{.*\bsi_code=CLD_KILLED, si_pid=(\d+),.*\bsi_status=SIGKILL\b")
@@ -151,7 +158,7 @@ class Event:
     target: str         # path, program, network address, or exit status
     mode: str | None    # "read"/"write"/"list" for file events, else None
     succeeded: bool
-    error: str | None   # e.g. "ENOENT" when succeeded is False
+    error: str | None   # e.g. "ENOENT", or NEVER_RETURNED, when succeeded is False
     raw: str            # the original strace line, kept as evidence
     # symlink/link only (#16): the path the new link points to, absolute. A
     # link inside a writable folder to a secret would otherwise make reading
@@ -530,6 +537,11 @@ def parse_trace(text: str | Iterable[str], cwd: str = "/project") -> list[Event]
         if limit_event is not None:
             events.append(Event(limit_event[0], syscall, pid, timestamp, limit_event[1], None,
                                 errno is None, errno, line))
+        if result == "?" and errno is None:
+            # (#309) Never returned. strace writes UNFINISHED where arguments
+            # are missing that it only knows after the call: not a part of the target.
+            errno = NEVER_RETURNED
+            args = args.removesuffix(UNFINISHED).rstrip().removesuffix(",")
         classified = _classify(syscall, args, cwd)
         if classified is None:
             continue

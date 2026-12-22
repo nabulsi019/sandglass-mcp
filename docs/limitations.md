@@ -240,6 +240,14 @@ got.
   INCOMPLETE. These two containers have no trace, so if the filter failed to
   install there, the scan wouldn't notice. Docker's own seccomp profile and
   the containers' other limits still apply.
+- **A call can be missing if its process was killed inside it** (#309).
+  strace usually ends such a call with `= ?`, and it then counts as if it had
+  worked. Sometimes strace couldn't read which call it was (`???`), or never
+  writes the call's second half; then the report doesn't have the call at
+  all. In a test on 2026-12-22 we killed 10,500 processes that kept making
+  folders: 42 ended with `???` and 51 without a second half, and none of
+  those 93 calls had made its folder. So it looks like such a call never ran,
+  but we haven't tested other calls or kernels.
 - **A path in most calls is read when the call starts** (#269). strace reads
   a syscall's path argument from the program's memory at entry, and the
   kernel reads it again for itself. Another thread could change the text in
