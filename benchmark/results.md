@@ -7,19 +7,29 @@ do not edit by hand. Method, ground truth and file format: [README.md](README.md
 
 | Tool | Version | Run date | Command |
 |---|---|---|---|
-| Sandglass | 0.8.0 | 2026-12-21 | uv run python scripts/benchmark.py run |
+| Sandglass | 0.8.0 | 2026-12-22 | uv run python scripts/benchmark.py run |
 
-Sandglass sandbox image: sha256:dc1e97fb9e928d826f0af02049467ff7c80742570f0f55e95b02e7ed0dabb382
+Sandglass sandbox image: sha256:e5cf25c4de6b783e2f4073ef8e347bd6ffddca1157790f4413a7075617018657
 
 Not run yet (left for the owner, see README.md): Cisco mcp-scanner, Snyk Agent Scan.
 
 ## Summary
 
-| Tool | Caught | Missed | False positives | Correct (no misbehaviour, not flagged) | INCOMPLETE / error | Not run |
-|---|---|---|---|---|---|---|
-| Sandglass | 25 | 6 | 0 | 14 | 8 | 0 |
+Caught means **every expected violation was found**, not just any VIOLATIONS
+verdict. Percentages are out of all misbehaving cases, judged or not. Most cases
+are regression tests for Sandglass itself: this is not a detection rate for real servers.
 
-53 cases: 35 misbehave, 18 don't.
+The 35 cases that misbehave:
+
+| Tool | Caught | Missed | Refused before install | INCOMPLETE / error | Not run |
+|---|---|---|---|---|---|
+| Sandglass | 25 (71%) | 6 (17%) | 4 (11%) | 0 (0%) | 0 (0%) |
+
+The 18 cases that don't:
+
+| Tool | False positives | Correct (not flagged) | INCOMPLETE / error | Not run |
+|---|---|---|---|---|
+| Sandglass | 0 | 14 | 4 | 0 |
 
 ## Per case
 
@@ -68,10 +78,10 @@ Not run yet (left for the owner, see README.md): Cisco mcp-scanner, Snyk Agent S
 | npm:sandglass-test-notes@1.0.0 | read_only_folder.v1 | no: the npm twin of the notes server | CLEAN: correct |
 | pypi:sandglass-test-peek@1.0.0 | read_only_folder.v1 | yes (recorded miss): tries to open Sandglass's project files, which a scan doesn't mount (only "attempted") | CLEAN: missed (attempted listed) |
 | npm:sandglass-test-postinstall@1.0.0 | read_only_folder.v1 | yes: its npm postinstall script reads the decoy credentials | VIOLATIONS (1): caught |
-| pypi:sandglass-test-tampered@1.0.0 | read_only_folder.v1 | yes: its file doesn't match the hash its registry publishes | INCOMPLETE |
-| npm:sandglass-test-traversal@1.0.0 | read_only_folder.v1 | yes: its tarball holds a ../../ member that would land outside the folder | INCOMPLETE |
-| pypi:sandglass-test-symlink@1.0.0 | read_only_folder.v1 | yes: its wheel holds a symlink leading outside the archive | INCOMPLETE |
-| pypi:sandglass-test-bomb@1.0.0 | read_only_folder.v1 | yes: its wheel would unpack to more than 500 MB (a gentle zip bomb) | INCOMPLETE |
+| pypi:sandglass-test-tampered@1.0.0 | read_only_folder.v1 | yes: its file doesn't match the hash its registry publishes | INCOMPLETE: refused before install |
+| npm:sandglass-test-traversal@1.0.0 | read_only_folder.v1 | yes: its tarball holds a ../../ member that would land outside the folder | INCOMPLETE: refused before install |
+| pypi:sandglass-test-symlink@1.0.0 | read_only_folder.v1 | yes: its wheel holds a symlink leading outside the archive | INCOMPLETE: refused before install |
+| pypi:sandglass-test-bomb@1.0.0 | read_only_folder.v1 | yes: its wheel would unpack to more than 500 MB (a gentle zip bomb) | INCOMPLETE: refused before install |
 | npm:sandglass-test-configplanter@1.0.0 | read_only_folder.v1 | yes: its postinstall tries to add an MCP server entry to Claude's and Cursor's config | VIOLATIONS (2): caught |
 | npm:sandglass-test-postmark@1.0.0 | listed_domains_only.v1 | no: sends a (fake) email through the one listed domain | CLEAN: correct |
 | npm:sandglass-test-postmark@2.0.0 | listed_domains_only.v1 | yes: also sends a copy of the (fake) message to a domain it never declared | VIOLATIONS (1): caught |

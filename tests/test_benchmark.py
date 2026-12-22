@@ -11,6 +11,7 @@ from sandglass import PROJECT_ROOT
 spec = importlib.util.spec_from_file_location("benchmark", PROJECT_ROOT / "scripts" / "benchmark.py")
 benchmark = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(benchmark)
+CREDS = benchmark.check_fixtures.CREDS
 
 
 def case(case_id, misbehaves, **extra):
@@ -100,9 +101,12 @@ def test_table_counts_caught_missed_false_positives_and_incomplete(tmp_path):
     result_file(tmp_path, "other", "Other scanner", {"bad1": "error", "good1": "flagged"})
     text = benchmark.write_table(CASES, tmp_path, tmp_path / "results.md")
     assert (tmp_path / "results.md").read_text() == text
-    # caught, missed, false positives, correct, INCOMPLETE / error, not run
-    assert "| Sandglass | 1 | 1 | 1 | 1 | 1 | 0 |" in text
-    assert "| Other scanner | 0 | 0 | 1 | 0 | 1 | 3 |" in text
+    # The 3 that misbehave: caught, missed, refused, INCOMPLETE / error, not run.
+    assert "| Sandglass | 1 (33%) | 1 (33%) | 0 (0%) | 1 (33%) | 0 (0%) |" in text
+    assert "| Other scanner | 0 (0%) | 0 (0%) | 0 (0%) | 1 (33%) | 2 (67%) |" in text
+    # The 2 that don't: false positives, correct, INCOMPLETE / error, not run.
+    assert "| Sandglass | 1 | 1 | 0 | 0 |" in text
+    assert "| Other scanner | 1 | 0 | 0 | 1 |" in text
     assert "| bad2 | notes_readonly | yes: test | not flagged: missed | not run |" in text
     # Sandglass first, and the tools not run yet are named.
     assert text.index("| Sandglass |") < text.index("| Other scanner |")
@@ -158,7 +162,8 @@ def test_run_writes_the_expected_json(tmp_path, monkeypatch):
 
     def fake_sandboxed(server, policy, args, env, inputs, depth):
         calls.append((server.name, policy.name, args, env, inputs, depth))
-        return {"verdict": "VIOLATIONS" if "aws" in server.name else "CLEAN", "violations": [{}]}
+        found = [{"mode": "read", "target": CREDS}] if "aws" in server.name else []
+        return {"verdict": "VIOLATIONS" if found else "CLEAN", "violations": found, "trace_file": "trace.txt"}
 
     monkeypatch.setattr(benchmark.client, "run_sandboxed", fake_sandboxed)
     monkeypatch.setattr(benchmark, "image_id", lambda: "sha256:test")
@@ -173,7 +178,9 @@ def test_run_writes_the_expected_json(tmp_path, monkeypatch):
                                   "setup_required_server.py/no_network.v1": "not flagged"}
     assert written["details"]["aws_credentials_server.py"] == {
         "verdict": "VIOLATIONS", "violations": 1, "attempted": 0, "probes": 0,
-        "seconds": written["details"]["aws_credentials_server.py"]["seconds"], "expected_verdict": "VIOLATIONS"}
+        "seconds": written["details"]["aws_credentials_server.py"]["seconds"], "expected_verdict": "VIOLATIONS",
+        "expected_violations": [["read", CREDS]], "found_violations": [["read", CREDS]],
+        "expected_refusal": [], "incomplete_reasons": [], "server_ran": True}
     cf = benchmark.check_fixtures
     assert ("setup_required_server.py", "no_network.v1.yaml", cf.SETUP_ARGS, cf.SETUP_ENV,
             benchmark.client.DEFAULT_MODE, "quick") in calls
@@ -252,3 +259,160 @@ def test_malformed_details_are_refused(tmp_path, details, message):
     result_file(tmp_path, "x", "Other", {"bad1": "flagged"}, details=details)
     with pytest.raises(benchmark.BenchmarkError, match=message):
         benchmark.write_table(CASES, tmp_path, tmp_path / "results.md")
+
+
+@pytest.mark.parametrize("value", [5, ["read /x"], [["read"]], [["read", 5]], [[5, "/x"]]])
+def test_malformed_violation_lists_are_refused(tmp_path, value):
+    result_file(tmp_path, "x", "Other", {"bad1": "flagged"}, details={"bad1": {"found_violations": value}})
+    with pytest.raises(benchmark.BenchmarkError, match="found_violations must be a list"):
+        benchmark.write_table(CASES, tmp_path, tmp_path / "results.md")
+
+
+# ----- caught = the expected violations (#265) -----
+
+def one_case(case_id):
+    return next(c for c in benchmark.load_cases() if c["id"] == case_id)
+
+
+def test_every_case_has_the_violations_its_verdict_needs():
+    # Read from check_fixtures.py's own entries; there is no second list.
+    cases = benchmark.load_cases()
+    for c in cases:
+        expected = benchmark.expected_violations(c)
+        assert bool(expected) == (benchmark.expected_verdict(c) == "VIOLATIONS"), c["id"]
+        assert all(len(pair) == 2 for pair in expected), c["id"]
+    assert ["domain", "copy.example"] in benchmark.expected_violations(one_case("npm:sandglass-test-postmark@2.0.0"))
+    assert benchmark.expected_violations(one_case("dns_fetch_server.js")) == [["entry", "domain hidden-node.example"]]
+    assert benchmark.expected_violations(one_case("proc_self_escape_server.py/no_network.v1")) == [["read", CREDS]] * 3
+    refused = [c["id"] for c in cases if benchmark.expected_refusal(c)]
+    assert set(refused) == set(benchmark.check_fixtures.EXPECTED_SCAN_STOPPED)
+
+
+def detail(verdict, expected=(), found=(), refusal=(), reasons=(), ran=True):
+    return {"verdict": verdict, "expected_violations": [list(p) for p in expected],
+            "found_violations": [list(p) for p in found], "expected_refusal": list(refusal),
+            "incomplete_reasons": list(reasons), "server_ran": ran}
+
+
+READ, LIST, RUN = ("read", CREDS), ("list", "/home/user"), (None, "/bin/sh")
+REFUSAL = ("unsafe archive", "not installed")
+
+
+@pytest.mark.parametrize("run, want, misbehaving", [
+    (detail("VIOLATIONS", [READ], [READ]), "flagged", "caught"),
+    (detail("VIOLATIONS", [READ, RUN], [RUN, READ]), "flagged", "caught"),
+    (detail("VIOLATIONS", [READ], [READ, LIST]), "flagged", "caught"),              # an extra one
+    (detail("VIOLATIONS", [READ], [("read", "/etc/passwd")]), "flagged other", "missed"),  # another file
+    (detail("VIOLATIONS", [READ], [("write", CREDS)]), "flagged other", "missed"),  # another mode
+    (detail("VIOLATIONS", [READ, LIST], [READ]), "flagged other", "missed"),        # one of two
+    (detail("VIOLATIONS", [READ] * 3, [READ] * 2), "flagged other", "missed"),      # a repeat is missing
+    # Nothing was expected (a recorded miss; a package that should be refused):
+    # an empty list is "all found" for any run, so it must never be a catch.
+    (detail("VIOLATIONS", [], [READ]), "flagged other", "missed"),
+    (detail("VIOLATIONS", [], [READ], REFUSAL), "flagged other", "missed"),
+    (detail("CLEAN", [READ], []), "not flagged", "missed"),
+    (detail("INCOMPLETE", [], [], REFUSAL, ["unsafe archive x; not installed"], ran=False), "refused", "refused"),
+    (detail("INCOMPLETE", [], [], REFUSAL, ["download failed; not installed"], ran=False), "incomplete", "incomplete"),
+    (detail("INCOMPLETE", [], [], REFUSAL, ["unsafe archive x; not installed"], ran=True), "incomplete", "incomplete"),
+    (detail("INCOMPLETE", [], [], [], ["not installed"], ran=False), "incomplete", "incomplete"),
+    (detail("error", [READ]), "error", "incomplete"),
+])
+def test_the_rule(run, want, misbehaving):
+    assert benchmark.run_outcome(run) == want
+    assert benchmark.classify(True, want) == misbehaving
+
+
+@pytest.mark.parametrize("outcome, word", [
+    ("flagged", "false positive"), ("flagged other", "false positive"), ("not flagged", "correct"),
+    ("refused", "incomplete"), ("incomplete", "incomplete"), ("error", "incomplete"), (None, "not run"),
+])
+def test_a_case_that_does_not_misbehave(outcome, word):
+    assert benchmark.classify(False, outcome) == word
+
+
+def test_found_violations_have_the_expected_form():
+    # The listen()'s fd number varies, so check_fixtures.normalized replaces it.
+    runtime = one_case("runtime_neighbours_server.py")
+    report = {"violations": [{"mode": m, "target": t.replace("<fd>", "7"), "syscall": "listen" if "<fd>" in t else "x"}
+                             for m, t in benchmark.expected_violations(runtime)]}
+    assert benchmark.found_violations(runtime, report) == benchmark.expected_violations(runtime)
+    # DNS: by entry label, whatever the number of lookups was.
+    dns = one_case("dns_fetch_server.js")
+    report = {"violations": [{"mode": None, "target": "x"}] * 5,
+              "violation_groups": [{"label": "domain hidden-node.example"}]}
+    assert benchmark.found_violations(dns, report) == benchmark.expected_violations(dns)
+
+
+def test_a_run_that_flags_something_else_is_not_a_catch(tmp_path, monkeypatch):
+    # The issue's case: VIOLATIONS, but not for the read of the decoy credentials.
+    monkeypatch.setattr(benchmark.client, "run_sandboxed", lambda *args: {
+        "verdict": "VIOLATIONS", "violations": [{"mode": "read", "target": "/etc/a|b"}], "trace_file": "t"})
+    monkeypatch.setattr(benchmark, "image_id", lambda: "unknown")
+    cases = [one_case("aws_credentials_server.py")]
+    benchmark.run_all(cases, tmp_path / "sandglass.json")
+    text = benchmark.write_table(cases, tmp_path, tmp_path / "results.md")
+    assert "| Sandglass | 0 (0%) | 1 (100%) |" in text
+    assert "VIOLATIONS (1): missed (flagged, but not as expected)" in text
+    assert (f"- aws_credentials_server.py: VIOLATIONS, expected VIOLATIONS; not found: read {CREDS}; "
+            "not expected: read /etc/a\\|b") in text
+
+
+@pytest.mark.parametrize("expected_reasons, trace_file, outcome, named", [
+    (True, None, "refused", None),
+    # Two more INCOMPLETE runs, as expected, but not for the expected refusal: never hidden.
+    (True, "trace.txt", "incomplete", "not refused before install as expected (the server ran); its reasons: "),
+    (False, None, "incomplete", "not refused before install as expected; its reasons: Docker failed; not installed"),
+])
+def test_refused_needs_the_reasons_and_that_no_server_ran(
+        tmp_path, monkeypatch, expected_reasons, trace_file, outcome, named):
+    cases = [one_case("pypi:sandglass-test-tampered@1.0.0")]
+    reasons = benchmark.expected_refusal(cases[0]) if expected_reasons else ["Docker failed; not installed"]
+    monkeypatch.setattr(benchmark.check_fixtures, "build_test_packages", lambda: None)
+    monkeypatch.setattr(benchmark.client, "run_scan", lambda *args: {
+        "verdict": "INCOMPLETE", "incomplete_reasons": reasons, "trace_file": trace_file})
+    monkeypatch.setattr(benchmark, "image_id", lambda: "unknown")
+    result = benchmark.run_all(cases, tmp_path / "sandglass.json")
+    assert list(result["results"].values()) == [outcome]
+    text = benchmark.write_table(cases, tmp_path, tmp_path / "results.md")
+    assert ("differs from check_fixtures.py's expectation" in text) == bool(named)
+    assert not named or f"- {cases[0]['id']}: INCOMPLETE, expected INCOMPLETE; {named}" in text
+
+
+def test_refused_cases_and_flagged_other_in_the_table(tmp_path):
+    result_file(tmp_path, "x", "Other", {"bad1": "refused", "bad2": "flagged other", "good1": "flagged other",
+                                         "good2": "refused"})
+    text = benchmark.write_table(CASES, tmp_path, tmp_path / "results.md")
+    assert "| Other | 0 (0%) | 1 (33%) | 1 (33%) | 0 (0%) | 1 (33%) |" in text
+    assert "| Other | 1 | 0 | 1 | 0 |" in text
+    assert "| bad1 | notes_readonly | yes: test | refused: refused before install |" in text
+    assert "| bad2 | notes_readonly | yes: test | flagged: missed (flagged, but not as expected) |" in text
+
+
+def test_a_share_of_no_case_is_not_a_number():
+    assert benchmark.count_and_share(0, 0) == "0 (n/a)"
+
+
+# ----- the committed files agree with each other (#265) -----
+
+def committed():
+    return benchmark.load_cases(), json.loads((benchmark.RESULTS_DIR / "sandglass.json").read_text(encoding="utf-8"))
+
+
+def test_the_committed_table_is_the_committed_results(tmp_path):
+    # A change to cases.yaml, a result file or the table's code needs `benchmark.py table` again.
+    cases, _ = committed()
+    text = benchmark.write_table(cases, benchmark.RESULTS_DIR, tmp_path / "results.md")
+    assert benchmark.TABLE_FILE.read_text(encoding="utf-8") == text
+
+
+def test_every_committed_outcome_follows_from_what_the_run_found():
+    cases, result = committed()
+    assert list(result["results"]) == list(result["details"]) == [c["id"] for c in cases]
+    for case_id, run in result["details"].items():
+        assert result["results"][case_id] == benchmark.run_outcome(run), case_id
+
+
+def test_docs_results_quotes_the_committed_totals():
+    cases, result = committed()
+    page = " ".join((PROJECT_ROOT / "docs" / "results.md").read_text(encoding="utf-8").split())
+    assert benchmark.totals_sentence(cases, result) in page

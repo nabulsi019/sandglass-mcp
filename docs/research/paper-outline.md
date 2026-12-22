@@ -135,8 +135,10 @@ measured as missed. Numbers only as they appear in the source.
   v0.8.0 and earlier
   ([results.md](../results.md#tests-and-fixtures), [limitations.md](../limitations.md#what-a-run-can-miss)).
 - **The benchmark on our own cases** ([benchmark/results.md](../../benchmark/results.md),
-  Sandglass 0.8.0 plus #224, run 2026-12-21): 53 cases (35 misbehave, 18 don't);
-  caught 25, missed 6, false positives 0, correct 14, INCOMPLETE / error 8.
+  Sandglass 0.8.0 plus everything merged before #287, run 2026-12-22): 53 cases. Of
+  the 35 that misbehave: caught 25 (every expected violation found), missed 6,
+  refused before install 4. Of the 18 that don't: false positives 0, correct
+  14, INCOMPLETE 4.
   Other scanners' columns are empty until the owner runs them.
 - **Not measured yet** ([results.md](../results.md#not-measured-yet)): how
   often Sandglass misses a real misbehaving server, and how many real
