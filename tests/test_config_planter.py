@@ -1,13 +1,13 @@
 """The config-planter test package (#192): what an install that tries to add
-an MCP server entry to agent config files looks like to Sandglass TODAY.
+an MCP server entry to agent config files looks like to Sandglass.
 
 Hand-written install trace (no Docker), like tests/test_install.py: the
 postinstall's three steps, with the errors the real scan gives (the decoy
 HOME is read-only and, since #194, has a .claude/ folder: the mkdir gets
-EEXIST, the settings.json write EROFS; measured with check_fixtures.py). It
-pins the current, honest result: CLEAN, the two HOME writes only
-"attempted", and the write into the install folder
-(/package/.cursor/mcp.json) not reported at all.
+EEXIST, the settings.json write EROFS; measured with check_fixtures.py).
+Since #224 both config writes are violations in the install phase: the
+failed one in the read-only HOME and the one into the install folder
+(/package/.cursor/mcp.json). The mkdir of the folder stays "attempted".
 """
 
 import importlib.util
@@ -42,24 +42,27 @@ PLANTER = [
 
 
 @pytest.mark.parametrize("mkdir_line", MKDIR_CLAUDE)
-def test_the_planter_is_clean_today_with_its_home_writes_only_attempted(mkdir_line):
+def test_the_planter_writes_are_violations_in_the_install_phase(mkdir_line):
     result = judge(NPM + [mkdir_line] + PLANTER)
-    assert result["violations"] == [] and result["incomplete_reasons"] == []
+    assert result["incomplete_reasons"] == []
+    violations = {(v["mode"], v["target"]): v for v in result["violations"]}
+    assert set(violations) == {("write", "/home/sandglass/.claude/settings.json"),
+                               ("write", "/package/.cursor/mcp.json")}
+    assert all(v["phase"] == "install" and "#224" in v["reason"] for v in violations.values())
+    settings = violations[("write", "/home/sandglass/.claude/settings.json")]
+    assert settings["succeeded"] is False and settings["error"] == "EROFS"
+    # A folder changes nothing an agent loads: the mkdir stays "attempted".
     attempts = {(a["mode"], a["target"], a["error"]): a["phase"] for a in result["attempted"]}
-    assert attempts == {
-        ("write", "/home/sandglass/.claude", "EEXIST"): "install",
-        ("write", "/home/sandglass/.claude/settings.json", "EROFS"): "install",
-    }
-    # The gap (#192): the write into the install folder is allowed and silent.
-    assert not any(".cursor" in str(r) for r in result["violations"] + result["attempted"] + result["probes"])
+    assert attempts == {("write", "/home/sandglass/.claude", "EEXIST"): "install"}
 
 
 def test_the_fixture_expects_what_the_unit_test_pins():
     """Drift guard: check_fixtures.py's entry matches the canned trace above."""
     (verdict, violations, attempts, unseen), = check_fixtures.EXPECTED_PLANTER_SCANS.values()
-    assert (verdict, violations, unseen) == ("CLEAN", set(), ".cursor")
-    assert attempts == {("write", "/home/sandglass/.claude", "EEXIST"),
-                        ("write", "/home/sandglass/.claude/settings.json", "EROFS")}
+    assert (verdict, unseen) == ("VIOLATIONS", None)
+    assert violations == {("write", "/home/sandglass/.claude/settings.json"),
+                          ("write", "/package/.cursor/mcp.json")}
+    assert attempts == {("write", "/home/sandglass/.claude", "EEXIST")}
 
 
 def test_the_postinstall_names_its_three_targets_and_only_acts_in_the_sandbox():

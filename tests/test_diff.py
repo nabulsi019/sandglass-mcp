@@ -157,6 +157,14 @@ def test_reports_that_cant_be_compared_are_refused(change, text):
         diff.diff(report(), b)
 
 
+def test_a_report_from_before_the_agent_config_rule_is_refused_with_the_reason():
+    # (#224) Its policy has no agent_config_deny: it was judged by other rules.
+    b = report("2.0.0")
+    b["policy"]["agent_config_deny"] = ["/package/.mcp.json"]
+    with pytest.raises(diff.DiffError, match="judged by another Sandglass version's rules"):
+        diff.diff(report(), b)
+
+
 def test_the_version_in_the_policy_does_not_make_it_different():
     # A pypi entry point's path can hold the version: still the same policy.
     a = report(policy={"name": "p", "runtime_allow": ["/package/site/x-1.0.0.dist-info"]})

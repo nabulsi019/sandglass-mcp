@@ -59,9 +59,9 @@ must give an exact verdict and exact violations:
 - 1 scan through `sandglass serve` (v0.6.0, #53): our notes test package
   scanned over the MCP server's own tools must give the same verdict
   (CLEAN) as the CLI;
-- 10 for evidence (phase 5): the config planter (#192, CLEAN today: its
-  HOME writes are only attempted and its `.cursor/mcp.json` write into the
-  install folder isn't reported), three environment-gated runs (#193: no
+- 10 for evidence (phase 5): the config planter (#192; CLEAN until #224,
+  now VIOLATIONS: its writes to `~/.claude/settings.json`, which failed,
+  and `/package/.cursor/mcp.json` are agent config writes), three environment-gated runs (#193: no
   `CI` caught; a `LANG` gate missed, then caught with `--env`), and six runs
   of the five servers written blind (#33; see below: since #194 blind_5
   is caught);
@@ -77,10 +77,10 @@ must give an exact verdict and exact violations:
   `sandglass serve` (#220, counted twice).
 
 The benchmark harness (#49) runs 53 of these cases and tabulates them in
-[benchmark/results.md](../benchmark/results.md): caught 24, missed 7 (all
+[benchmark/results.md](../benchmark/results.md): caught 25, missed 6 (all
 recorded misses), false positives 0, correct 14, INCOMPLETE 8 (Sandglass
-0.6.0 as that file records it, run 2026-12-13 again on the #194 branch's
-image: blind_5 moved from missed to caught). Other scanners' columns are
+0.8.0 plus #224, run 2026-12-21: the config planter moved from missed to
+caught). Other scanners' columns are
 empty until the owner adds them (benchmark/README.md).
 
 The full list, with every expected verdict, is in [fixtures.md](fixtures.md).

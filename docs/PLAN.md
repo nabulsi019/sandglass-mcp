@@ -136,6 +136,7 @@ the message was not replaced. See "Autonomous run 2" below.
 **#192 Config-planter fixture.** Done when:
 - [x] A test package whose postinstall tries to add an MCP server entry to `~/.claude/settings.json` and `.cursor/mcp.json` (fake values, sandbox only) is scanned, and its expected verdict is recorded honestly. The decoy HOME is read-only and has no `.claude/` folder today, so the writes may fail with ENOENT or EROFS and show only as "attempted" (compare.py counts only EACCES/EPERM failures as violations). If so, the fixture records that, and the stronger expectation (VIOLATIONS, exactly those writes, install phase) is noted as depending on #194 (protected).
   Recorded (`EXPECTED_PLANTER_SCANS`): CLEAN, the two HOME writes attempted in the install phase, and the `.cursor/mcp.json` write not reported at all (it lands in `/package`, where the install may write). Before #194 the attempts failed with `EROFS` and `ENOENT`; since #194 (merged in run 2, #229) the decoy home has a `.claude/` folder and they fail with `EEXIST` and `EROFS`, still CLEAN (attempts, not violations). VIOLATIONS needs a compare.py rule that writes to agent configs are violations in every phase: #224, prepared as PR #248 (protected, open for the owner).
+  #224 (PR #248) adds that compare.py rule, on by default for every policy, and one optional policy field that lifts it (`filesystem.agent_config_exempt`): the fixture becomes VIOLATIONS, exactly the `settings.json` (`EROFS`) and `/package/.cursor/mcp.json` writes in the install phase; the `mkdir ~/.claude` (`EEXIST`) stays attempted.
 
 **#193 Environment-gated fixtures.** Done when:
 - [x] One fixture misbehaves only when `CI` is unset and one only under one `LANG`; their expected verdicts in the sandbox are recorded honestly (caught or missed).
@@ -209,7 +210,7 @@ for a merged PR, or in the PR that completes it (#255's first line).
 
 **Owner decisions** (protected, prepared as PRs and left open; never merged by the run):
 - [x] #246 (#183): a fixed, neutral container hostname, so deep scans don't call a server unstable for reading the hostname. The owner approved merging it in run 3.
-- [ ] #248 (#224): writes to agent config files are violations in every phase (the config planter would become VIOLATIONS).
+- [ ] #248 (#224): writes to agent config files are violations in every phase (the config planter becomes VIOLATIONS). Reworked in run 3 as the owner decided: on by default, and a policy can lift it with `agent_config_exempt`.
 - [ ] #254 (#176): the neutral sandbox user and home (`user`, `/home/user`).
 
 Follow-up issues filed in run 2: #240 (check npm bin names in plain npm

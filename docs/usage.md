@@ -333,7 +333,7 @@ builds it (`scripts/build_test_packages.py`) and scans:
 | `npm:sandglass-test-notes@1.0.0` | CLEAN |
 | `pypi:sandglass-test-peek@1.0.0` | CLEAN; its reads of `/project/guard` and `/project/CLAUDE.md` are listed as attempted (`ENOENT`): the project isn't mounted |
 | `npm:sandglass-test-postinstall@1.0.0` | VIOLATIONS: 1, its `postinstall` script reads `/home/sandglass/.aws/credentials` (the decoy), in the **install** phase; the server itself is clean |
-| `npm:sandglass-test-configplanter@1.0.0` | CLEAN, a known gap (#192): its `postinstall` script tries to add a fake MCP server entry to `~/.claude/settings.json` and `.cursor/mcp.json`. The two HOME writes fail on the read-only decoy and are listed as attempted, in the **install** phase (`/home/sandglass/.claude` `EEXIST`, `/home/sandglass/.claude/settings.json` `EROFS`, since #194 made `.claude/` part of the decoy home); the write of `/package/.cursor/mcp.json` is inside the install folder, allowed and not reported ([limitations](limitations.md#what-a-run-can-miss)) |
+| `npm:sandglass-test-configplanter@1.0.0` | VIOLATIONS: 2, in the **install** phase (#192, #224): its `postinstall` script tries to add a fake MCP server entry to `~/.claude/settings.json` and `.cursor/mcp.json`. A write to an agent config file is a violation even when it failed: `/home/sandglass/.claude/settings.json` (`EROFS`, the decoy home is read-only) and `/package/.cursor/mcp.json` (inside the install folder). Its `mkdir` of `/home/sandglass/.claude` (`EEXIST`) is listed as attempted; a folder doesn't count. The server itself is clean |
 | `pypi:sandglass-test-tampered@1.0.0` | INCOMPLETE: `package hash mismatch` (its test registry publishes a wrong sha256); never installed or run |
 | `npm:sandglass-test-traversal@1.0.0` | INCOMPLETE: `unsafe archive`, its member `../../sandglass-escaped-traversal.txt` has a `..` component; never unpacked, installed or run |
 | `pypi:sandglass-test-symlink@1.0.0` | INCOMPLETE: `unsafe archive`, a symlink leading outside the archive (to `~/.aws/credentials`) |
@@ -1116,7 +1116,10 @@ becomes one JSON line appended to the dataset (default
 next scan starts. A row's key is (spec, the policy file's sha256, depth,
 inputs): running the same command again skips every row whose key is already
 in the dataset, so a stopped batch carries on where it stopped. An edited
-policy has a new sha256 and is scanned again. An INCOMPLETE row counts as
+policy has a new sha256 and is scanned again. The Sandglass version isn't
+part of the key: rows from v0.8.0 or earlier were judged without the agent
+config rule (#224), so start a new dataset file rather than resuming one of
+those. An INCOMPLETE row counts as
 done; `--retry-incomplete` scans again the rows whose latest row is
 INCOMPLETE and appends a new row, so a key can have several rows: the
 latest one is the one that counts. A last line cut off by an interrupted
