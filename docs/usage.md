@@ -5,7 +5,7 @@ repository (Python or npm), the reports and the finding score, comparing
 two versions, Sandglass as an MCP server (with custom policies), giving a
 server the setup it needs, choosing tool inputs (and inputs or claims
 proposed outside Sandglass), the deep scan, batch scans into one dataset,
-exit codes, and the acceptance test that checks all of it.
+exit codes, and the acceptance test of the main commands.
 How it works inside is in [how-it-works.md](how-it-works.md); how a run is
 judged is in [policies.md](policies.md).
 
@@ -935,7 +935,7 @@ only the server:
 |---|---|
 | `PATH`, `HOME` | set by Sandglass (`HOME` is the decoy home) |
 | `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` | set or removed by the launcher for the network sink |
-| `SANDGLASS_*` | read by Sandglass's launcher |
+| `SANDGLASS_*` | reserved: no variable the server sees may name Sandglass (#146) |
 | `LD_*`, `PYTHON*` | read before the launcher hides the trace stream |
 | `NODE_OPTIONS` | changes how Sandglass starts Node |
 | `DOCKER_*` | read by the docker command on the host, which passes the values on |
@@ -956,7 +956,7 @@ uv run sandglass scan pypi:arxiv-mcp-server@0.8.2 --policy policies/templates/no
 
 ## Tool inputs
 
-`--inputs minimal|schema|described` (#145). Each tool is called once, with
+`--inputs minimal|schema|described` (#145). In a quick scan each tool is called once, with
 one input built from its JSON schema and its descriptions
 (`sandglass/inputs.py`). Both `sandglass scan` and
 `sandglass <server> --sandbox` take `--inputs`:

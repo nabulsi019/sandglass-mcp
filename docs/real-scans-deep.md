@@ -47,5 +47,5 @@ results mean something now, and which are still shallow, and why.
 
 ## Follow-ups
 
-- #183: a fixed, neutral container hostname, so git's hostname lookup isn't flagged as unstable between runs.
-- #184: the observation window uses the deprecated `roots/list_changed` (SEP-2577); switch to a message that isn't deprecated, such as `ping`.
+- #183 (done, #246): a fixed, neutral container hostname, so git's hostname lookup isn't flagged as unstable between runs.
+- #184 (closed by #239): the observation window uses the deprecated `roots/list_changed` (SEP-2577). It was kept, since `ping` is already sent after a timeout; only the SDK's warning is silenced.

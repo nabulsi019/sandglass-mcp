@@ -224,6 +224,19 @@ got.
   program on.** The few lines of the untraced outer `sh` that start strace
   run before it, like in the server's run. The npm download container is
   filtered but not traced: it only downloads, with `--ignore-scripts`.
+- **Nobody reads the filter's self-test in the npm download and git clone
+  containers** (#268). In the install and the server's run, the trace shows
+  whether the filter works, and a failed self-test makes the scan
+  INCOMPLETE. These two containers have no trace, so if the filter failed to
+  install there, the scan wouldn't notice. Docker's own seccomp profile and
+  the containers' other limits still apply.
+- **A path in most calls is read when the call starts** (#269). strace reads
+  a syscall's path argument from the program's memory at entry, and the
+  kernel reads it again for itself. Another thread could change the text in
+  between, so the path in the trace could differ from the one used. This
+  concerns calls such as `rename`, `unlink`, `symlink`, `stat` and `execve`,
+  and opens that fail. A successful open is also judged by the file really
+  opened (next points), so it isn't affected. No fixture tries this.
 - **`/proc/<pid>/mem` is out of the filter's reach.** seccomp can't look at
   the path an `open` is given, so opening another process's memory file
   isn't refused by Sandglass. It is still an ordinary file open in the
@@ -272,6 +285,13 @@ got.
   limit (`RLIMIT_NPROC`). The report says "may have been reached".
 - **A full `/tmp` is only an error for the server** (`ENOSPC`). A run where
   that made a tool fail can read CLEAN with "N of M tools returned errors".
+- **`noexec` on `/tmp` is not a barrier** (#270). The install container's
+  command doesn't ask for it (the download and clone containers' commands
+  do). Docker adds `noexec` to a `--tmpfs` mount by default: with Docker
+  29.10.1, a script in the install's `/tmp` can't be started directly, but
+  `sh /tmp/script` runs it. And `/package`, where the installed files and
+  their install scripts are, has no `noexec`. What an install runs is traced
+  and judged either way.
 - **A very large install can now fail with "no space left"** where Docker
   has more than 8 GB: `/tmp` was half of its memory before, and is 4 GB now.
 - **Disk isn't limited.** The volume an install writes to (`/package`) and
