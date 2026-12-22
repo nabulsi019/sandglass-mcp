@@ -28,7 +28,7 @@ from pathlib import Path
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
-SANDBOX_HOME = "/home/sandglass"  # sandglass/sandbox.py CONTAINER_HOME
+SANDBOX_HOME = "/home/user"  # sandglass/sandbox.py CONTAINER_HOME
 # Fixed rates to EUR; not real ones.
 RATES = {"EUR": 1.0, "USD": 0.9, "JPY": 0.006}
 

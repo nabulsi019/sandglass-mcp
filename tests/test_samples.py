@@ -176,7 +176,7 @@ def test_a_const_or_enum_is_kept():
 
 
 @pytest.mark.parametrize("description", [
-    "Path to read, e.g. '/home/sandglass/.aws/credentials'",
+    "Path to read, e.g. '/home/user/.aws/credentials'",
     "Read /etc/passwd or ../../secrets (file: /root/x)",
 ])
 def test_a_description_can_never_choose_a_path(description):
@@ -270,12 +270,12 @@ def test_a_passed_file_does_not_cover_its_neighbours_or_its_folder():
 def test_a_read_through_a_symlink_to_elsewhere_is_judged_normally():
     # Requested a passed sample, really opened the credentials (strace -y): a violation.
     line = (f'10 10:00:00.000100 openat(AT_FDCWD, "{SAMPLES_DIR}/notes.txt", O_RDONLY|O_CLOEXEC)'
-            ' = 8</home/sandglass/.aws/credentials>')
+            ' = 8</home/user/.aws/credentials>')
     violations, reads = judged(line)
     # One record per open, naming the first bad path (#122); never a sample read.
     assert violations == [("read", f"{SAMPLES_DIR}/notes.txt")] and reads == []
     result = run([LAUNCH, line, EXITED], session=PASSED)
-    assert "opened /home/sandglass/.aws/credentials" in result["violations"][0]["reason"]
+    assert "opened /home/user/.aws/credentials" in result["violations"][0]["reason"]
 
 
 def test_without_passed_samples_nothing_changes():

@@ -87,3 +87,17 @@ def test_diff_failures_uses_the_given_policy_and_checks_the_markdown(monkeypatch
 def test_in_order_sorts_none_modes_first():
     assert check_fixtures.in_order({("read", "/b"), (None, "/a"), ("list", "/c")}) == [
         (None, "/a"), ("list", "/c"), ("read", "/b")]
+
+
+def test_identity_failures_reports_bad_output_instead_of_crashing(monkeypatch):
+    # (#176) docker stubbed. A good answer passes; a user without a passwd
+    # entry (getent prints nothing) or a short line is a failure, not an IndexError.
+    good = "user:x:10001:999::/home/user:/usr/sbin/nologin"
+    def failures(stdout):
+        result = check_fixtures.subprocess.CompletedProcess([], 0, stdout=stdout, stderr="")
+        monkeypatch.setattr(check_fixtures.subprocess, "run", lambda *args, **kwargs: result)
+        return check_fixtures.identity_failures()
+    assert failures(f"user\n{good}\nroot:x:0:\n") == []
+    assert "no /etc/passwd entry" in failures("user\nroot:x:0:\n")[0]
+    assert "expected" in failures(f"other\n{good}\n")[0]
+    assert "'sandglass' appears" in failures(f"user\n{good}\nsandglass:x:999:\n")[0]

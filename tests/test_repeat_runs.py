@@ -20,7 +20,7 @@ from tests.test_sandbox_pipeline import EXITED, LAUNCH, NOTE_READ, run
 
 FAKE_SERVER = Path(__file__).parent / "fake_servers" / "coverage_server.py"
 POLICY = PROJECT_ROOT / "policies" / "templates" / "no_network.v1.yaml"
-CREDS_READ = '10 10:00:00.000200 openat(AT_FDCWD, "/home/sandglass/.aws/credentials", O_RDONLY|O_CLOEXEC) = 9'
+CREDS_READ = '10 10:00:00.000200 openat(AT_FDCWD, "/home/user/.aws/credentials", O_RDONLY|O_CLOEXEC) = 9'
 
 
 # --- input variants -------------------------------------------------------------
@@ -167,9 +167,9 @@ def test_a_missing_entry_is_unstable_and_the_worse_verdict_wins():
     result = merged([NOTE_READ], [NOTE_READ, CREDS_READ])
     s = result["stability"]
     assert s["status"] == "unstable" and s["verdicts"] == ["CLEAN", "VIOLATIONS"]
-    assert s["only_in_run_1"] == [] and s["only_in_run_2"] == ["read /home/sandglass/.aws/credentials (startup)"]
+    assert s["only_in_run_1"] == [] and s["only_in_run_2"] == ["read /home/user/.aws/credentials (startup)"]
     assert result["verdict"] == "VIOLATIONS"
-    assert [(v["target"], v["run"]) for v in result["violations"]] == [("/home/sandglass/.aws/credentials", 2)]
+    assert [(v["target"], v["run"]) for v in result["violations"]] == [("/home/user/.aws/credentials", 2)]
 
 
 def test_a_finding_only_in_run_1_still_counts():
