@@ -96,7 +96,8 @@ Sandglass runs an MCP server in a sandbox, records what it actually does
     connect only to the registry's host and port and starts no program, e.g.
     git; anything else ends npm with exit code 97), written before npm (`&&`)
     and loaded through NODE_OPTIONS, and `_check_lock_entry` (every lockfile
-    entry comes from the registry's host and has an integrity, or is bundled)
+    entry comes from the registry's host and has an integrity of exactly one
+    hash, or is bundled)
   - every `EXPECTED_TIMEOUTS` entry in `scripts/check_fixtures.py` (#140:
     hanging_tool_server CLEAN under notes_readonly, with `hang` timed out,
     `read_note` ran, and the report saying Sandglass stopped the server; run
