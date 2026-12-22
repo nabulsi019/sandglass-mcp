@@ -303,6 +303,9 @@ got.
   unpack tars don't all read an unusual header the same way. The check
   refuses the cases we know, not every one there could be. Unpacking happens
   only in containers either way.
+- **A tar with binary extended attributes is refused** (#261): a value that
+  holds a zero byte or a line break, as a tar made on macOS can have. npm and
+  git don't write those.
 - **npm dependencies come from the registry only** (#267). A package that
   depends, at any depth, on a URL or a git repository, or whose
   `npm-shrinkwrap.json` names another registry, or leaves out a package's

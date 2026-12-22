@@ -431,8 +431,8 @@ def _check_tar(path: Path) -> None:
 
     (#261) Besides the rules for every archive, refused are:
       - headers past the three limits above (_TarReader, MAX_HEADER_RECORDS)
-      - a member that its headers name in more than one way (_own_headers),
-        and a global header that names or sizes every member
+      - a member with extra headers in another order or form than real programs
+        write (_own_headers), and a global header that names or sizes every member
       - anything but plain files, folders and links; and a member whose
         fields don't fit its type (a link with content, a file with a link
         target, a file with content whose name ends in "/"): programs that
@@ -491,23 +491,50 @@ def _field(block: bytes, start: int, end: int) -> str:
     return block[start:end].split(b"\0", 1)[0].decode("utf-8", "surrogateescape")
 
 
+# (#261) The kinds of extra headers before a member's own one, in the orders
+# that real programs write: "x" PAX records for this member, "g" for every
+# member after it, "L" and "K" a GNU long name and link target.
+EXTRA_HEADERS = (b"", b"x", b"g", b"gx", b"L", b"K", b"LK", b"KL")
+PAX_RECORD_RE = re.compile(rb"\d+ [^=]+=.*", re.DOTALL)
+
+
+def _whole_records(header: bytes, data: bytes) -> bool:
+    """(#261) Does an extra header hold only whole records? Nothing after the
+    size it gives, and no zero byte within it; for PAX, every line is one
+    record, "<its length> key=value"; for GNU, one name that isn't empty."""
+    size = tarfile.nti(header[124:136])
+    text, rest = data[:size], data[size:]
+    if header[156:157] in (b"L", b"K"):
+        text, lines = text.rstrip(b"\0"), []  # one name, ended by a zero byte
+        if not text:
+            return False
+    else:
+        *lines, last = text.split(b"\n")
+        if last:
+            return False
+    return (b"\0" not in text and not any(rest)
+            and all(PAX_RECORD_RE.fullmatch(line) and line.split(b" ")[0] == str(len(line) + 1).encode()
+                    for line in lines))
+
+
 def _own_headers(member: tarfile.TarInfo, blocks: list[bytes]) -> tuple[list[str], list[str], str | None]:
     """(#261) (every name, every link target, why it is refused or None) that
     one member's headers give.
 
     A name that doesn't fit the member's own header is in an extra one before
-    it: a PAX record or a GNU long-name header. Programs that unpack tars
-    don't all choose the same way between several, so there may be one of
-    each kind and not both, and every name that is left must be harmless.
-    `blocks`: what tarfile read for this member, a header and then its data
-    for each extra header ("x" and "X" PAX, "g" global PAX, "L" and "K" GNU
-    long name and target), and last the member's own header.
+    it. Programs that unpack tars don't all read unusual ones the same way, so
+    extra headers may hold only whole records, in an order that real programs
+    write, and every name that is left must be harmless. `blocks`: what
+    tarfile read for this member, a header and then its data for each extra
+    header, and last the member's own header.
     """
-    kinds = [block[156:157] for block in blocks[:-1:2]]
+    extra = list(zip(blocks[:-1:2], blocks[1:-1:2]))  # (header, data)
+    kinds = b"".join(header[156:157] for header, _ in extra)
+    size = member.pax_headers.get("size", "0")
+    if (kinds not in EXTRA_HEADERS or not all(_whole_records(*pair) for pair in extra)
+            or not (size.isascii() and size.isdigit())):
+        return [], [], "described by extra headers that programs read differently"
     pax_name, pax_target = member.pax_headers.get("path"), member.pax_headers.get("linkpath")
-    if (kinds.count(b"x") + kinds.count(b"X") > 1 or kinds.count(b"L") > 1 or kinds.count(b"K") > 1
-            or (pax_name or pax_target) and (b"L" in kinds or b"K" in kinds)):
-        return [], [], "named more than once"
     names, targets, own = [member.name], [member.linkname], blocks[-1]
     if pax_name:
         names.append(pax_name)

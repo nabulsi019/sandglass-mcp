@@ -224,11 +224,14 @@ def refused(tmp_path, data: bytes, why: str, packed: bool = True) -> None:
     FIRST + pax(path="package/" + "n" * 200) + header("n", size=1) + content(b"x") + END,
     FIRST + gnu_long(b"L", "package/" + "n" * 200) + header("n") + END,
     pax(b"g", comment="a" * 40) + FIRST + END,                                  # as `git archive` writes
+    pax(b"g", comment="a") + pax(path="package/" + "n" * 200, mtime="1.5") + header("n") + FIRST + END,
+    FIRST + gnu_long(b"K", "t" * 200) + gnu_long(b"L", "package/" + "n" * 200) + header("n", b"2", linkname="t") + END,
     # git's own way to store a long name: split over the prefix and name fields, here of a link.
     FIRST + header("l", b"2", linkname="../../a", prefix="package/x/y") + END,
     FIRST + bytes(10_240),                                                      # more padding
     FIRST,                                                                      # none at all
-], ids=["plain", "folder", "pax name", "gnu name", "global comment", "prefix", "padding", "no end"])
+], ids=["plain", "folder", "pax name", "gnu name", "global comment",
+        "global and own", "gnu link", "prefix", "padding", "no end"])
 @pytest.mark.parametrize("packed", [True, False])
 def test_ordinary_tars_pass(tmp_path, data, packed):
     path = tmp_path / "x.tgz"
@@ -237,6 +240,17 @@ def test_ordinary_tars_pass(tmp_path, data, packed):
 
 
 UP = "package/../../x"
+EXTRA = "described by extra headers that programs read differently"
+
+
+def raw_extra(kind: bytes, data: bytes, size: int | None = None) -> bytes:
+    """An extra header with exactly this data, whatever size it says."""
+    return header("extra", kind, len(data) if size is None else size) + content(data)
+
+
+def record(text: str) -> bytes:
+    """One PAX record of this "key=value", with its right length."""
+    return pax(**dict([text.split("=", 1)]))[512:].rstrip(b"\0")
 
 
 @pytest.mark.parametrize("data, why", [
@@ -263,11 +277,31 @@ UP = "package/../../x"
     (FIRST + header("x", prefix="package/../..") + END, 'a path with a ".." component'),
     (FIRST + header(UP, prefix="package", magic=b"ustar  \0") + END, 'a path with a ".." component'),
     (FIRST + header("/abs", prefix="package", magic=bytes(8)) + END, "an absolute path"),
-    (FIRST + gnu_long(b"L", "package/a") + pax(path=UP) + header("package/a") + END, "named more than once"),
-    (FIRST + pax(path="package/a") + gnu_long(b"L", UP) + header("package/a") + END, "named more than once"),
-    (FIRST + gnu_long(b"L", "package/a") + gnu_long(b"L", UP) + header("package/a") + END, "named more than once"),
-    (FIRST + pax(path="package/a") + pax(path=UP) + header("package/a") + END, "named more than once"),
-    (FIRST + pax(path="package/a") + pax(b"X", path=UP) + header("package/a") + END, "named more than once"),
+    (FIRST + gnu_long(b"L", "package/a") + pax(path=UP) + header("package/a") + END, EXTRA),
+    (FIRST + pax(path="package/a") + gnu_long(b"L", UP) + header("package/a") + END, EXTRA),
+    (FIRST + gnu_long(b"L", "package/a") + gnu_long(b"L", UP) + header("package/a") + END, EXTRA),
+    (FIRST + pax(path="package/a") + pax(path=UP) + header("package/a") + END, EXTRA),
+    (FIRST + pax(path="package/a") + pax(b"X", path=UP) + header("package/a") + END, EXTRA),
+    # Extra headers hold only whole records.
+    (FIRST + pax(comment="a\n" + record("path=package/b").decode()[:-1]) + header("package/a") + END, EXTRA),
+    (FIRST + raw_extra(b"x", record("comment=a") + b"\0" + record("path=package/b")) + header("package/a") + END, EXTRA),
+    (FIRST + pax(path="package/a\0b") + header("package/a") + END, EXTRA),
+    (FIRST + raw_extra(b"x", record("comment=a") + b"12 path") + header("package/a") + END, ""),
+    (FIRST + raw_extra(b"x", b"9 comment\n") + header("package/a") + END, ""),
+    (FIRST + raw_extra(b"x", record("comment=a") + b"0" + record("comment=b")) + header("package/a") + END, ""),
+    (FIRST + raw_extra(b"L", b"package/a" + b"b" * 20, size=9) + header("package/a") + END, EXTRA),
+    (FIRST + raw_extra(b"L", b"package/a\0\nb\0") + header("package/a") + END, EXTRA),
+    (FIRST + raw_extra(b"L", b"") + header("package/a") + END, EXTRA),
+    (FIRST + raw_extra(b"K", b"\0") + header("package/l", b"2", linkname="a") + END, EXTRA),
+    (FIRST + raw_extra(b"K", b"a\0b") + header("package/l", b"2", linkname="a") + END, EXTRA),
+    # A PAX size is plain digits.
+    (FIRST + pax(size="1_0") + header("package/a") + content(b"x" * 10) + END, EXTRA),
+    (FIRST + pax(size="+5") + header("package/a") + content(b"hello") + END, EXTRA),
+    # Extra headers in an order that no program writes.
+    (FIRST + pax(size="5") + pax(b"g", comment="a") + header("package/a") + content(b"hello") + END, EXTRA),
+    (FIRST + pax(b"g", comment="a") + pax(b"g", comment="b") + header("package/a") + END, EXTRA),
+    (FIRST + pax(comment="a") + gnu_long(b"L", "package/a") + header("package/a") + END, EXTRA),
+    (FIRST + pax(b"X", comment="a") + header("package/a") + END, EXTRA),
     (FIRST + pax(b"g", path="package/a") + header(UP) + END, "a global header gives one name or size"),
     (FIRST + pax(b"g", size="0") + header("package/a") + END, "a global header gives one name or size"),
     (FIRST + pax(linkpath="a") + header("package/l", b"2", 0, "/etc/passwd") + pax(linkpath="/etc/passwd")

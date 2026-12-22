@@ -879,7 +879,8 @@ UNSAFE_REASONS = {
     "tilde": "starts with '~'",
 }
 NOT_A_SAMPLE_PATH = "a path that isn't one of Sandglass's sample files"
-# Every reason a refusal can have (serve returns only these).
+# Every reason a refusal can have (serve returns only these). PATTERN_TOO_SLOW
+# only in reports from before #261: a slow check now gives SCHEMA_UNCHECKABLE.
 REFUSAL_REASONS = {TOOL_NOT_LISTED, SCHEMA_UNCHECKABLE, PATTERN_TOO_SLOW, TOO_MANY_PATTERNS, SCHEMA_MISMATCH, NOT_A_SAMPLE_PATH,
                    *SCHEMA_REASONS.values(), *UNSAFE_REASONS.values()}
 
