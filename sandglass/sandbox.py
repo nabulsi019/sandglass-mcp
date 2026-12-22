@@ -27,6 +27,7 @@ read, change or delete it. There is no trace file in the container at all:
 
 import hashlib
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -43,6 +44,7 @@ IMAGE = "sandglass-sandbox"
 PUBLISHED_IMAGE = "ghcr.io/nabulsi019/sandglass-sandbox"
 IMAGE_DIGESTS = Path(__file__).resolve().parent / "image_digests.json"
 REPOSITORY_URL = "https://github.com/nabulsi019/sandglass-mcp.git"
+DIGEST_RE = re.compile(r"sha256:[0-9a-f]{64}")  # used with fullmatch
 PULL_TIMEOUT_SECONDS = 1800  # a first pull downloads a few hundred MB
 
 CONTAINER_PROJECT = PurePosixPath("/project")
@@ -266,6 +268,37 @@ def ensure_image() -> None:
         raise SandboxError(f"could not tag {reference} as '{IMAGE}': {tagged.stderr.strip()[:200]}")
     print(f"Using {reference} as '{IMAGE}' (to replace it with a newer image later: "
           f"`docker rmi {IMAGE}`, then run again)", file=sys.stderr)
+
+
+def image_identity() -> dict[str, str]:
+    """(#264) Which image `IMAGE` is right now: {"digest": "sha256:...", "kind": ...}.
+
+    kind "published": the digest image_digests.json records for this version,
+      and Docker's own record of the image (RepoDigests) has it.
+    kind "local": any other image, by its local image id (`.Id`). It is not a
+      registry digest: it means something only on this machine, and building
+      the image again gives a new one, even with nothing changed.
+    A digest under our registry name alone is not enough for "published":
+    with Docker's containerd store, `docker tag` gives a local image one too.
+
+    Only `docker image inspect`: call ensure_image() first if the image may
+    be missing. SandboxError if Docker or the image isn't there.
+    """
+    docker = shutil.which("docker") or "docker"
+    try:
+        out = subprocess.run([docker, "image", "inspect", "--format",
+                              '{"id": {{json .Id}}, "repo_digests": {{json .RepoDigests}}}', IMAGE],
+                             capture_output=True, text=True, timeout=60)
+        found = json.loads(out.stdout) if out.returncode == 0 else {}
+    except (OSError, subprocess.TimeoutExpired, ValueError) as exc:
+        raise SandboxError(f"could not read the id of the image '{IMAGE}': {exc}") from None
+    published = image_digests().get(__version__)
+    if published and f"{PUBLISHED_IMAGE}@{published}" in (found.get("repo_digests") or []):
+        return {"digest": published, "kind": "published"}
+    if not DIGEST_RE.fullmatch(str(found.get("id"))):
+        raise SandboxError(f"could not read the id of the image '{IMAGE}': "
+                           f"{out.stderr.strip()[:200] or 'no image id in the answer'}")
+    return {"digest": found["id"], "kind": "local"}
 
 
 def stale_helpers(image_hashes: list[str]) -> list[str]:

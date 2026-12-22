@@ -19,7 +19,7 @@ analyze = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(analyze)
 
 EXAMPLE = PROJECT_ROOT / "docs" / "research" / "example"
-TABLES = ("verdict_mix", "behaviour_vs_policy", "quick_vs_deep", "coverage", "rows", "outliers")
+TABLES = ("verdict_mix", "behaviour_vs_policy", "quick_vs_deep", "coverage", "rows", "incomplete", "outliers")
 # A host home folder (as in test_examples): /Users/..., /root/..., or /home/... other than the decoy
 # home /home/user and its own entries (#176).
 HOST_HOME_RE = re.compile(
@@ -27,11 +27,17 @@ HOST_HOME_RE = re.compile(
     r"|user/\.(?:aws|ssh|env|npmrc|kube|claude|codex|cursor|git-credentials|node_modules|node_libraries)(?![\w.-]))")
 
 
+IMAGE = "sha256:" + "a" * 64
+BUILD = f"0.9.0@{IMAGE}"
+# (#264) A row from before schema 3: no image and no retries recorded.
+OLD = {"schema": 2, "sandglass_version": "0.8.0", "image_digest": None, "image_kind": None, "retries": None}
+
+
 def make_row(**overrides) -> dict:
-    """A schema-2 dataset row with every ROW_FIELDS key: a CLEAN quick scan."""
+    """A schema-3 dataset row with every ROW_FIELDS key: a CLEAN quick scan."""
     row = dict.fromkeys(batch.ROW_FIELDS)
     row.update({
-        "schema": 2, "package": "pypi:a@1.0", "policy": "policies/templates/no_network.v1.yaml",
+        "schema": 3, "package": "pypi:a@1.0", "policy": "policies/templates/no_network.v1.yaml",
         "policy_name": "no_network_v1", "policy_sha256": "sha1", "depth": "quick", "inputs": "described",
         "verdict": "CLEAN", "incomplete_reasons": [], "violations_total": 0, "violation_entries": 0,
         "violations_by_type": dict.fromkeys(batch.VIOLATION_TYPES, 0),
@@ -40,6 +46,7 @@ def make_row(**overrides) -> dict:
         "coverage": {"ran": 2, "returned_error": 0, "failed": 0, "timed_out": 0, "not_called": 0,
                      "skipped": 0, "total": 2, "calls": None},
         "score": 0, "score_formula": 1,
+        "sandglass_version": "0.9.0", "image_digest": IMAGE, "image_kind": "local", "retries": 0,
     })
     row.update(overrides)
     return row
@@ -99,8 +106,9 @@ def test_verdict_mix_counts_per_policy_and_depth(tmp_path):
         ("no_network_v1", "deep", "1", "0", "0", "1"),
         ("other", "quick", "1", "0", "0", "1")]
     behaviour = read_csv(out / "behaviour_vs_policy.csv")[0]
-    assert (behaviour["rows"], behaviour["rows_with_violations"], behaviour["file_read"],
-            behaviour["phase_tool-call"]) == ("3", "1", "1", "1")
+    # (#264) The INCOMPLETE row is counted apart, not among the rows.
+    assert (behaviour["rows"], behaviour["incomplete_left_out"], behaviour["rows_with_violations"],
+            behaviour["file_read"], behaviour["phase_tool-call"]) == ("2", "1", "1", "1", "1")
 
 
 # 3. Quick vs deep pairs.
@@ -131,10 +139,11 @@ def test_coverage_share_ran(tmp_path):
 
 # 5. The score cell.
 def test_score_cells(tmp_path):
-    schema_2_without = make_row(package="pypi:c@1.0")
+    schema_2_without = make_row(package="pypi:c@1.0", **OLD)
     del schema_2_without["score"]
-    rows = [make_row(package="pypi:a@1.0", schema=1, score=None), make_row(package="pypi:b@1.0", score=2),
-            schema_2_without, make_row(package="pypi:d@1.0", score=True)]
+    rows = [make_row(package="pypi:a@1.0", **{**OLD, "schema": 1}, score=None),
+            make_row(package="pypi:b@1.0", **OLD, score=2),
+            schema_2_without, make_row(package="pypi:d@1.0", **OLD, score=True)]
     _, out = run(tmp_path, rows)
     assert [r["score"] for r in read_csv(out / "rows.csv")] == ["", "2", "", ""]
     summary = (out / "summary.md").read_text(encoding="utf-8")
@@ -186,6 +195,74 @@ def test_incomplete_rows_are_left_out_of_groups(tmp_path):
     rows = five(1)[:4] + [violating("network", package="pypi:n9@1.0", verdict="INCOMPLETE", score=None)]
     _, out = run(tmp_path, rows, notes(rows))
     assert [(r["package"], r["rare_in_group"]) for r in read_csv(out / "outliers.csv")] == [("pypi:n0@1.0", "1 of 4")]
+
+
+# (#264) INCOMPLETE rows: one rule for every table, nothing lost.
+def test_incomplete_rows_are_left_out_of_every_behaviour_table_and_listed_apart(tmp_path):
+    # An INCOMPLETE scan that saw a violation: it must not vanish, nor be counted as behaviour.
+    seen = violating("exec", package="pypi:x@1.0", verdict="INCOMPLETE", score=None, retries=2,
+                     incomplete_reasons=["MCP session failed"], domains_not_allowed=["copy.example"],
+                     report="reports/x.json")
+    rows = [make_row(package="pypi:a@1.0"), seen, violating(package="pypi:x@1.0", depth="deep")]
+    _, out = run(tmp_path, rows, {"pypi:x@1.0": "notes"})
+    for name in ("rows", "coverage"):
+        assert [(r["package"], r["depth"]) for r in read_csv(out / f"{name}.csv")] == [
+            ("pypi:a@1.0", "quick"), ("pypi:x@1.0", "deep")], name
+    assert read_csv(out / "quick_vs_deep.csv") == []  # its quick side is INCOMPLETE
+    behaviour = {r["depth"]: r for r in read_csv(out / "behaviour_vs_policy.csv")}
+    assert (behaviour["quick"]["rows"], behaviour["quick"]["incomplete_left_out"]) == ("1", "1")
+    assert (behaviour["quick"]["exec"], behaviour["quick"]["rows_with_violations"]) == ("0", "0")
+    assert (behaviour["deep"]["rows"], behaviour["deep"]["incomplete_left_out"]) == ("1", "0")
+    assert [r["INCOMPLETE"] for r in read_csv(out / "verdict_mix.csv")] == ["1", "0"]
+    assert read_csv(out / "incomplete.csv") == [
+        {"package": "pypi:x@1.0", "category": "notes", "policy_name": "no_network_v1", "depth": "quick",
+         "inputs": "described", "incomplete_reasons": "MCP session failed", "retries": "2",
+         "tools_ran": "2", "tools_total": "2", "violations_total": "1", "file_read": "0", "file_write": "0",
+         "exec": "1", "network": "0", "install": "0", "domain_not_allowed": "1", "report": "reports/x.json"}]
+    summary = (out / "summary.md").read_text(encoding="utf-8")
+    assert "INCOMPLETE rows: 1, " in summary and "with violations seen anyway: 1" in summary
+    assert "rows retried at least once: 1" in summary
+    assert "pairs left out because a side is INCOMPLETE: 1" in summary
+
+
+def test_a_policy_with_only_incomplete_rows_still_has_its_line(tmp_path):
+    _, out = run(tmp_path, [make_row(verdict="INCOMPLETE", score=None)])
+    line, = read_csv(out / "behaviour_vs_policy.csv")
+    assert (line["rows"], line["incomplete_left_out"]) == ("0", "1")
+
+
+# (#264) One build (Sandglass version and image) at a time.
+def test_rows_of_two_builds_are_never_counted_together(tmp_path, capsys):
+    other = "sha256:" + "b" * 64
+    rows = [make_row(), make_row(package="pypi:b@1.0"), violating(image_digest=other), make_row(**OLD)]
+    code, out = run(tmp_path, rows)
+    assert code == 2 and not out.exists()  # nothing written
+    err = capsys.readouterr().err
+    for label, count in ((BUILD, 2), (f"0.9.0@{other}", 1), ("0.8.0@unrecorded", 1)):
+        assert f"{label}  ({count} rows)" in err
+    # Each build on its own, by the label the error gave.
+    dataset = tmp_path / "dataset.jsonl"
+    for label, verdicts in ((BUILD, ["CLEAN", "CLEAN"]), (f"0.9.0@{other}", ["VIOLATIONS"]),
+                            ("0.8.0@unrecorded", ["CLEAN"])):
+        out = tmp_path / label
+        assert analyze.main([str(dataset), "--out", str(out), "--no-charts", "--build", label]) == 0
+        assert [r["verdict"] for r in read_csv(out / "rows.csv")] == verdicts
+        summary = (out / "summary.md").read_text(encoding="utf-8")
+        assert f"`{label}`; its rows: {len(verdicts)}; rows of other builds left out: {4 - len(verdicts)}" in summary
+
+
+def test_an_unknown_build_exits_2_and_lists_the_builds(tmp_path, capsys):
+    dataset = write_dataset(tmp_path / "d.jsonl", [make_row()])
+    assert analyze.main([str(dataset), "--out", str(tmp_path / "out"), "--no-charts", "--build", "0.9.0"]) == 2
+    err = capsys.readouterr().err
+    assert "no rows of build 0.9.0" in err and f"{BUILD}  (1 rows)" in err
+
+
+def test_an_old_dataset_of_one_version_is_still_analysed(tmp_path):
+    code, out = run(tmp_path, [make_row(**OLD), make_row(package="pypi:b@1.0", **OLD)])
+    assert code == 0
+    assert "`0.8.0@unrecorded`; its rows: 2" in (out / "summary.md").read_text(encoding="utf-8")
+    assert {r["retries"] for r in read_csv(out / "rows.csv")} == {""}  # not recorded, never 0
 
 
 def test_groups_are_per_depth_and_policy(tmp_path):
@@ -295,7 +372,8 @@ def test_the_committed_example_has_no_host_path_and_only_our_test_packages():
     assert not HOST_HOME_RE.search(text)
     rows = [json.loads(line) for line in text.splitlines()]
     assert rows and all(r["package"].split(":", 1)[1].startswith("sandglass-test-") for r in rows)
-    assert all(r["schema"] == 2 for r in rows)
+    assert all(r["schema"] == 3 and tuple(r) == batch.ROW_FIELDS for r in rows)
+    assert len(batch.count_builds(rows)) == 1  # one version and one image made them all
 
 
 def test_the_committed_example_flags_postinstall_for_file_read_and_install():

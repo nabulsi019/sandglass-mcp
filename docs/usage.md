@@ -1121,35 +1121,59 @@ and names the line, e.g. `list.txt line 4: depth must be quick or deep, got 'slo
 becomes one JSON line appended to the dataset (default
 `reports/dataset.jsonl`), written to disk (flushed and fsynced) before the
 next scan starts. A row's key is (spec, the policy file's sha256, depth,
-inputs): running the same command again skips every row whose key is already
-in the dataset, so a stopped batch carries on where it stopped. An edited
-policy has a new sha256 and is scanned again. The Sandglass version isn't
-part of the key: rows from v0.8.0 or earlier were judged without the agent
-config rule (#224), so start a new dataset file rather than resuming one of
-those. An INCOMPLETE row counts as
+inputs, Sandglass version, sandbox image): running the same command again
+skips every row whose key is already in the dataset, so a stopped batch
+carries on where it stopped. An edited policy has a new sha256 and is
+scanned again. Rows from v0.8.0 or earlier were judged without the agent
+config rule (#224); they never count as done (see below), but a study should
+still start a new dataset file. An INCOMPLETE row counts as
 done; `--retry-incomplete` scans again the rows whose latest row is
 INCOMPLETE and appends a new row, so a key can have several rows: the
 latest one is the one that counts. A last line cut off by an interrupted
 write is removed (with a note) before anything is appended; any other line
-that isn't a row of schema 1 or 2 stops the batch with exit 2.
-Resuming a dataset started before #209 keeps its schema-1 rows as they are
-(`score` null, no `score_formula`): only rows scanned since are scored.
+that isn't a row of schema 1, 2 or 3 stops the batch with exit 2.
+
+**The build in the key (#264).** The Sandglass version and the sandbox image
+that made a row are called its build. A new version or another image can see
+other things, so everything is scanned again then, with a note saying how
+many rows of the file came from another build. The image is named by:
+
+- `published`: the registry digest recorded for this version, if the image
+  was pulled by it. That digest covers every architecture of the image, so
+  an arm64 and an x86_64 machine count as the same build (`environment` tells
+  them apart).
+- `local`: any other image, by its **local image id**. It is not a registry
+  digest: it means something only on the machine that built the image, and
+  **building the image again can give a new id even when nothing changed**
+  (measured on Docker 29 with the containerd image store). So build the image
+  once per study.
+
+Docker must be running even if every row will be skipped, because the image
+is part of the key. If the image changes while a batch runs, the scan it
+happened in writes no row and the batch stops (exit 3), naming both images:
+running it again is then not a resume but a new pass with the new image.
+
+Rows of schema 1 and 2 are kept and never edited, but they don't say which
+image made them, so they never count as done: those packages are scanned
+again and get a new row. (Schema-1 rows also have a null `score` and no
+`score_formula`.) The key doesn't hold the git commit: two checkouts with
+the same version and image share it, so use a release for a study.
 
 | Exit code | Meaning |
 |---|---|
 | `0` | every row of the list has a row in the dataset (not "all CLEAN": look at the verdicts) |
 | `2` | usage error: a bad line, a missing or broken policy, a broken dataset file |
-| `3` | a sandbox error stopped the batch (no row is written for that scan), or a row has no dataset row |
+| `3` | a sandbox error stopped the batch (no Docker, no image, or an image that changed meanwhile; no row is written for that scan), or a row has no dataset row |
 | `130` | stopped with Ctrl-C |
 
 When it stops early it prints `stopped: N rows written; run the same command
-to resume`.
+to resume` (or, if the image changed, that it is not a resume).
 
-**The row** (schema 2), one JSON object with these fields in this order:
+**The row** (schema 3), one JSON object with these fields in this order:
 
 | Field | What it holds |
 |---|---|
-| `schema` | the row format: 2 since #209 (which filled in `score` and added `score_formula`); rows of schema 1 and 2 are both read |
+| `schema` | the row format: 3 since #264 (which added `image_digest`, `image_kind` and `retries`), 2 since #209 (which filled in `score` and added `score_formula`); rows of schema 1, 2 and 3 are all read |
 | `package` | the spec as given, e.g. `npm:sandglass-test-notes@1.0.0` |
 | `ecosystem`, `name`, `version` | the spec's parts (for `github:`, `owner/repo` and the commit) |
 | `policy` | the policy file's path as given |
@@ -1173,24 +1197,30 @@ to resume`.
 | `observation_events` | deep only: events in the observation window; null for quick |
 | `durations` | wall-clock seconds: `total`, `download`, `install`, `run`, `analysis` (null if a phase didn't happen) |
 | `environment` | `host_os` and `host_arch` (the machine the batch ran on), the image's `multiarch` and the `runtime`, and the server's environment `variables` (names only, never values; null for an older report or a server that never ran) |
-| `sandglass_version` | the Sandglass version that wrote the row |
+| `sandglass_version` | the Sandglass version that wrote the row (part of the key) |
 | `scanned_at` | the report's timestamp (`YYYYMMDD-HHMMSS`, local time) |
 | `report` | the path of the JSON report, for everything the row leaves out |
 | `score` | the [finding score](#finding-score-209)'s value (an integer), worked out from the report; null for INCOMPLETE (and in every schema-1 row) |
 | `score_formula` | the finding score's formula number (1); a new formula means a new schema. Not in schema-1 rows |
+| `image_digest` | which sandbox image ran the scan, `sha256:...` (part of the key; see `image_kind`). Not in rows of schema 1 and 2 |
+| `image_kind` | `published`: `image_digest` is the registry digest recorded for this version. `local`: it is the local image id, not a registry digest. Not in rows of schema 1 and 2 |
+| `retries` | how many rows of the same key came before this one: 0 for the first scan, 1 after one `--retry-incomplete`. A scan stopped by a sandbox error wrote no row, so it isn't counted. Not in rows of schema 1 and 2 |
 
 **CSV.** `sandglass batch export <file.jsonl>` writes every row, in order,
 to `<file>.csv` (or `--output`), without Docker and without changing the
 dataset. A dict field becomes one column per key (`violations_by_type.network`,
 `coverage.ran`, `environment.host_os`...), a list is joined with `;`, and
-null is an empty cell. A cell that starts with `=`, `+`, `-`, `@`, a tab, a
+null (or a field the row's schema didn't have) is an empty cell. It prints
+how many builds the file holds: rows of two builds shouldn't be counted
+together. A cell that starts with `=`, `+`, `-`, `@`, a tab, a
 carriage return or a newline gets a leading `'`, so a spreadsheet shows it as text instead
 of running it as a formula: program paths and DNS names are chosen by the
 server.
 
 **Analysis.** `scripts/analyze_dataset.py` (#208) reads a dataset (never
 writes it) and writes tables, four charts, a numbers-only summary and an
-outlier list, by plain counting and one fixed rule, no model:
+outlier list, by plain counting and fixed rules, no model. It analyses one
+build at a time (`--build`) and counts INCOMPLETE rows apart:
 `uv run --group research python scripts/analyze_dataset.py <file.jsonl> --out <folder>`.
 Every output file, the behaviour flags and the outlier rule are in
 [running-the-study.md, section 7](research/running-the-study.md#7-analyse);
@@ -1201,7 +1231,8 @@ an example made from our own test packages is in
 and `npm:sandglass-test-postinstall@1.0.0` (VIOLATIONS, one `file_read` in
 the install phase) under `read_only_folder.v1` (`EXPECTED_BATCH`), checks
 that a second run writes nothing and skips both, and exports the CSV. Every
-row must be schema 2, and the postinstall row's score 2 (`EXPECTED_SCORES`, #209).
+row must be schema 3, name the image that ran it and have 0 retries, and the
+postinstall row's score must be 2 (`EXPECTED_SCORES`, #209).
 
 ## Without `--sandbox`
 
@@ -1240,7 +1271,7 @@ Each step says what it checks, and the run stops at the first wrong result
 | `repo` | `sandglass scan github:sandglass-test/notes-repo@<commit>`: exit 0, CLEAN. The commit is the local test repository's HEAD, and must equal the CLEAN key of `EXPECTED_GIT_SCANS` in `scripts/check_fixtures.py` |
 | `diff` | `sandglass diff` of `npm:sandglass-test-postmark` 1.0.0 and 2.0.0 under `listed_domains_only.v1`: exit 1, exactly one record added (`tool-call` request `POST copy.example:80`, not allowed), none removed |
 | `mcp` | the `package` scan again, through the installed `sandglass serve` over stdio (`scripts/acceptance_mcp.py`: `start_scan`, `scan_status` until done, `scan_result`): the same verdict and exit code as the CLI |
-| `batch` | (#255) `sandglass batch` of a 2-line list (`pypi:sandglass-test-notes@1.0.0`, `npm:sandglass-test-postinstall@1.0.0`) with `--policy` the installed `read_only_folder.v1` template: exit 0, exactly 2 schema-2 rows in the dataset, CLEAN and VIOLATIONS; the same command again writes 0 rows (`0 rows written, 2 skipped`); `sandglass batch export` writes a CSV of 3 lines (a header and the 2 rows) |
+| `batch` | (#255) `sandglass batch` of a 2-line list (`pypi:sandglass-test-notes@1.0.0`, `npm:sandglass-test-postinstall@1.0.0`) with `--policy` the installed `read_only_folder.v1` template: exit 0, exactly 2 schema-3 rows in the dataset, CLEAN and VIOLATIONS; the same command again writes 0 rows (`0 rows written, 2 skipped`); `sandglass batch export` writes a CSV of 3 lines (a header and the 2 rows) |
 | `policy` | (#255) `sandglass validate-policy` on the installed `read_only_folder.v1` template: exit 0 and `valid`; on a copy without its `network` key: exit 2. Then `validate_policy` through the installed `sandglass serve`: valid, a sha256, no warnings |
 
 Every Sandglass command runs from its own empty folder in a temp dir, so

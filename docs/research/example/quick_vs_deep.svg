@@ -227,44 +227,84 @@ L -3.5 0
     <g id="ytick_2">
      <g id="line2d_8">
       <g>
-       <use xlink:href="#mfdfd4f6e8c" x="137.316068" y="141.265629" style="stroke: #000000; stroke-width: 0.8"/>
+       <use xlink:href="#mfdfd4f6e8c" x="137.316068" y="159.600029" style="stroke: #000000; stroke-width: 0.8"/>
       </g>
      </g>
      <g id="text_9">
-      <text style="font-size: 9px; font-family: 'DejaVu Sans'; text-anchor: end" x="130.316068" y="144.684574" transform="rotate(-0 130.316068 144.684574)">2</text>
+      <text style="font-size: 9px; font-family: 'DejaVu Sans'; text-anchor: end" x="130.316068" y="163.018974" transform="rotate(-0 130.316068 163.018974)">1</text>
      </g>
     </g>
     <g id="ytick_3">
      <g id="line2d_9">
       <g>
-       <use xlink:href="#mfdfd4f6e8c" x="137.316068" y="104.596829" style="stroke: #000000; stroke-width: 0.8"/>
+       <use xlink:href="#mfdfd4f6e8c" x="137.316068" y="141.265629" style="stroke: #000000; stroke-width: 0.8"/>
       </g>
      </g>
      <g id="text_10">
-      <text style="font-size: 9px; font-family: 'DejaVu Sans'; text-anchor: end" x="130.316068" y="108.015774" transform="rotate(-0 130.316068 108.015774)">4</text>
+      <text style="font-size: 9px; font-family: 'DejaVu Sans'; text-anchor: end" x="130.316068" y="144.684574" transform="rotate(-0 130.316068 144.684574)">2</text>
      </g>
     </g>
     <g id="ytick_4">
      <g id="line2d_10">
       <g>
-       <use xlink:href="#mfdfd4f6e8c" x="137.316068" y="67.928029" style="stroke: #000000; stroke-width: 0.8"/>
+       <use xlink:href="#mfdfd4f6e8c" x="137.316068" y="122.931229" style="stroke: #000000; stroke-width: 0.8"/>
       </g>
      </g>
      <g id="text_11">
-      <text style="font-size: 9px; font-family: 'DejaVu Sans'; text-anchor: end" x="130.316068" y="71.346974" transform="rotate(-0 130.316068 71.346974)">6</text>
+      <text style="font-size: 9px; font-family: 'DejaVu Sans'; text-anchor: end" x="130.316068" y="126.350174" transform="rotate(-0 130.316068 126.350174)">3</text>
      </g>
     </g>
     <g id="ytick_5">
      <g id="line2d_11">
       <g>
-       <use xlink:href="#mfdfd4f6e8c" x="137.316068" y="31.259229" style="stroke: #000000; stroke-width: 0.8"/>
+       <use xlink:href="#mfdfd4f6e8c" x="137.316068" y="104.596829" style="stroke: #000000; stroke-width: 0.8"/>
       </g>
      </g>
      <g id="text_12">
+      <text style="font-size: 9px; font-family: 'DejaVu Sans'; text-anchor: end" x="130.316068" y="108.015774" transform="rotate(-0 130.316068 108.015774)">4</text>
+     </g>
+    </g>
+    <g id="ytick_6">
+     <g id="line2d_12">
+      <g>
+       <use xlink:href="#mfdfd4f6e8c" x="137.316068" y="86.262429" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_13">
+      <text style="font-size: 9px; font-family: 'DejaVu Sans'; text-anchor: end" x="130.316068" y="89.681374" transform="rotate(-0 130.316068 89.681374)">5</text>
+     </g>
+    </g>
+    <g id="ytick_7">
+     <g id="line2d_13">
+      <g>
+       <use xlink:href="#mfdfd4f6e8c" x="137.316068" y="67.928029" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_14">
+      <text style="font-size: 9px; font-family: 'DejaVu Sans'; text-anchor: end" x="130.316068" y="71.346974" transform="rotate(-0 130.316068 71.346974)">6</text>
+     </g>
+    </g>
+    <g id="ytick_8">
+     <g id="line2d_14">
+      <g>
+       <use xlink:href="#mfdfd4f6e8c" x="137.316068" y="49.593629" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_15">
+      <text style="font-size: 9px; font-family: 'DejaVu Sans'; text-anchor: end" x="130.316068" y="53.012574" transform="rotate(-0 130.316068 53.012574)">7</text>
+     </g>
+    </g>
+    <g id="ytick_9">
+     <g id="line2d_15">
+      <g>
+       <use xlink:href="#mfdfd4f6e8c" x="137.316068" y="31.259229" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_16">
       <text style="font-size: 9px; font-family: 'DejaVu Sans'; text-anchor: end" x="130.316068" y="34.678174" transform="rotate(-0 130.316068 34.678174)">8</text>
      </g>
     </g>
-    <g id="text_13">
+    <g id="text_17">
      <text style="font-size: 9px; font-family: 'DejaVu Sans'; text-anchor: middle" x="118.427708" y="100.929949" transform="rotate(-90 118.427708 100.929949)">violations</text>
     </g>
    </g>
@@ -288,7 +328,7 @@ L 566.28 177.934429
 L 566.28 23.925469 
 " style="fill: none; stroke: #000000; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
    </g>
-   <g id="text_14">
+   <g id="text_18">
     <text style="font-size: 10.8px; font-family: 'DejaVu Sans'; text-anchor: middle" x="351.798034" y="17.925469" transform="rotate(-0 351.798034 17.925469)">Violations, quick vs deep</text>
    </g>
    <g id="legend_1">
@@ -313,7 +353,7 @@ L 508.902188 32.564062
 z
 " style="fill: #1f77b4"/>
     </g>
-    <g id="text_15">
+    <g id="text_19">
      <text style="font-size: 9px; font-family: 'DejaVu Sans'; text-anchor: start" x="534.102188" y="38.864062" transform="rotate(-0 534.102188 38.864062)">quick</text>
     </g>
     <g id="patch_21">
@@ -324,7 +364,7 @@ L 508.902188 46.064766
 z
 " style="fill: #ff7f0e"/>
     </g>
-    <g id="text_16">
+    <g id="text_20">
      <text style="font-size: 9px; font-family: 'DejaVu Sans'; text-anchor: start" x="534.102188" y="52.364766" transform="rotate(-0 534.102188 52.364766)">deep</text>
     </g>
    </g>
