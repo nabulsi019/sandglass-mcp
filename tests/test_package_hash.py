@@ -104,7 +104,8 @@ def test_npm_tarball_found_in_the_cache_through_the_lockfile(tmp_path):
     folder = tmp_path
     (folder / "project").mkdir()
     lock = {"packages": {"": {"name": "sandglass-scan"},
-                         "node_modules/@demo/server": {"version": "1.2.3", "integrity": SHA512_SRI}}}
+                         "node_modules/@demo/server": {"version": "1.2.3", "integrity": SHA512_SRI,
+                                                       "resolved": "https://registry.npmjs.org/@demo/server/-/x.tgz"}}}
     (folder / "project" / "package-lock.json").write_text(json.dumps(lock))
     content = scan.cache_content_path(folder / "npm-cache", SHA512_SRI)
     hex_digest = hashlib.sha512(DATA).hexdigest()

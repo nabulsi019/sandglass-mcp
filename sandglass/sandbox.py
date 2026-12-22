@@ -522,7 +522,8 @@ def npm_download_container_args(out_dir: Path, out_group: int, script: str, npm_
     A separate, short-lived container, not the analysis sandbox: it only
     downloads. It is the one Sandglass container with network access
     (`network`, Docker's default bridge), and only for this step. npm runs
-    with --ignore-scripts, so no package code runs here either.
+    with --ignore-scripts, may connect only to the registry and starts no
+    program (scan.NPM_GUARD_JS, #267), so no package code runs here either.
 
     Hardening: non-root (the sandbox user), read-only root filesystem, every
     capability dropped, no privilege gain (setuid), HOME an empty folder in

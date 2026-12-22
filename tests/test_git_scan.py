@@ -570,6 +570,7 @@ def _fake_download_container(monkeypatch, tarballs: dict[str, bytes], seen: list
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(data)
             packages[f"node_modules/{name}"] = {"version": (versions or {}).get(name, "1.0.0"),
+                                                "resolved": f"https://registry.npmjs.org/{name}/-/{name}-1.0.0.tgz",
                                                 "integrity": integrity}
         (out / "project" / "package-lock.json").write_text(json.dumps({"packages": packages}))
         if touch_source:

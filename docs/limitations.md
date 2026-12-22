@@ -215,6 +215,17 @@ got.
   Sandglass's archive checks run on the host. A package (or dependency)
   bigger than 500 MB unpacked, or with more than 20,000 files, can't be
   scanned.
+- **npm dependencies come from the registry only** (#267). A package that
+  depends, at any depth, on a URL or a git repository, or whose
+  `npm-shrinkwrap.json` names another registry, or leaves out a package's
+  `integrity` or gives more than one hash in it (as some old lockfiles do),
+  can't be scanned (INCOMPLETE). A URL on the registry's own
+  host and port is allowed. The rule is enforced inside npm's own process (a
+  script node loads first), not by a firewall: Docker's network for this
+  step is still the default bridge. It covers TCP connections, unix sockets
+  and starting programs, not UDP or a bare DNS lookup. If Docker is set up
+  to give containers a proxy, npm scans are INCOMPLETE: the proxy isn't the
+  registry.
 
 - **Git repositories, v1** (#190): Python repositories (a
   `pyproject.toml` with a `[build-system]` at the root), from GitHub, at a

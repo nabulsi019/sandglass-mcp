@@ -247,12 +247,21 @@ What happens (`sandglass/scan.py`):
 
      | | |
      |---|---|
-     | Network | **Yes, for this step only** (Docker's default bridge), to reach the npm registry. The analysis sandbox below stays `--network none`. |
+     | Network | **Yes, for this step only** (Docker's default bridge), to reach the npm registry: npm may connect only to the registry's host and port (#267). The analysis sandbox below stays `--network none`. |
      | User | `--user 10001:10001` (non-root), plus your temp folder's group (`--group-add`) so it can write there |
      | Filesystem | `--read-only` root; writable only: the scan's temp folder (at `/out`) and a `/tmp` tmpfs (`noexec,nosuid`) |
      | Privileges | `--cap-drop ALL`, `--security-opt no-new-privileges`; never `--privileged` or `--cap-add` |
      | Mounts | the temp folder only: no project, no home folder; `HOME` is an empty `/tmp/home` |
-     | Code | npm only, with `--ignore-scripts` and `npm_config_ignore_scripts=true`: no package code runs. Sandglass refuses to start it without `--ignore-scripts`. |
+     | Code | npm only, with `--ignore-scripts` and `npm_config_ignore_scripts=true`, and npm starts no program (e.g. git, #267): no package code runs. Sandglass refuses to start it without `--ignore-scripts`. |
+
+     A dependency from anywhere else (an `http(s)` URL, a git repository, an
+     `npm-shrinkwrap.json` that names another host), at any depth and even an
+     optional one, stops the scan before anything is requested from there:
+     INCOMPLETE, `refused dependency: npm wanted to 'connect to
+     <host:port>'` (or `'run git ...'`). Afterwards your machine checks the
+     lockfile: every package in it must come from the registry's host and
+     have an integrity of exactly one hash, unless it is bundled inside
+     another package's tarball (`refused dependency in the npm lockfile`).
 
      What it can't stop: npm itself downloads and unpacks the tarballs
      (inside the container), and a package's registry could see the request.
@@ -365,6 +374,10 @@ through it (`EXPECTED_NPM_REGISTRY_SCANS`):
 |---|---|
 | `npm:sandglass-test-notes@1.0.0` | CLEAN; the hash matches the registry's `dist.integrity` |
 | `npm:sandglass-test-traversal@1.0.0` | INCOMPLETE: `unsafe archive`, member `../../sandglass-escaped-traversal.txt`; npm unpacked it only inside the download container, nothing escaped on the host |
+
+`EXPECTED_URL_DEPENDENCIES` (#267) scans six more, each with a dependency
+outside that registry, on a second local server that logs every request: all
+INCOMPLETE, and the server logs none from npm.
 
 It also checks that the download left only `npm-cache/`, `project/package.json`
 and `project/package-lock.json` in the temp folder.

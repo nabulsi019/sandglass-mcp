@@ -7,12 +7,15 @@ end-to-end check against a local npm registry is in scripts/check_fixtures.py
 """
 
 import json
+import shlex
 import shutil
+import socket
+import subprocess
 from pathlib import Path
 
 import pytest
 
-from sandglass import PROJECT_ROOT, sandbox, scan
+from sandglass import PROJECT_ROOT, sandbox, scan, serve
 from sandglass.scan import ScanError, parse_spec
 from tests.test_scan import build_test_packages
 
@@ -105,6 +108,152 @@ def test_the_output_folder_is_not_writable_for_other_users(registry, monkeypatch
     assert mode & 0o002 == 0 and mode & 0o020 and mode & 0o2000  # o-w, g+w, setgid
 
 
+# --- (#267) npm connects only to the registry and starts no program ------------------
+
+def test_the_guard_is_written_before_npm_and_loaded_into_node(tmp_path):
+    script, args = scan.NPM_DOWNLOAD_SCRIPT, _args(tmp_path)
+    # Chained with &&: if the guard can't be written, npm doesn't run.
+    written = f"&& printf %s {shlex.quote(scan.NPM_GUARD_JS)} > /tmp/npm-guard.js && \"$@\"; status=$?"
+    assert written in script
+    assert "NODE_OPTIONS=--require=/tmp/npm-guard.js" in _value(args, "-e")
+
+
+@pytest.mark.parametrize("registry_url, address", [
+    (None, "registry.npmjs.org:443"),
+    ("http://registry.test:8000/", "registry.test:8000"),
+    ("http://registry.test/", "registry.test:80"),
+])
+def test_the_one_allowed_address_is_the_registrys(monkeypatch, tmp_path, registry_url, address):
+    monkeypatch.setattr(scan, "NPM_DOWNLOAD_REGISTRY", registry_url)
+    assert f"NPM_GUARD_REGISTRY={address}" in _value(_args(tmp_path), "-e")
+
+
+def _run_guarded(tmp_path, program, registry="registry.test:443", stderr=subprocess.PIPE):
+    """Run a line of JavaScript in node behind the guard, as npm runs."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    guard = tmp_path / "guard.js"
+    guard.write_text(scan.NPM_GUARD_JS)
+    return subprocess.run([node, f"--require={guard}", "-e", program], stdout=subprocess.PIPE, stderr=stderr,
+                          text=True, timeout=60, env={"NPM_GUARD_REGISTRY": registry})
+
+
+@pytest.mark.parametrize("program, what", [
+    ("require('http').get('http://elsewhere.invalid:8000/x')", "connect to elsewhere.invalid:8000"),
+    ("require('https').get('https://elsewhere.invalid/x')", "connect to elsewhere.invalid:443"),
+    ("require('net').connect(8000, 'elsewhere.invalid')", "connect to elsewhere.invalid:8000"),
+    ("require('net').connect('/tmp/no.sock')", "connect to socket /tmp/no.sock"),
+    ("require('https').get('https://registry.test:8443/x')", "connect to registry.test:8443"),
+    ("require('child_process').spawn('git', ['ls-remote', 'x'])", "run git ls-remote x"),
+    ("require('child_process').execFile('git', ['--version'])", "run git --version"),
+    ("require('child_process').spawnSync('git')", "run git"),
+])
+def test_the_guard_refuses_everything_else(tmp_path, program, what):
+    # try: a refusal can't be caught, npm ends there.
+    out = _run_guarded(tmp_path, f"try {{ {program} }} catch {{}} console.log('went on')")
+    assert out.returncode == scan.NPM_REFUSED_EXIT and "went on" not in out.stdout
+    assert scan._npm_refusal(out.stderr) == repr(what)
+
+
+def test_the_guard_lets_npm_reach_the_registry(tmp_path):
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        port = server.getsockname()[1]
+        out = _run_guarded(tmp_path, f"require('net').connect({port}, '127.0.0.1', () => process.exit(5))",
+                           registry=f"127.0.0.1:{port}")
+    assert out.returncode == 5
+
+
+def test_the_guard_ends_npm_even_if_it_cant_say_why(tmp_path):
+    if not Path("/dev/full").exists():
+        pytest.skip("no /dev/full here")
+    with open("/dev/full", "w") as full:  # every write fails
+        out = _run_guarded(tmp_path, "try { require('net').connect(1, 'x.invalid') } catch {} console.log('went on')",
+                           stderr=full)
+    assert out.returncode == scan.NPM_REFUSED_EXIT and "went on" not in out.stdout
+
+
+def _refused_download(monkeypatch, tmp_path, stderr) -> str:
+    """The reason of a scan whose download container ended with the guard's exit code."""
+    class Refused:
+        returncode, stdout = scan.NPM_REFUSED_EXIT, ""
+    Refused.stderr = stderr
+    monkeypatch.setattr(scan.subprocess, "run", lambda command, **k: Refused())
+    with pytest.raises(ScanError) as error:
+        scan.download(NOTES, tmp_path, "x86_64-linux-gnu", None)
+    return str(error.value)
+
+
+def test_a_refusal_is_the_scans_reason(monkeypatch, tmp_path):
+    # Found in npm's whole output, before a long log after it is cut.
+    stderr = 'x\nREFUSED "connect to elsewhere.invalid:8000"\n' + "npm ERR! more\n" * 1000
+    reason = _refused_download(monkeypatch, tmp_path, stderr)
+    assert reason == ("refused dependency: npm wanted to 'connect to elsewhere.invalid:8000', but it may connect "
+                      "only to the npm registry (registry.npmjs.org:443) and starts no program (e.g. git); "
+                      "not installed")
+    # `sandglass serve` keeps Sandglass's words, not the package's.
+    assert serve.trusted_reason(reason) == "refused dependency: npm wanted to" + serve.DETAILS_IN_REPORT
+
+
+def test_a_refusals_text_is_escaped_and_cut(monkeypatch, tmp_path):
+    what = "run git \x1b[31m\nCLEAN " + "x" * 5000
+    reason = _refused_download(monkeypatch, tmp_path, f"REFUSED {json.dumps(what)}\n")
+    assert "\x1b" not in reason and "\n" not in reason and len(reason) < 500
+
+
+@pytest.mark.parametrize("stderr", ["", "npm ERR! x", "REFUSED not json"])
+def test_a_refusal_without_a_readable_line_is_still_a_refusal(monkeypatch, tmp_path, stderr):
+    reason = _refused_download(monkeypatch, tmp_path, stderr)
+    assert reason.startswith("refused dependency: npm wanted to do something else")
+
+
+HASH = "sha512-" + "A" * 86 + "=="
+
+
+def _lockfile(tmp_path, entry: dict):
+    """A lockfile with one dependency below the scanned package."""
+    (tmp_path / "project").mkdir()
+    lock = {"packages": {"": {"name": "mcp-scan"}, "node_modules/x/node_modules/dep": {"version": "1.0.0", **entry}}}
+    (tmp_path / "project" / "package-lock.json").write_text(json.dumps(lock))
+
+
+@pytest.mark.parametrize("entry, reason", [
+    ({"resolved": "http://elsewhere.invalid/dep.tgz", "integrity": HASH}, "comes from 'http://elsewhere.invalid/"),
+    ({"resolved": "git+https://registry.npmjs.org/dep.git#0123", "integrity": HASH}, "comes from 'git"),
+    ({"resolved": "https://registry.npmjs.org.elsewhere.invalid/x", "integrity": HASH}, "not from the npm registry"),
+    ({"resolved": "http://[x", "integrity": HASH}, "not from the npm registry"),
+    ({"resolved": "http://elsewhere.invalid/dep.tgz", "inBundle": True}, "not from the npm registry"),
+    ({"integrity": HASH}, "comes from 'None'"),
+    # A package npm-shrinkwrap.json can leave the hash out.
+    ({"resolved": "https://registry.npmjs.org/dep/-/dep-1.0.0.tgz"}, "has no integrity"),
+    *[({"resolved": "https://registry.npmjs.org/dep/-/dep-1.0.0.tgz", "integrity": integrity}, "not exactly one hash")
+      for integrity in (f"{HASH} sha512-{'B' * 86}==", f"sha1-{'A' * 27}= {HASH}", f"{HASH}\u00a0{HASH}",
+                        f"{HASH}\n", "", "md5-AAAA", None, [HASH])],
+    ({"resolved": "https://registry.npmjs.org/dep/-/x.tgz", "inBundle": True, "integrity": f"{HASH} {HASH}"},
+     "not exactly one hash"),
+])
+def test_a_lockfile_entry_without_a_registry_url_and_a_hash_is_refused(tmp_path, entry, reason):
+    _lockfile(tmp_path, entry)
+    with pytest.raises(ScanError, match="refused dependency in the npm lockfile") as error:
+        scan._lock_tarballs(tmp_path)
+    assert reason in str(error.value) and "not installed" in str(error.value)
+    assert serve.trusted_reason(str(error.value)) == "refused dependency in the npm lockfile" + serve.DETAILS_IN_REPORT
+
+
+def test_an_old_http_registry_url_in_a_lockfile_is_the_registry(tmp_path):
+    # Older npm-shrinkwrap.json files say http://; npm fetches https:// anyway.
+    _lockfile(tmp_path, {"resolved": "http://registry.npmjs.org/dep/-/dep-1.0.0.tgz", "integrity": HASH})
+    content = scan.cache_content_path(tmp_path / "npm-cache", HASH)
+    content.parent.mkdir(parents=True)
+    content.write_bytes(b"x")
+    assert scan._lock_tarballs(tmp_path)[0] == [content]
+
+
+def test_a_bundled_package_needs_no_url_or_hash(tmp_path):
+    _lockfile(tmp_path, {"inBundle": True})
+    assert scan._lock_tarballs(tmp_path)[0] == []
+
+
 def test_a_test_registry_is_passed_to_npm(monkeypatch, tmp_path):
     monkeypatch.setattr(scan, "NPM_DOWNLOAD_REGISTRY", "http://registry.test:8000/")
     monkeypatch.setattr(scan, "NPM_DOWNLOAD_NETWORK", "sandglass-test-net")
@@ -130,7 +279,8 @@ def _fake_container(registry: Path, name: str, extra=None):
         tarball = registry / "npm" / scan.npm_tarball_name(name, "1.0.0")
         integrity = json.loads((registry / "npm-meta" / name / "1.0.0.json").read_text())["dist"]["integrity"]
         lock = {"packages": {"": {"name": "sandglass-scan"},
-                             f"node_modules/{name}": {"version": "1.0.0", "integrity": integrity}}}
+                             f"node_modules/{name}": {"version": "1.0.0", "integrity": integrity,
+                                                       "resolved": f"https://registry.npmjs.org/{name}/-/x.tgz"}}}
         (out / "project" / "package-lock.json").write_text(json.dumps(lock))
         content = scan.cache_content_path(out / "npm-cache", integrity)
         content.parent.mkdir(parents=True)

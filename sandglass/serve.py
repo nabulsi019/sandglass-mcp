@@ -266,6 +266,9 @@ KNOWN_PREFIXES = (
     "package.json can't be read",
     "package.json's name is not a valid npm package name",
     "refused dependency in package.json",
+    # (#267) the rest names what a package wanted (an address, a URL)
+    "refused dependency: npm wanted to",
+    "refused dependency in the npm lockfile",
     "refused bin name in package.json",
     "the npm download's lockfile has no exact version of the dependency",
     "could not write the scan's package.json",
