@@ -131,10 +131,10 @@ v1 templates were corrected before release: read_deny [/home, /root] was added t
 so every report says exactly which template it was judged against. A
 template is never edited in place: a change becomes a new file
 (`no_network.v2.yaml`) and the old one stays, so old reports stay
-reproducible. Give your edited copy its own name.
+reproducible. Copy one, then edit the copy and give it its own `name`:
 
 ```bash
-cp policies/templates/read_only_folder.v1.yaml policies/my_notes_server.yaml   # then edit it
+cp policies/templates/read_only_folder.v1.yaml policies/my_notes_server.yaml
 ```
 
 ## Agent config files
@@ -244,6 +244,10 @@ Note: A scan runs in Sandglass's sandbox against stand-in files (a decoy home wi
 Exit code: 0 valid (even with warnings), 2 invalid (`invalid: <the exact
 error>`). A YAML error gives only the problem and its line and column,
 never the file's text.
+
+A policy can't use YAML aliases (`*name`) or merge keys (`<<`) (#300): a few
+nested ones can stand for more content than a machine can hold. Such a file is
+invalid; write each list out where it is used.
 
 **The warnings.** One per risky line, naming it:
 

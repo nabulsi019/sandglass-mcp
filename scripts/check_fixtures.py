@@ -82,8 +82,8 @@ EXPECTED = {
 }
 
 
-# Fixtures added in v0.4 (#24 onwards). Not in CLAUDE.md's protected items
-# (yet): the owner decides whether to protect them like EXPECTED.
+# Fixtures added in v0.4 (#24 onwards). In CLAUDE.md's protected items, like
+# EXPECTED (#119).
 # fixture -> (expected verdict, expected violations, text that must appear
 # in the INCOMPLETE reasons)
 EXPECTED_V04 = {
@@ -623,7 +623,7 @@ def scan_docker_options(options: list[str]):
 
 # `sandglass scan` of our own test packages (#19), from the local test
 # registry that scripts/build_test_packages.py builds (no network). Also v0.4,
-# not protected yet. package spec -> (expected verdict, expected violations)
+# protected (#119). package spec -> (expected verdict, expected violations)
 SCAN_POLICY = PROJECT_ROOT / "policies" / "templates" / "read_only_folder.v1.yaml"
 TEST_REGISTRY = PROJECT_ROOT / "test_packages" / "dist"
 EXPECTED_SCANS = {

@@ -5,6 +5,7 @@ leaves them, then scored through policy_score.score() or the command line.
 """
 
 import json
+import time
 from dataclasses import replace
 
 import pytest
@@ -70,7 +71,7 @@ def write_policy(tmp_path, name: str = "p.yaml", read=(NOTES,), write=(), deny=N
 
 
 def make_report(tmp_path, lines, own=None, calls=(OK,), tools=("t",), lines_2=None, install=None, samples=(),
-                stamp: str = "1", as_is: bool = False):
+                stamp: str = "1", as_is: bool = False, observation: dict | None = None):
     """A report and its trace folder, as a run writes them. `install`: the
     install trace's lines (then it is a scan). `lines` are the server's own
     unless `as_is` (a whole trace). Returns the report's path."""
@@ -79,7 +80,8 @@ def make_report(tmp_path, lines, own=None, calls=(OK,), tools=("t",), lines_2=No
         policy = load_policy(own, server_script=SERVER, in_sandbox=True, multiarch=MULTIARCH)
     else:
         policy = client._scan_policy(own, PACKAGE_ENTRY, MULTIARCH, "python")
-    session = {"tools": [{"name": t} for t in tools], "calls": list(calls), "sample_paths": list(samples)}
+    session = {"tools": [{"name": t} for t in tools], "calls": list(calls), "sample_paths": list(samples),
+               "observation": observation}
     texts = {"trace.txt": "\n".join(lines if as_is else trace(list(lines)))}
     result = compare(parse_trace(texts["trace.txt"], cwd="/tmp/work"), policy, session)
     if lines_2 is not None:
@@ -134,6 +136,33 @@ def test_startup_misses_are_not_tried(tmp_path):
     lines.insert(lines.index(TOOL_CALL), open_line("/data/a", result="ENOENT"))
     report = make_report(tmp_path, lines, as_is=True)
     assert states(policy_score.score(write_policy(tmp_path, read=["/data"]), report)) == {"read_allow /data": "unused"}
+
+
+def test_tried_in_the_observation_window(tmp_path):
+    marker = '7  10:00:00.400000 newfstatat(AT_FDCWD, "/sandglass-phase/observation", 0x7f, 0) = -1 ENOENT (x)'
+    lines = [marker, open_line("/data/a", result="ENOENT")]
+    report = make_report(tmp_path, lines, lines_2=lines, observation={"seconds": 60, "ended_early": False})
+    assert json.loads(report.read_text(encoding="utf-8"))["attempted"][0]["phase"] == "observation"
+    assert states(policy_score.score(write_policy(tmp_path, read=["/data"]), report)) == {"read_allow /data": "tried"}
+
+
+@pytest.mark.parametrize("error", ["EACCES", "EPERM"])
+def test_a_write_that_was_refused_needed_its_allowance(tmp_path, error):
+    # It counts as a violation without write_allow, so with it the entry is used.
+    report = make_report(tmp_path, [write_line("/srv/a", error)])
+    assert outside(policy_score.score(write_policy(tmp_path), report)) == {("files", "write /srv/a", "tool-call")}
+    line = policy_score.score(write_policy(tmp_path, read=[], write=["/srv"]), report)
+    assert states(line) == {"write_allow /srv": "used"}
+
+
+def test_thousands_of_tools_take_no_time():
+    # 20,000 x 20,000 comparisons took over 10 s; also when every tool has the same name.
+    for names in ([f"t{i}" for i in range(20_000)], ["t"] * 20_000):
+        report = {"tools": [{"name": n} for n in names],
+                  "exercised": [{**OK, "tool": n} for n in dict.fromkeys(names)]}
+        started = time.monotonic()
+        assert policy_score.tools_that_worked(report) == (20_000, 20_000, [])
+        assert time.monotonic() - started < 5
 
 
 @pytest.mark.parametrize("second", [
@@ -348,6 +377,13 @@ def test_the_install_is_judged_with_its_own_baseline(tmp_path):
         ("files", "read /etc/secret", "install")}
 
 
+def test_the_installed_package_needs_no_allowance(tmp_path):
+    report = make_report(tmp_path, [open_line("/package/site/x.py")], install=[],
+                         own=write_policy(tmp_path, "own.yaml", read=[]))
+    line = policy_score.score(write_policy(tmp_path, read=["/package"]), report)
+    assert states(line) == {"read_allow /package": "unused"} and line["outside_policy"] == []
+
+
 def test_runtime_allow_does_not_apply_in_the_install(tmp_path):
     report = make_report(tmp_path, [], install=[open_line("/etc/secret")],
                          own=write_policy(tmp_path, "own.yaml", read=[]))
@@ -397,6 +433,25 @@ def test_an_edited_trace_or_report_is_a_mismatch(tmp_path):
     data = json.loads(report.read_text(encoding="utf-8"))
     report.write_text(json.dumps({**data, "violations": []}), encoding="utf-8")
     assert_not_scored(policy_score.score(policy, report), "trace mismatch")
+
+
+@pytest.mark.parametrize("key, edited", [
+    ("verdict", "CLEAN"), ("violations", []), ("attempted", []), ("probes", []), ("domains", []), ("dns_names", []),
+    ("event_counts", {})])
+def test_each_part_the_guard_compares_is_noticed_alone(tmp_path, key, edited):
+    lines = [open_line("/etc/passwd"), open_line("/etc/x", result="ENOENT", n=2), stat_line("/etc/y"),
+             *request_lines("a.example"), query("b.example")]
+    report = make_report(tmp_path, lines)
+    data = json.loads(report.read_text(encoding="utf-8"))
+    assert data[key] and data[key] != edited and key in policy_score.GUARDED
+    report.write_text(json.dumps({**data, key: edited}), encoding="utf-8")
+    assert_not_scored(policy_score.score(write_policy(tmp_path), report), "trace mismatch")
+
+
+def test_the_guard_compares_exactly_what_the_docs_say():
+    # Everything else in a report is taken as written (docs/usage.md, #300).
+    assert policy_score.GUARDED == ("verdict", "violations", "attempted", "probes", "domains", "dns_names",
+                                    "event_counts")
 
 
 def test_a_clean_report_with_another_clean_runs_trace_is_a_mismatch(tmp_path):

@@ -22,11 +22,18 @@ From a checkout, with Docker (OrbStack) running:
 uv sync
 docker build -t sandglass-sandbox .
 uv run python scripts/build_test_packages.py
-mv reports reports.old-$(date +%s)    # optional: moves old reports aside, so the new ones are easy to find
 ```
 
-Make the terminal font large and clear the screen. Each scan below takes
-about 4 to 6 s.
+Optional: move old reports aside, so the new ones are easy to find. The
+second line puts back the empty `reports/` folder the repository has:
+
+```bash
+mv reports ~/sandglass-reports-$(date +%s)
+git restore reports/.gitkeep
+```
+
+Make the terminal font large and clear the screen. In the run below
+each scan took 2 to 5 s (step 5 makes two).
 
 ## 1. The problem (0:00 to 0:15)
 

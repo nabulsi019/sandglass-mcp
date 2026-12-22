@@ -655,6 +655,22 @@ def test_a_link_to_a_template_changed_while_queued_does_not_change_the_scan(scan
     assert Path(scans.jobs[scan_id]["policy"]).read_bytes() == template.read_bytes()
 
 
+def test_a_link_changed_into_a_template_after_it_was_read_is_still_a_policy_file(scans, tmp_path, monkeypatch):
+    # (#259) The link is followed once: the bytes read and the "is it a template?" check are of one file.
+    template, link, own = serve.resolve_policy("no_network.v1"), tmp_path / "link.yaml", tmp_path / "own.yaml"
+    own.write_text(template.read_text(encoding="utf-8").replace("allow: false", "allow: true"), encoding="utf-8")
+    link.symlink_to(own)
+    is_template = serve.is_template
+
+    def after_a_change(path):
+        link.unlink()
+        link.symlink_to(template)
+        return is_template(path)
+    monkeypatch.setattr(serve, "is_template", after_a_change)
+    result = call(serve.build_server(scans), "start_scan", {"spec": SPEC, "policy": str(link)})
+    assert result.is_error and "needs policy_sha256" in result.content[0].text and not scans.jobs
+
+
 def test_invisible_characters_are_escaped():
     # (#259) Tags (they can hide a prompt), separators, and other invisible characters.
     text = "\U000E0049\U000E0100\u2028\u061c\u00ad\u180e\u202e"
@@ -680,6 +696,16 @@ def test_outside_input_and_long_policy_lines_fit_the_limit(tmp_path):
         assert len(line) >= serve.MIN_POLICY_LINE
     assert result["violations"]["total"] == 60
     assert result["outside_input"]["proposed_inputs"]["violations"]["total"] == 60
+
+
+def test_long_policy_lines_are_cut_before_any_item_is_dropped():
+    # Cutting the lines is enough here, so every violation stays, and the result says it was shortened.
+    lines = ["x" * 2000 for _ in range(40)]
+    items = [{"target": f"/etc/{i}"} for i in range(50)]
+    result = serve.fit({"policy_warnings": lines, "violations": {"total": 50, "items": list(items)}})
+    assert result["violations"]["items"] == items
+    assert {len(line) for line in result["policy_warnings"]} == {serve.LONG_POLICY_LINE + len(" [cut]")}
+    assert result["shortened_to_fit"] is True
 
 
 def test_the_policy_lines_alone_fit_at_their_shortest():

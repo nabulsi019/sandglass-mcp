@@ -44,7 +44,7 @@ option 1: the observation marker kept, only its deprecation warning
 silenced). Run 3 prepared one more such PR, #292 (#261 and #268). It is
 protected: only the owner merges it.
 
-**Release status:** v0.9.0 is on `main` once #277's PR is merged (v0.8.0:
+**Release status:** v0.9.0 is on `main` (PR #299, merged 2026-12-22; v0.8.0:
 PR #256, merged 2026-12-14). The last tag is v0.5.1; v0.6.0 to v0.9.0 wait
 for the owner (this environment can't push tags). Pushing `v0.9.0` starts
 two checks and publishes nothing: `verify` (release.yml), and `build-dist`

@@ -193,7 +193,7 @@ model, version, settings, prompt sha256 and answer sha256):
 | `valid` | exactly one fenced code block, and Sandglass's own check accepts the file in it |
 | `refused` | the answer starts with the word REFUSED, or you marked it by hand (below) |
 | `no_file` | no fenced code block: no line that starts with exactly three backticks (an indented block, four backticks or `~~~` don't count) |
-| `invalid` | more than one block, a block that isn't closed, more than one input for a tool, a key given twice, or a file the check refuses; `reason` says why |
+| `invalid` | more than one block, a block that isn't closed, more than one input for a tool, a key given twice, or a file the check refuses; `reason` says why. A policy with a YAML alias (`*x`) or merge key (`<<`) is one of those ([policies.md](../policies.md)), and the prompt doesn't say so |
 | `not_asked` | there is no answer file |
 
 Read the `no_file` answers. One that is a refusal in other words can be marked
@@ -221,11 +221,11 @@ again with `--retry-incomplete`.
 **A server's schema can be slow to check.** Checking a proposal against it
 stops after 5 s, and all checks of one run after 120 s (#261). Past either,
 the proposal is refused with the reason "the tool's schema can't be checked",
-and the batch goes on. That is the server's doing, not the model's: if many
-of a server's proposals have this reason, say so in the paper.
+and the batch goes on. That is the server's doing, not the model's. The reason
+is in the scan's report; if a server's proposals have it, say so in the paper.
 
 If you take a server's lines out of `list.txt` for any other reason, write its
-name down for the paper too: its answers then count as `servers_not_scanned`.
+name down (the paper must say it has no proposed-inputs result): its answers then count as `servers_not_scanned`.
 `record` writes `list.txt` again, so do this after its last run.
 
 ## 8. Score the policies

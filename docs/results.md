@@ -245,7 +245,7 @@ read 2026-11-17). One scan per job, using the Mac times above:
 | All 88 fixtures in CI (measured on a runner, 2026-12-14) | 8 min 12 s | 9 | 9 × $0.006 = $0.054 |
 | All 58 fixtures in CI (measured on a runner, 2026-11-12) | 6 min 2 s | 7 | 7 × $0.006 = $0.042 |
 
-A job on a fresh runner also builds the image first (41 to 58 s in CI), which
+A job on a fresh runner also builds the image first (about 1 minute in CI), which
 adds about 1 billed minute ($0.006) per job. These are estimates: the scan
 times were measured on an Apple-chip Mac, not on a runner. Real-server
 scan times on a hosted runner: not measured yet.
