@@ -970,7 +970,9 @@ def load_proposals_file(path) -> dict:
         raise ProposalError(f"the file is larger than {MAX_INPUTS_BYTES // 1024} KiB")
     try:
         obj = json.loads(data.decode("utf-8"), parse_constant=_no_constants)
-    except (UnicodeDecodeError, json.JSONDecodeError):
+    except ProposalError:  # NaN or Infinity: it has its own text
+        raise
+    except (ValueError, RecursionError):  # also (#275) a number of 5,000 digits, or 60,000 brackets
         raise ProposalError("the file is not valid UTF-8 JSON") from None
     return load_proposals(obj)
 
@@ -1212,3 +1214,36 @@ def _argument_entry(name: str, spec, schema: dict, required: bool, limits=NO_LIM
         raise  # the whole summary is given up, not only this argument
     except Exception:  # e.g. {"allOf": 5}, {"$ref": 5}, {"enum": 5}
         return {"name": name, "type": "other", "required": required}
+
+
+# ---------------------------------------------------------------------------
+# The full tool list (#275): for prompts written outside Sandglass
+# ---------------------------------------------------------------------------
+
+def fit_tools(tools: list[dict], limit: int) -> dict:
+    """The tools as {"name", "description", "input_schema"}, as the server
+    sent them, in its order, at most `limit` characters of JSON in total:
+
+        {"version": 1, "schemas_left_out": 0, "tools_left_out": 0, "tools": [...]}
+
+    A tool that doesn't fit is kept with only its name (description and schema
+    null, counted in schemas_left_out); if that doesn't fit either, it and
+    every tool after it are left out and counted. So what is missing is always
+    known, and a server can't make the list as large as it likes."""
+    kept, used, no_schema = [], 0, 0
+    for tool in tools:
+        whole = {"name": tool["name"], "description": tool.get("description"),
+                 "input_schema": tool.get("input_schema")}
+        for entry in (whole, {**whole, "description": None, "input_schema": None}):
+            try:
+                size = len(json.dumps(entry, allow_nan=False, separators=(",", ":"))) + 2
+            except (ValueError, RecursionError):  # NaN, or nested too deeply: not JSON
+                continue
+            if used + size <= limit:
+                break
+        else:
+            break
+        kept.append(entry)
+        used += size
+        no_schema += entry is not whole
+    return {"version": 1, "schemas_left_out": no_schema, "tools_left_out": len(tools) - len(kept), "tools": kept}

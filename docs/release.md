@@ -50,7 +50,7 @@ the test servers or the decoy home's fake keys.
 
 A tag push runs the workflows of the **tagged commit**. v0.5.0 and v0.5.1
 were tagged on commits without `release.yml`, so `verify` never ran for
-them; v0.6.0 is the first tag it checks.
+them; the next tag pushed will be the first one it checks.
 
 ## The order, for version X
 

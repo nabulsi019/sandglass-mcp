@@ -251,6 +251,16 @@ Sandglass runs an MCP server in a sandbox, records what it actually does
     npm:sandglass-test-postinstall VIOLATIONS, exactly file_read, all in the
     install phase, one dataset row each; a second run writes nothing and
     skips both; the CSV export has a header and 2 rows)
+  - every `EXPECTED_PROPOSED_BATCH` entry in `scripts/check_fixtures.py`, with
+    `PROPOSED_BATCH_SPEC` (#275: `sandglass batch` of
+    npm:sandglass-test-convert@1.0.0 under no_network.v1, without and with
+    `tests/data/proposed_inputs/convert.json` in the list's 4th column: both
+    rows CLEAN with no entries; with the file, the row's `proposed` numbers show
+    a completed run where 1 of 1 tool ran, exactly the read of the decoy
+    credentials; a second run skips both; the tool list's schemas are in
+    `tools.json` next to the trace, never in the report); proposed inputs in a
+    batch never change the row's verdict or any field but `proposed_sha256` and
+    `proposed`; and no code in this repository calls a model
   - every `EXPECTED_GIT_SCANS` entry in `scripts/check_fixtures.py`, with
     `GIT_CLONE_OUTPUT` (#190: github:sandglass-test/notes-repo CLEAN;
     github:sandglass-test/build-peek-repo VIOLATIONS, exactly its

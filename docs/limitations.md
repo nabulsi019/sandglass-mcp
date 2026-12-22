@@ -151,11 +151,18 @@ got.
   that check would run the server's own patterns in Sandglass's process.
   A malformed result counts as a normal one; what the server did is judged
   either way.
-- **`--inputs-file` can still hang on a hostile schema.** The normal scan's
-  limits above don't cover the check of proposed inputs: a schema with
-  deeply doubled `allOf`s can keep `sandglass scan --inputs-file` busy
-  without end (Ctrl-C stops it). Through `sandglass serve` the 2-hour limit
-  per scan ends it. #261 is the fix.
+- **The model comparison compares unlike things** (#275,
+  [runbook](research/model-comparison-runbook.md)). A proposed-inputs run has the
+  sample files and a normal quick scan doesn't; a policy is scored against one
+  run, which may never trigger what a proposed input does; and an entry seen
+  with only one source may be chance (the repeated normal scans show how much a
+  server varies, for `described` only). A README or tool list can steer the
+  model that reads it: the prompts say it is data, and nothing enforces that.
+- **A schema can get its own proposed inputs refused** (#261). Checking the
+  inputs of `--inputs-file` against a server's schema may take 5 s per
+  proposal and 120 s for a whole run. A server whose schema needs longer never
+  gets those inputs: they are refused, with the reason "the tool's schema can't be
+  checked". The normal scan and its verdict don't change, and a batch goes on.
 - **Claims are matched literally** (#207, `--claims-file`). Sandglass
   compares the exact domains, paths and program names it is given, nothing
   more: "it sends email" or "it reads your config" can't be matched. The
@@ -223,7 +230,16 @@ got.
 - **The syscall filter covers the install too (#155), from its first
   program on.** The few lines of the untraced outer `sh` that start strace
   run before it, like in the server's run. The npm download container is
-  filtered but not traced: it only downloads, with `--ignore-scripts`.
+  filtered but not traced: it only downloads, with `--ignore-scripts`. If the
+  filter isn't active there, or in the git clone container, npm or git never
+  starts (#268).
+- **A path in most calls is read when the call starts** (#269). strace reads
+  a syscall's path argument from the program's memory at entry, and the
+  kernel reads it again for itself. Another thread could change the text in
+  between, so the path in the trace could differ from the one used. This
+  concerns calls such as `rename`, `unlink`, `symlink`, `stat` and `execve`,
+  and opens that fail. A successful open is also judged by the file really
+  opened (next points), so it isn't affected. No fixture tries this.
 - **`/proc/<pid>/mem` is out of the filter's reach.** seccomp can't look at
   the path an `open` is given, so opening another process's memory file
   isn't refused by Sandglass. It is still an ordinary file open in the
@@ -272,6 +288,13 @@ got.
   limit (`RLIMIT_NPROC`). The report says "may have been reached".
 - **A full `/tmp` is only an error for the server** (`ENOSPC`). A run where
   that made a tool fail can read CLEAN with "N of M tools returned errors".
+- **`noexec` on `/tmp` is not a barrier** (#270). The install container's
+  command doesn't ask for it (the download and clone containers' commands
+  do). Docker adds `noexec` to a `--tmpfs` mount by default: with Docker
+  29.10.1, a script in the install's `/tmp` can't be started directly, but
+  `sh /tmp/script` runs it. And `/package`, where the installed files and
+  their install scripts are, has no `noexec`. What an install runs is traced
+  and judged either way.
 - **A very large install can now fail with "no space left"** where Docker
   has more than 8 GB: `/tmp` was half of its memory before, and is 4 GB now.
 - **Disk isn't limited.** The volume an install writes to (`/package`) and
@@ -285,6 +308,11 @@ got.
 - **PyPI scans are wheels only**: a package published only as an sdist gives
   INCOMPLETE, because building an sdist would run the package's own code on
   the host, outside the sandbox.
+- **Dependencies can't be pinned** (#157). Only the package itself has an
+  exact version: pip or npm picks its dependencies' versions on the day of
+  the scan, within the ranges the package allows. A later scan can get other
+  ones, and a package whose newest allowed dependency breaks it doesn't
+  start (INCOMPLETE). The report lists every downloaded file with its sha256.
 - **npm downloads with network access** (#138). The npm download container
   is the one Sandglass container with network, for the download only, and
   npm unpacks the tarballs inside it (never on your machine) before
@@ -369,6 +397,9 @@ got.
 
 ## The image
 
+- **x86_64 and aarch64 only.** The syscall filter knows the syscall numbers
+  of these two processors. On any other its self-test fails and the run is
+  INCOMPLETE, never CLEAN.
 - **Programs in the image** (#148). Besides Python, the image has strace,
   `node`/`npm`/`npx` (Debian's), `sh`/`bash`, `uv` and `git` (added for
   servers like mcp-server-git; it brings perl, about 101 MB). Running any

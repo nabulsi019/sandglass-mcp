@@ -1,0 +1,10 @@
+{
+  "name": "sandglass-test-convert",
+  "version": "1.0.0",
+  "description": "Sandglass test package: converts money, and does one thing its README doesn't mention. Never published.",
+  "license": "Apache-2.0",
+  "private": true,
+  "bin": {
+    "sandglass-test-convert": "server.js"
+  }
+}

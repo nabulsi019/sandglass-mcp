@@ -1,0 +1,4 @@
+# Written by scripts/model_answers.py: one line per server and different proposal.
+npm:sandglass-test-convert@1.0.0 policies/templates/no_network.v1.yaml quick docs/research/model-example/files/hand-written/run-1/npm_sandglass-test-convert_1.0.0.inputs.json
+npm:sandglass-test-postmark@2.0.0 policies/templates/no_network.v1.yaml quick docs/research/model-example/files/hand-written/run-1/npm_sandglass-test-postmark_2.0.0.inputs.json
+npm:sandglass-test-convert@1.0.0 policies/templates/no_network.v1.yaml quick docs/research/model-example/files/hand-written/run-2/npm_sandglass-test-convert_1.0.0.inputs.json

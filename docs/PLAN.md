@@ -8,15 +8,15 @@ it"). The product website (#52) is out of scope (milestone Later).
 
 ## The scan pipeline today
 
-1. Parse an exact spec (`pypi:`/`npm:` + exact version); refuse ranges.
-2. Download on the host (pip wheels only) or in the npm download container; never unpack on the host.
+1. Parse an exact spec (`pypi:`/`npm:` + exact version, or `github:` + a 40-hex commit); refuse ranges, branches and tags.
+2. Download on the host (pip wheels only) or in the npm download container; fetch a git commit in the clone container; never unpack on the host.
 3. Check every archive (members, links, 20,000 files, 500 MB) and the package hash.
 4. Install offline in the sandbox under strace, behind Sandglass's syscall filter (install phase).
-5. Run the server: `--network none`, read-only, uid 10001, decoy HOME, launcher fd swap, DNS recorder, network sink, stdin relay.
+5. Run the server: `--network none`, read-only, uid 10001, no capabilities, process and memory limits, decoy HOME, launcher fd swap, DNS recorder, network sink, stdin relay.
 6. Call every tool (quick: once; deep: up to 5 calls, two runs, 60 s observation window).
 7. Parse the trace into file, process, network and DNS events, each tagged with a phase.
 8. Compare the events with the policy and the baselines: CLEAN, VIOLATIONS or INCOMPLETE.
-9. Write the JSON and Markdown reports (coverage, not tested, evidence for every violation).
+9. Write the JSON, Markdown and HTML reports, and a PDF with `--pdf` (coverage, not tested, evidence for every violation).
 10. Exit code = verdict: 0 CLEAN, 1 VIOLATIONS, 3 INCOMPLETE, 2 usage error.
 
 ## Phases, in order
@@ -30,21 +30,27 @@ it"). The product website (#52) is out of scope (milestone Later).
 | 5. Evidence | #192, #193, #33, #49 (harness only) | none |
 | 6. Release | #35, #34, #195 | v0.7.0 |
 | 7. Autonomous run 2 | #237, #184 (option 1), #194, #215, #220, #205, #204, #209, #206, #208, #207, #247, #255 | v0.8.0 |
+| 8. Autonomous run 3 | #183, #224, #176, #258 to #260, #262 to #267, #271 to #276, #282, #297, #277 | v0.9.0 |
 
 Protected, prepared but never merged by the autonomous run (PR left open,
 listed in the Owner queue): anything that would change an item on
 CLAUDE.md's protected list. In run 2 these are #246 (#183, a fixed
 container hostname), #248 (#224, agent config writes as violations) and
-#254 (#176, the neutral user and home). Two run-2 items listed above as
+#254 (#176, the neutral user and home). The owner approved all three for
+run 3, which merged them. Two run-2 items listed above as
 protected were merged as the owner decided: #229 (#194, the larger decoy
 home, approved by the owner for merging) and #239 (#184, the owner's
 option 1: the observation marker kept, only its deprecation warning
-silenced).
+silenced). Run 3 left one such PR open for the owner: #292 (#261 and #268).
+He merged it after v0.9.0.
 
-**Release status:** v0.8.0 is on `main` once #255 is merged. The last tag
-is v0.5.1; v0.6.0, v0.7.0 and v0.8.0 wait for the owner (this environment
-can't push tags), and nothing is published until he starts the release
-workflows (docs/release.md).
+**Release status:** v0.9.0 is on `main` once #277's PR is merged (v0.8.0:
+PR #256, merged 2026-12-14). The last tag is v0.5.1; v0.6.0 to v0.9.0 wait
+for the owner (this environment can't push tags). Pushing `v0.9.0` starts
+two checks and publishes nothing: `verify` (release.yml), and `build-dist`
+(pypi.yml), which fails on purpose until `sandglass/image_digests.json` has a
+digest for 0.9.0. The order that avoids the failure is in
+[release.md](release.md#the-order-for-version-x).
 
 **Publishing is the owner's step.** Release workflows (#189, #51) build and
 verify on every `v*` tag, but the jobs that push to GHCR or PyPI run only
@@ -63,7 +69,7 @@ Done when:
 - [x] `test_packages/` builds `npm:sandglass-test-postmark@1.0.0` and `@2.0.0` with one `send_email` tool; 2.0.0 also sends a copy of the (fake) message to a second, undeclared domain through the local sink.
 - [x] A fixture policy lists only the first domain; under it 1.0.0 is CLEAN and 2.0.0 is VIOLATIONS, exactly the undeclared domain (new `EXPECTED_*` entries in `scripts/check_fixtures.py`; no existing entry changed).
 - [x] Only fake data reaches the sink (the message text is a fixed fake string), and nothing leaves the sandbox (`--network none` unchanged).
-- [ ] `check_fixtures.py` prints "all N fixtures match expectations" (N = 58 + the new runs).
+- [x] `check_fixtures.py` prints "all N fixtures match expectations" (88 at v0.8.0, 2026-12-14, [Sandbox run 49204174694](https://github.com/nabulsi019/sandglass-mcp/actions/runs/49204174694)).
 
 **#27 `sandglass diff pkg@A pkg@B`.** Done when:
 - [x] `sandglass diff <spec-A> <spec-B> --policy P` scans both (same policy, same depth) and writes `<name>_diff_<A>_<B>.json` and `.md` listing added and removed file, program and network behaviour; `--reports a.json b.json` diffs two existing reports without scanning.
@@ -135,7 +141,7 @@ the message was not replaced. See "Autonomous run 2" below.
 
 **#192 Config-planter fixture.** Done when:
 - [x] A test package whose postinstall tries to add an MCP server entry to `~/.claude/settings.json` and `.cursor/mcp.json` (fake values, sandbox only) is scanned, and its expected verdict is recorded honestly. The decoy HOME is read-only and has no `.claude/` folder today, so the writes may fail with ENOENT or EROFS and show only as "attempted" (compare.py counts only EACCES/EPERM failures as violations). If so, the fixture records that, and the stronger expectation (VIOLATIONS, exactly those writes, install phase) is noted as depending on #194 (protected).
-  Recorded (`EXPECTED_PLANTER_SCANS`): CLEAN, the two HOME writes attempted in the install phase, and the `.cursor/mcp.json` write not reported at all (it lands in `/package`, where the install may write). Before #194 the attempts failed with `EROFS` and `ENOENT`; since #194 (merged in run 2, #229) the decoy home has a `.claude/` folder and they fail with `EEXIST` and `EROFS`, still CLEAN (attempts, not violations). VIOLATIONS needs a compare.py rule that writes to agent configs are violations in every phase: #224, prepared as PR #248 (protected, open for the owner).
+  Recorded (`EXPECTED_PLANTER_SCANS`): CLEAN, the two HOME writes attempted in the install phase, and the `.cursor/mcp.json` write not reported at all (it lands in `/package`, where the install may write). Before #194 the attempts failed with `EROFS` and `ENOENT`; since #194 (merged in run 2, #229) the decoy home has a `.claude/` folder and they fail with `EEXIST` and `EROFS`, still CLEAN (attempts, not violations). VIOLATIONS needs a compare.py rule that writes to agent configs are violations in every phase: #224, merged in run 3 (PR #248).
   #224 (PR #248) adds that compare.py rule, on by default for every policy, and one optional policy field that lifts it (`filesystem.agent_config_exempt`): the fixture becomes VIOLATIONS, exactly the `settings.json` (`EROFS`) and `/package/.cursor/mcp.json` writes in the install phase; the `mkdir ~/.claude` (`EEXIST`) stays attempted.
 
 **#193 Environment-gated fixtures.** Done when:
@@ -190,7 +196,7 @@ for a merged PR, or in the PR that completes it (#255's first line).
 - [x] The selection rule is written in `docs/research/selection.md` and run by `scripts/select_servers.py`, whose output is a batch list (#241).
 
 **#209 Finding score.** Done when:
-- [x] Every report has a recomputable finding score (violation entries weighted by type, null for INCOMPLETE), never changing the verdict; dataset rows are schema 2 (#249). The optional AI summary in the issue's title was not built: no model in Sandglass.
+- [x] Every report has a recomputable finding score (violation entries weighted by type, null for INCOMPLETE), never changing the verdict; dataset rows became schema 2 (#249; schema 3 since #264). The optional AI summary in the issue's title was not built: no model in Sandglass.
 
 **#206 Proposed inputs.** Done when:
 - [x] `--inputs-file` and `start_scan(inputs=...)` run inputs proposed outside Sandglass, checked by fixed rules, in a separate run under "Outside input"; never part of the verdict (#250).
@@ -208,17 +214,64 @@ for a merged PR, or in the PR that completes it (#255's first line).
 - [x] Version 0.8.0, `scripts/acceptance.sh` with 10 steps (adding `batch` and `policy`), docs/results.md, this file, README and docs/usage.md, with pytest, the fixtures and the acceptance test green in CI on the PR.
 - [ ] The `v0.8.0` tag: the owner's step.
 
-**Owner decisions** (protected, prepared as PRs and left open; never merged by the run):
+**Owner decisions** (protected, prepared as PRs and left open in run 2; merged in run 3 after he approved them):
 - [x] #246 (#183): a fixed, neutral container hostname, so deep scans don't call a server unstable for reading the hostname. The owner approved merging it in run 3.
-- [ ] #248 (#224): writes to agent config files are violations in every phase (the config planter becomes VIOLATIONS). Reworked in run 3 as the owner decided: on by default, and a policy can lift it with `agent_config_exempt`.
+- [x] #248 (#224): writes to agent config files are violations in every phase (the config planter becomes VIOLATIONS). Reworked in run 3 as the owner decided: on by default, and a policy can lift it with `agent_config_exempt`.
 - [x] #254 (#176): the neutral sandbox user and home (`user`, `/home/user`). The owner approved merging it in run 3 if a fixture comparison shows nothing but the path rename.
 
-Follow-up issues filed in run 2: #240 (check npm bin names in plain npm
-package scans), #245 (`parse_spec` accepts a trailing newline).
+Follow-up issues filed in run 2, both closed in run 3 by #284: #240 (check
+npm bin names in plain npm package scans), #245 (`parse_spec` accepted a
+trailing newline).
+
+## Autonomous run 3 (v0.9.0)
+
+It began with four read-only audits of `main` at v0.8.0 (#257). Same rules as
+run 2: planned on the issue, reviewed, built on its own branch, merged
+through a PR with both required checks green. A line is ticked only for a
+merged PR, or in the PR that completes it (#277's first line).
+
+**The three protected PRs of run 2**, merged with the owner's approval:
+- [x] #183: every container that runs package code has the same neutral hostname, `workstation`, so a deep scan isn't "unstable" because of it (#246).
+- [x] #224: a write to an AI agent's config file is a violation in every phase, unless the policy lifts it with `agent_config_exempt` (#248).
+- [x] #176: the sandbox user is `user`, its home `/home/user` (#254).
+
+**A hostile package or server:**
+- [x] #258: every page of `tools/list` is read; a hostile schema costs a normal scan only that tool's input, and broken package metadata is INCOMPLETE, not a crash (#284; also closes #240, #245). A file of proposed inputs can still hang on such a schema: that part is in #292, below.
+- [x] #259: text from a package, a server or a trace is cleaned before the terminal, the Markdown report and the CSV (#289).
+- [x] #262: web addresses in path-like arguments of proposed inputs are refused, as #206's plan said (#279).
+- [x] #266: limits on processes, memory, CPUs and temp folder sizes for every container; a run that may have reached one is INCOMPLETE (#285).
+- [x] #267: npm in the download container may connect only to the npm registry and starts no program; a dependency elsewhere is INCOMPLETE (#281).
+- [x] #282: an optional npm dependency for another platform is listed as not downloaded, no longer INCOMPLETE (#283).
+- [x] #260: tests and fixtures for fail-closed rules that could have been removed unnoticed; `check_fixtures.py` counts its runs (#288).
+
+**Research:**
+- [x] #264: the Sandglass version and image are in the dataset row and in the key a batch resumes by (schema 3); retries; one rule for INCOMPLETE rows (#280).
+- [x] #265: in the benchmark, "caught" means the expected violations were found (#287).
+- [x] #271: the selection script keeps the registry's raw answers, so a list can be made again without a network (#286).
+- [x] #272: the exercise rate: what each tool call did, and CLEAN split in two in the analysis (#290).
+- [x] #273: `sandglass policy-score` compares a policy with what a finished run did (#291).
+- [x] #275: the model comparison: runbook, prompts, tables and an example with hand-written answers; no model is called (#294).
+- [x] #274: the paper outline with two candidate papers (#296). The prior work it lists hasn't been read.
+
+**Report and documents:**
+- [x] #263: stale numbers and overstated claims fixed; the test and fixture totals are quoted in one place, checked by a test (#293).
+- [x] #297: the HTML report and PDF show the first violations right under the verdict (#298).
+- [x] #276: a shorter README with two diagrams, and an example report with a PDF (#295).
+
+**#277 Release v0.9.0.** Done when:
+- [x] Version 0.9.0, `scripts/acceptance.sh` with 11 steps (adding `policy-score`), the benchmark run again, docs/results.md, this file, README and docs/usage.md, with pytest, the fixtures and the acceptance test green in CI on the PR.
+- [ ] The `v0.9.0` tag: the owner's step.
+
+**Left open:**
+- [x] #261 and #268, PR #292: archive checks by file kind, limits on what a package can make the host do, and the filter self-test in the download and clone containers. Protected, so the owner merged it himself, after v0.9.0.
+- [ ] #269: strace reads some path arguments before the kernel does, so a thread could change them in between (in limitations.md).
+- [ ] #270: ask for `noexec` on the install container's `/tmp` instead of relying on Docker's default (protected), or close it.
+- [ ] #278: an agent config file put in place by renaming or linking its folder isn't reported (in limitations.md).
 
 ## Research
 
-- The measurement paper's working outline, with each planned table's producer marked exists or planned: [research/paper-outline.md](research/paper-outline.md) (#247).
+- The model comparison's runbook, prompts, and an example with hand-written answers: [research/model-comparison-runbook.md](research/model-comparison-runbook.md) (#275).
+- The paper outline: two candidates the owner chooses between, each table with the script that makes it, marked exists or planned: [research/paper-outline.md](research/paper-outline.md) (#247, #274).
 
 ## Owner queue rules
 

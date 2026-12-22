@@ -5,7 +5,7 @@ repository (Python or npm), the reports and the finding score, comparing
 two versions, Sandglass as an MCP server (with custom policies), giving a
 server the setup it needs, choosing tool inputs (and inputs or claims
 proposed outside Sandglass), the deep scan, batch scans into one dataset,
-exit codes, and the acceptance test that checks all of it.
+exit codes, and the acceptance test of the main commands.
 How it works inside is in [how-it-works.md](how-it-works.md); how a run is
 judged is in [policies.md](policies.md).
 
@@ -112,9 +112,10 @@ style, no scripts, no external CSS, fonts or images, and a
 Content-Security-Policy (`default-src 'none'`) so it can't load or run
 anything. Its five sections:
 
-1. **Summary**: the verdict (with the coverage summary), depth, duration,
-   counts, the [finding score](#finding-score-209), the
-   [exercise level](#exercise-rate-272), the INCOMPLETE reasons and the notes.
+1. **Summary**: the verdict (with the coverage summary), the INCOMPLETE
+   reasons, the first 5 violation entries and how many more there are (#297),
+   depth, duration, counts, the [finding score](#finding-score-209), the
+   [exercise level](#exercise-rate-272) and the notes.
 2. **Policy applied**: the policy's name, description and every list in it,
    and the container baseline.
 3. **What was checked**: the tool calls and their inputs, coverage, the
@@ -141,7 +142,8 @@ uv run sandglass scan pypi:<package>@<exact-version> --policy <policy.yaml> --pd
 `<server>_<timestamp>.pdf` from the HTML, on your machine, with the first
 of these that works: Playwright (`chromium_sandbox=True`, every request
 but the file itself aborted), a Chrome or Chromium binary (headless, a
-fresh profile, no background networking, a proxy and host rules that go
+fresh profile, no page footer, since Chrome's shows the file's full path
+(#276), no background networking, a proxy and host rules that go
 nowhere), or WeasyPrint (fetches no URL). None of them is a Sandglass
 dependency. Chrome's own sandbox is never turned off, so as root (e.g. in
 some containers) Chrome refuses to start. If no engine works, the run
@@ -753,7 +755,39 @@ scored**, so an invalid policy is counted and not lost:
 
 `sandglass serve` (#53) runs Sandglass itself as an MCP server, so an agent
 such as Claude Code can ask for a scan. It talks over stdin/stdout only:
-there is no network listener. To add it to Claude Code, from a checkout:
+there is no network listener.
+
+```mermaid
+sequenceDiagram
+    actor You
+    participant Claude as Claude Code<br/>with /sandglass-scan
+    participant Serve as sandglass serve<br/>(MCP server)
+    participant Sandbox as Docker sandbox
+    You->>Claude: /sandglass-scan package [policy]
+    opt if you describe the policy in your own words
+        Claude->>Serve: validate_policy
+        Serve-->>Claude: the policy in plain words, with warnings
+        Claude->>You: is this what you mean?
+        You-->>Claude: yes
+    end
+    Claude->>Serve: start_scan
+    Serve->>Sandbox: install, run, call the tools
+    loop until the scan is done
+        Claude->>Serve: scan_status
+    end
+    Sandbox-->>Serve: files, programs, network
+    Claude->>Serve: scan_result
+    Serve-->>Claude: verdict, violations, what wasn't tested
+    Claude->>You: a summary and the paths of the PDF and HTML
+    Note over You: you decide
+```
+
+In words: Claude Code, with the [`/sandglass-scan` skill](#the-sandglass-scan-skill-in-claude-code),
+has a policy you described checked and confirmed by you, starts the scan,
+asks for its status until it is done, and gives you a summary and the paths
+of the reports. You decide.
+
+To add the server to Claude Code, from a checkout:
 
 ```bash
 claude mcp add sandglass -- uv run --directory <path to the repo> sandglass serve
@@ -942,7 +976,7 @@ only the server:
 |---|---|
 | `PATH`, `HOME` | set by Sandglass (`HOME` is the decoy home) |
 | `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` | set or removed by the launcher for the network sink |
-| `SANDGLASS_*` | read by Sandglass's launcher |
+| `SANDGLASS_*` | reserved: no variable the server sees may name Sandglass (#146) |
 | `LD_*`, `PYTHON*` | read before the launcher hides the trace stream |
 | `NODE_OPTIONS` | changes how Sandglass starts Node |
 | `DOCKER_*` | read by the docker command on the host, which passes the values on |
@@ -963,7 +997,7 @@ uv run sandglass scan pypi:arxiv-mcp-server@0.8.2 --policy policies/templates/no
 
 ## Tool inputs
 
-`--inputs minimal|schema|described` (#145). Each tool is called once, with
+`--inputs minimal|schema|described` (#145). In a quick scan each tool is called once, with
 one input built from its JSON schema and its descriptions
 (`sandglass/inputs.py`). Both `sandglass scan` and
 `sandglass <server> --sandbox` take `--inputs`:
@@ -1007,8 +1041,8 @@ and are capped at 200 characters.
 
 Some tools only do something with a realistic input that no fixed rule
 guesses: a currency code, a real-looking name. `--inputs-file <file.json>`
-(#206, `sandglass scan` and `sandglass <server> --sandbox`; not `diff` or
-`batch`) takes inputs proposed **outside** Sandglass, by an assistant or a
+(#206, `sandglass scan` and `sandglass <server> --sandbox`; not `diff`; in a
+[batch](#batch-scans-and-the-dataset), the list's 4th column) takes inputs proposed **outside** Sandglass, by an assistant or a
 person. There is no model in Sandglass.
 
 ```json
@@ -1067,12 +1101,17 @@ person. There is no model in Sandglass.
   Proposed inputs", the same in the HTML, and one fixed summary line at
   the top and in the terminal, e.g. *Proposed inputs (outside input, not
   part of the verdict): behaviour outside the policy was seen*. The
-  reproduce command gets `--inputs-file=<name>`. `sandglass diff` and
-  `sandglass batch` ignore `outside_input`.
+  reproduce command gets `--inputs-file=<name>`. `sandglass diff`
+  ignores `outside_input`; `sandglass batch` keeps this run's numbers in the
+  row's `proposed` field (#275).
 - **What the assistant may read.** Each tool's entry in the JSON report's
   `tools` (and serve's `tool_arguments`) has `arguments`: names, types,
   `required`, enum/const values and bounds. No descriptions or patterns:
-  they are the server's text. Through `sandglass serve`, the
+  they are the server's text. (The full tool list, with every input schema as
+  the server sent it, is only in a file next to the trace,
+  `reports/trace/<report>/tools.json`, at most about 1 MB (#275). It is for the
+  [model comparison](research/model-comparison-runbook.md)'s prompts; neither
+  the report nor `serve` shows it.) Through `sandglass serve`, the
   `/sandglass-scan` skill proposes inputs only when the person asks, from
   `tool_arguments` only, and calls `start_scan` with `inputs` only after
   the person confirms them.
@@ -1269,19 +1308,26 @@ policy check and reports); the batch only adds the rows. No model is called:
 the verdict is the report's own. How the owner runs a study on his Mac:
 [research/running-the-study.md](research/running-the-study.md).
 
-**The list file**: one scan per line, up to three columns separated by spaces.
+**The list file**: one scan per line, up to four columns separated by spaces.
 
 ```text
-# SPEC                               [POLICY|-]                                   [quick|deep]
+# SPEC                               [POLICY|-]                                   [quick|deep]  [INPUTS.json]
 pypi:sandglass-test-notes@1.0.0
 npm:sandglass-test-notes@1.0.0       policies/templates/no_network.v1.yaml       deep
 npm:sandglass-test-notes@1.0.0       policies/templates/read_only_folder.v1.yaml
+npm:sandglass-test-convert@1.0.0     policies/templates/no_network.v1.yaml       quick         tests/data/proposed_inputs/convert.json
 ```
 
 - SPEC is a `sandglass scan` spec: `pypi:`, `npm:` or `github:`, at an exact version or commit.
 - POLICY missing or `-` means `--policy`. Paths are relative to the folder
   you run the command from, and the policy's own paths must be absolute (as for a scan).
 - The depth is `quick` if missing; `--deep` makes every row deep.
+- INPUTS.json (#275) is a file of [proposed inputs](#proposed-inputs---inputs-file),
+  used as `sandglass scan --inputs-file` uses it: the normal scan runs first
+  and alone gives the row's verdict, then the proposed inputs run in a fresh
+  sandbox, and the row's `proposed` field says what happened there. Quick rows
+  only. The file is read once, before the first scan. A path can't hold a space
+  or a `#`.
 - Blank lines and everything after a `#` are skipped. One server under two
   policies is two lines.
 
@@ -1294,14 +1340,15 @@ and names the line, e.g. `list.txt line 4: depth must be quick or deep, got 'slo
 becomes one JSON line appended to the dataset (default
 `reports/dataset.jsonl`), written to disk (flushed and fsynced) before the
 next scan starts. A row's key is (spec, the policy file's sha256, depth,
-inputs, Sandglass version, sandbox image): running the same command again
+inputs, Sandglass version, sandbox image, and the sha256 of the proposed
+inputs if there are any): running the same command again
 skips every row whose key is already in the dataset, so a stopped batch
 carries on where it stopped. An edited policy has a new sha256 and is
 scanned again. Rows from v0.8.0 or earlier were judged without the agent
 config rule (#224); they never count as done (see below), but a study should
 still start a new dataset file. An INCOMPLETE row counts as
 done; `--retry-incomplete` scans again the rows whose latest row is
-INCOMPLETE and appends a new row, so a key can have several rows: the
+INCOMPLETE, or whose proposed-inputs run did not complete, and appends a new row, so a key can have several rows: the
 latest one is the one that counts. A last line cut off by an interrupted
 write is removed (with a note) before anything is appended; any other line
 that isn't a row of schema 1, 2 or 3 stops the batch with exit 2.
@@ -1346,7 +1393,7 @@ to resume` (or, if the image changed, that it is not a resume).
 
 | Field | What it holds |
 |---|---|
-| `schema` | the row format: 3 since #264 (which added `image_digest`, `image_kind` and `retries`; #272 added `exercise` and #273 `policy_score`), 2 since #209 (which filled in `score` and added `score_formula`); rows of schema 1, 2 and 3 are all read |
+| `schema` | the row format: 3 since #264 (which added `image_digest`, `image_kind` and `retries`; #272 added `exercise`, #273 `policy_score`, and #275 the last four fields), 2 since #209 (which filled in `score` and added `score_formula`); rows of schema 1, 2 and 3 are all read |
 | `package` | the spec as given, e.g. `npm:sandglass-test-notes@1.0.0` |
 | `ecosystem`, `name`, `version` | the spec's parts (for `github:`, `owner/repo` and the commit) |
 | `policy` | the policy file's path as given |
@@ -1380,6 +1427,10 @@ to resume` (or, if the image changed, that it is not a resume).
 | `retries` | how many rows of the same key came before this one: 0 for the first scan, 1 after one `--retry-incomplete`. A scan stopped by a sandbox error wrote no row, so it isn't counted. Not in rows of schema 1 and 2 |
 | `exercise` | the [exercise rate](#exercise-rate-272)'s numbers: `rules`, how many tools and calls fell in each class (`tools_ran`, `tools_needed_setup`, ..., `calls_no_usable_answer`), `tools_say_error` and `calls_say_error`. The level isn't stored: it follows from `coverage`'s `ran` and `total`. Not in rows from before #272 |
 | `policy_score` | the row's own policy [scored against its own run](#scoring-a-policy-against-a-run): the `numbers` of that section, with its `rules` version. Null if it couldn't be scored (always for INCOMPLETE; otherwise the batch prints why). Not in rows from before #273 |
+| `entries` | what the scan did outside the policy, as distinct `phase: label` texts (e.g. `install: read /home/user/.aws/credentials`), the entries the finding score counts. At most 200, each at most 300 characters. Not in rows from before #275 |
+| `entries_total` | how many entries there were, also if some were left out of `entries` |
+| `proposed_sha256` | the sha256 of the row's proposed inputs, the same one the report has (part of the key); null without an inputs file |
+| `proposed` | what the separate proposed-inputs run did, null without an inputs file: its `status` (`completed`, `no proposal accepted`, `not completed`, or `not run` if the server never ran), how many inputs were `accepted` and `refused`, `tools_total`, its own [exercise](#exercise-rate-272) numbers, `entries` and `entries_total`. Never part of the verdict or any other field |
 
 **CSV.** `sandglass batch export <file.jsonl>` writes every row, in order,
 to `<file>.csv` (or `--output`), without Docker and without changing the
@@ -1400,7 +1451,10 @@ build at a time (`--build`) and counts INCOMPLETE rows apart:
 Every output file, the behaviour flags and the outlier rule are in
 [running-the-study.md, section 7](research/running-the-study.md#7-analyse);
 an example made from our own test packages is in
-[research/example/](research/example/).
+[research/example/](research/example/). Rows with proposed inputs are left out
+of those tables, because each repeats a normal scan. With `--answers` and
+`--policy-scores` the script also writes the four tables of the
+[model comparison](research/model-comparison-runbook.md) (#275).
 
 `check_fixtures.py` runs a batch of `pypi:sandglass-test-notes@1.0.0` (CLEAN)
 and `npm:sandglass-test-postinstall@1.0.0` (VIOLATIONS, one `file_read` in
@@ -1434,7 +1488,7 @@ scripts/acceptance.sh
 
 Each step says what it checks, and the run stops at the first wrong result
 (exit code 1). At the end it prints one `PASS <step>: ...` line per step and
-`acceptance: all 10 steps passed`, or `FAIL <step>`:
+`acceptance: all 11 steps passed`, or `FAIL <step>`:
 
 | Step | What it checks |
 |---|---|
@@ -1448,6 +1502,7 @@ Each step says what it checks, and the run stops at the first wrong result
 | `mcp` | the `package` scan again, through the installed `sandglass serve` over stdio (`scripts/acceptance_mcp.py`: `start_scan`, `scan_status` until done, `scan_result`): the same verdict and exit code as the CLI |
 | `batch` | (#255) `sandglass batch` of a 2-line list (`pypi:sandglass-test-notes@1.0.0`, `npm:sandglass-test-postinstall@1.0.0`) with `--policy` the installed `read_only_folder.v1` template: exit 0, exactly 2 schema-3 rows in the dataset, CLEAN and VIOLATIONS; the same command again writes 0 rows (`0 rows written, 2 skipped`); `sandglass batch export` writes a CSV of 3 lines (a header and the 2 rows) |
 | `policy` | (#255) `sandglass validate-policy` on the installed `read_only_folder.v1` template: exit 0 and `valid`; on a copy without its `network` key: exit 2. Then `validate_policy` through the installed `sandglass serve`: valid, a sha256, no warnings |
+| `policy-score` | (#277) `sandglass policy-score` of the `diff` step's 2.0.0 report and its saved trace, under the installed `listed_domains_only.v1` template: exit 0, scored, exactly one domain outside the policy |
 
 Every Sandglass command runs from its own empty folder in a temp dir, so
 the reports land there, never in the checkout; the summary names that

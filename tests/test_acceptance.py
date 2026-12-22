@@ -14,7 +14,7 @@ from types import SimpleNamespace
 import pytest
 import yaml
 
-from sandglass import PROJECT_ROOT
+from sandglass import PROJECT_ROOT, policy_score
 
 WORKFLOW = PROJECT_ROOT / ".github" / "workflows" / "acceptance.yml"
 SCRIPT = PROJECT_ROOT / "scripts" / "acceptance.sh"
@@ -72,14 +72,16 @@ def test_the_script_never_turns_chromes_sandbox_off_and_never_skips():
     text = SCRIPT.read_text(encoding="utf-8")
     assert "--no-sandbox" not in text
     assert "set -euo pipefail" in text
-    for step in ("wheel", "image", "doctor", "package", "pdf", "repo", "diff", "mcp", "batch", "policy"):
+    for step in ("wheel", "image", "doctor", "package", "pdf", "repo", "diff", "mcp", "batch", "policy",
+                 "policy-score"):
         assert f"\nstep {step} " in text
 
 
-def test_the_header_lists_ten_steps_in_the_order_they_run():
+def test_the_header_lists_every_step_in_the_order_they_run():
     """(#255) The header comment names every step, numbered in run order."""
     text = SCRIPT.read_text(encoding="utf-8")
-    steps = ["wheel", "image", "doctor", "package", "pdf", "repo", "diff", "mcp", "batch", "policy"]
+    steps = ["wheel", "image", "doctor", "package", "pdf", "repo", "diff", "mcp", "batch", "policy",
+             "policy-score"]
     for number, name in enumerate(steps, start=1):
         assert f"#{number:>4}. {name} " in text
     run_order = [line.split()[1] for line in text.splitlines() if line.startswith("step ")]
@@ -244,6 +246,49 @@ def test_the_batch_check_fails_on_anything_else(tmp_path, rows, csv_lines):
 def test_the_batch_verdicts_match_check_fixtures():
     assert acceptance_check.BATCH_VERDICTS == {
         spec: verdict for spec, (verdict, _types, _phase) in check_fixtures.EXPECTED_BATCH.items()}
+
+
+# --- acceptance_check.py policy-score (#277) ------------------------------------
+
+def score_line(status="scored", **numbers):
+    """A line of `sandglass policy-score --output` (only the fields the check reads)."""
+    zeros = {f"outside_{kind}": 0 for kind in policy_score.OUTSIDE_TYPES}
+    return {"status": status, "numbers": {"tools_worked": 1, "files_unused": 2, **zeros, "outside_domains": 1,
+                                          **numbers} if status == "scored" else None}
+
+
+def check_scores(tmp_path, *lines):
+    path = tmp_path / "scores.jsonl"
+    path.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
+    return run_check("policy-score", path)
+
+
+def test_the_policy_score_check_passes_one_domain_outside(tmp_path):
+    result = check_scores(tmp_path, score_line())
+    assert result.returncode == 0, result.stdout
+
+
+@pytest.mark.parametrize("lines", [
+    [],                                           # nothing written
+    [score_line(), score_line()],                 # two lines
+    [score_line(outside_domains=0)],
+    [score_line(outside_domains=2)],
+    [score_line(outside_files=1)],                # something else as well
+    [score_line("incomplete")],
+    [score_line("trace mismatch")],
+])
+def test_the_policy_score_check_fails_on_anything_else(tmp_path, lines):
+    result = check_scores(tmp_path, *lines)
+    assert result.returncode == 1
+    assert "FAIL" in result.stdout
+
+
+def test_the_policy_score_count_matches_check_fixtures():
+    [(status, numbers)] = [want for (label, _policy), want in check_fixtures.EXPECTED_POLICY_SCORES.items()
+                           if label == "npm:sandglass-test-postmark@2.0.0"]
+    assert status == "scored"
+    assert acceptance_check.POLICY_SCORE_OUTSIDE == {
+        name: n for name, n in numbers.items() if name.startswith("outside_")}
 
 
 # --- acceptance_mcp.py, with a fake client ------------------------------------

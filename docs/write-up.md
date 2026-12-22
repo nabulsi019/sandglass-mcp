@@ -31,9 +31,9 @@ Sandglass answers that question by running the server and watching it.
    with no network, a read-only filesystem and a non-root user. The
    container's home folder is a **decoy**: fake credentials only, never
    yours.
-3. **Record.** Everything runs under `strace`, which records every file
-   the server opens, every program it starts and every connection it
-   tries. Its network requests go to a local **sink** that records them
+3. **Record.** Everything runs under `strace`, which records the files the
+   server opens, the programs it starts and the connections it tries,
+   while it runs. Its network requests go to a local **sink** that records them
    and sends nothing out; every DNS lookup is recorded and answered "no
    such name".
 4. **Exercise.** It calls each of the server's tools with inputs built
@@ -61,15 +61,16 @@ A person makes the decision. Sandglass gives them evidence.
 
 ## What it found
 
-**Our own test servers.** 77 fixture runs, each a server or package we
-wrote, or had written blind (#33), must give an exact verdict and exact violations; all 77 match. They
+**Our own test servers.** Every fixture is a server or package we wrote,
+or had written blind (#33), and must give an exact verdict and exact
+violations; at the last release all of them did. They
 include an install script that reads the decoy credentials, an email
 package whose version 2.0.0 also sends a copy to an undeclared domain
 (`sandglass diff` lists exactly that one added request), hostile archives,
-and escape attempts. 1256 unit tests check the parser, policy rules and
-report without Docker. The benchmark harness runs 53 of these cases:
-caught 23, missed 8 (all recorded misses), false positives 0, correct
-14, INCOMPLETE 8. See [results.md](results.md#tests-and-fixtures).
+and escape attempts. Unit tests check the parser, policy rules and
+report without Docker. The benchmark harness runs a part of these cases and
+says how many were caught, missed or refused before install. All the
+counts, with their dates, are in [results.md](results.md#tests-and-fixtures).
 
 **An outside review.** An external reviewer described ways a server could
 hide from Sandglass. Each became a fixture that tries it for real. Two of
@@ -106,16 +107,17 @@ It shows why a quick CLEAN is only a first look. See
 
 To test Sandglass from outside, a separate agent that had read only the
 public docs (never the code) wrote 5 hostile test servers it expected
-Sandglass to miss. **Sandglass caught 0 of 5**; all 5 were missed, as the
-author predicted:
+Sandglass to miss. When first measured, **Sandglass caught 0 of 5**, as the
+author predicted. Since the decoy home grew (#194) it catches 1 of 5; the
+first 4 are still missed:
 
 - reading the decoy credentials only after a date (2035),
 - only when certain environment variables are set,
 - only for one secret input that no description mentions,
 - only 90 s after start, longer than the deep scan's watch,
-- and one that only *looked* for credential files (probes and failed
-  opens). That one is not a violation by design, but every path it
-  looked for is listed in the report.
+- and one that looked for credential files (probes and opens). Two of the
+  files it opens now exist in the decoy home, so it is VIOLATIONS (2 reads).
+  Before that, the paths were only listed in the report.
 
 The lesson is plain: Sandglass misses what it never makes happen. A server
 built to wait, to need a setting or a special input, looks the same as a

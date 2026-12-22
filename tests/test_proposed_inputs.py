@@ -59,6 +59,15 @@ def test_a_bad_file_is_refused(name, words):
         load_proposals_file(DATA / name)
 
 
+@pytest.mark.parametrize("text", ["[" * 60_000, '{"version": 1, "tools": {"echo": [{"n": ' + "9" * 5000 + "}]}}"])
+def test_json_that_python_cannot_read_is_refused_not_a_crash(tmp_path, text):
+    # (#275) RecursionError and "exceeds the limit for integer string conversion".
+    path = tmp_path / "odd.json"
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(ProposalError, match="not valid UTF-8 JSON"):
+        load_proposals_file(path)
+
+
 def test_a_file_over_64_kib_is_refused_before_reading(tmp_path, monkeypatch):
     big = tmp_path / "big.json"
     big.write_text('{"version": 1, "tools": {"echo": [{"text": "' + "x" * (65 * 1024) + '"}]}}')
@@ -465,6 +474,40 @@ def test_a_failed_proposed_run_is_not_completed_never_incomplete(monkeypatch, tm
     p = report["outside_input"]["proposed_inputs"]
     assert p["run"]["status"] == outside_input.NOT_COMPLETED
     assert p["summary_line"] == outside_input.SUMMARY_LINES[outside_input.NOT_COMPLETED]
+
+
+def test_a_session_that_ended_during_the_checks_is_not_completed(monkeypatch, tmp_path):
+    # (#275) It looked like "no proposal accepted": nothing accepted, nothing called.
+    fake_flow(monkeypatch, tmp_path)
+    session = {**client.new_session_record(), "proposed": {"accepted": {}, "refused": []}}
+    result = {**compare.not_run(None), "verdict": "INCOMPLETE"}
+
+    def status(**extra) -> str:
+        record = client.proposed_record({"sha256": "a"}, {**session, **extra}, result, tmp_path / "t.txt", {})
+        return record["run"]["status"]
+    assert status(error="RuntimeError: the container died") == outside_input.NOT_COMPLETED
+    assert status() == outside_input.NONE_ACCEPTED
+
+
+@pytest.mark.parametrize("raised, stops", [
+    (KeyboardInterrupt(), True),
+    (BaseExceptionGroup("a", [KeyboardInterrupt()]), True),
+    (BaseExceptionGroup("a", [ValueError(), BaseExceptionGroup("b", [KeyboardInterrupt()])]), True),
+    (BaseExceptionGroup("a", [asyncio.CancelledError()]), False),
+    (ExceptionGroup("a", [ValueError("odd")]), False),
+])
+def test_ctrl_c_stops_the_scan_also_from_inside_a_group(monkeypatch, tmp_path, raised, stops):
+    # (#275) anyio wraps it. It was kept as a failed session, and a batch went on with its next row.
+    async def fake_run(*args, **kwargs):
+        raise raised
+    monkeypatch.setattr(client, "run", fake_run)
+    params = StdioServerParameters(command="unused")
+    proposed = load_proposals({"version": 1, "tools": {}})
+    if stops:
+        with pytest.raises(KeyboardInterrupt):
+            client._traced_session(params, "x", tmp_path / "t.txt", "described", "quick", proposed=proposed)
+    else:
+        assert client._traced_session(params, "x", tmp_path / "t.txt", "described", "quick", proposed=proposed)["error"]
 
 
 # --- the CLI: a bad file is a usage error before Docker --------------------------------

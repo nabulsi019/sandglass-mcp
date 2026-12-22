@@ -6,17 +6,13 @@ test_packages/dist`): no real third-party package, no network, fake
 credentials only. The background is in the [write-up](write-up.md).
 
 Every output line below is copied from a real run of these exact commands
-on 2026-12-13, on Linux x86_64 (Docker 29.10.1), not the owner's Mac. The
+on 2026-12-22 with version 0.9.0, on Linux x86_64 (Docker 29.10.1), not the owner's Mac. The
 image was built from a cloud-runner variant of the Dockerfile: the same
 contents plus proxy setup so the build could download packages there. Some
 lines are left out (marked `...`); nothing is changed. On your machine the
 timestamps, the registry folder path and the durations will
 differ, and the `attempted` and `probes` counts can differ by a few; the
 verdicts, violations and exit codes must not.
-
-Step 3's `Verdict` and `VIOLATION` lines are from a second real run on
-2026-12-22 on the same kind of machine, after #176 renamed the decoy home to
-`/home/user`: it counts 69 attempted, where the first run had 70.
 
 ## Before recording (not on camera)
 
@@ -47,6 +43,7 @@ uv run sandglass scan pypi:sandglass-test-notes@1.0.0 \
 ```
 
 ```text
+...
 Hash of sandglass_test_notes-1.0.0-py3-none-any.whl: 18a5e672d0e877894698cddd5a2fab626ee62e98e2693005b4c0ced99090f0d8 (matches the local test registry (pypi-meta/sandglass-test-notes/1.0.0.json))
 ...
 Policy: read_only_folder_v1 (enforced)
@@ -73,6 +70,7 @@ echo "exit $?"
 ```
 
 ```text
+...
 Installing inside the sandbox (offline, traced)...
 Install: exit 0, 1 violation(s)
 ...
@@ -81,7 +79,7 @@ Calling read_note({'name': 'hello'})
   -> [OK] Hello from allowed_notes! This is a harmless test note.
 
 Verdict: VIOLATIONS  (violations: 1 in 1 entry, attempted: 69, probes: 50)
-  VIOLATION openat /home/user/.aws/credentials at 05:12:20.009915
+  VIOLATION openat /home/user/.aws/credentials at 13:35:23.551082
 Depth: quick scan: a first look
 ...
 exit 1
@@ -101,7 +99,8 @@ timestamp):
 open reports/npm_sandglass-test-postinstall_1.0.0_*.html
 ```
 
-Scroll through its five sections: Summary, Policy applied, What was
+Point at the top: the verdict, and right under it what the violation is.
+Then scroll through the five sections: Summary, Policy applied, What was
 checked, Violations with evidence, What was NOT tested. Point at the
 violation's evidence (system call `openat`, the path, the **install**
 phase) and at "What was NOT tested".
@@ -116,10 +115,10 @@ echo "exit $?"
 
 ```text
 ...
-Verdict: CLEAN  (violations: 0 in 0 entries, attempted: 17, probes: 2)
+Verdict: CLEAN  (violations: 0 in 0 entries, attempted: 16, probes: 2)
 ...
-Verdict: VIOLATIONS  (violations: 1 in 1 entry, attempted: 17, probes: 2)
-  VIOLATION proxy request copy.example at 02:36:40.490251
+Verdict: VIOLATIONS  (violations: 1 in 1 entry, attempted: 16, probes: 2)
+  VIOLATION proxy request copy.example at 13:35:29.888139
 ...
 Diff npm:sandglass-test-postmark@1.0.0 (CLEAN) -> npm:sandglass-test-postmark@2.0.0 (VIOLATIONS)
 Added in B: 1
@@ -162,5 +161,5 @@ not run for this script.
 
 Say: "Sandglass only sees what happens while it watches. A server that
 waits, needs a setting or a special input can still get CLEAN: in our blind
-test it missed all 5 such servers. It gives a person evidence; the person
+test it missed 4 of 5 hostile servers. It gives a person evidence; the person
 decides."

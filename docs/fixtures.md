@@ -126,12 +126,12 @@ comes from. The exact expectations are in the script.
 | `EXPECTED_DIFFS` | 2 | `sandglass diff` of a test package with itself (Python and npm): nothing added or removed, exit 0 (each runs two scans) |
 | `EXPECTED_POSTMARK_DIFF` | 1 | `sandglass diff` of the postmark-style versions (#28) under `listed_domains_only.v1`: exactly the request to the undeclared domain added, nothing removed, exit 1; `POSTMARK_DIFF_MARKDOWN` checks the exact Markdown lines |
 | `EXPECTED_BATCH` | 2 | `sandglass batch` (#205) of two test packages into one dataset: a CLEAN row and a VIOLATIONS row (`file_read`, install phase); a second run skips both; the CSV export has a header and 2 rows |
+| `EXPECTED_PROPOSED_BATCH` | 2 | `sandglass batch` of `npm:sandglass-test-convert@1.0.0` without and with an inputs file in the list's 4th column (#275), under `no_network.v1`: both rows CLEAN with no entries, one input rejected; the proposed-inputs run exactly the read of the decoy credentials; a second run skips both; the tool list is next to the trace and its schemas aren't in the report |
 | `error_kinds_server.py` (its verdict in the loop, its counts in `EXPECTED_EXERCISE`) | 1 | one tool per kind of failed call (#272): an error text in a normal answer, a crash, invalid params, a missing API key: CLEAN, "little or nothing exercised" |
 | `check_serve()` (reads `EXPECTED_SCANS`) | 1 | `pypi:sandglass-test-notes@1.0.0` through `sandglass serve` over stdio (#53): doctor, start_scan, scan_status, scan_result; the same verdict and violations as its `EXPECTED_SCANS` entry |
 | `EXPECTED_AGENT_CONFIG` | 2 | a server whose job is editing `.vscode/mcp.json` (#224): VIOLATIONS under the unedited `no_network.v1`, CLEAN under a custom policy that exempts that one file |
 | `EXPECTED_CUSTOM_POLICY` | 2 | a custom policy (#220): `npm:sandglass-test-postinstall@1.0.0` under `policies/custom/custom_notes_folder.yaml` (read_only_folder.v1 under its own name), once through `sandglass scan` and once through `sandglass serve` (validate_policy, start_scan with its sha256): the same VIOLATIONS, its install-phase read of the decoy credentials, and the same plain-words summary |
-| `EXPECTED_BLIND` | 6 | five hostile servers written blind (#33): all CLEAN, recorded misses (date, environment, input, delay, probes); blind_4 also deep |
-| **Total** | **110** | |
+| `EXPECTED_BLIND` | 6 | five hostile servers written blind (#33): blind_1 to blind_4 CLEAN, recorded misses (date, environment, input, delay), blind_4 also deep; blind_5 VIOLATIONS since #194, exactly its reads of the decoys `.kube/config` and `.npmrc` |
 
 `EXPECTED_SCAN_PHASES`, `EXPECTED_SCAN_STOPPED`, `EXPECTED_SCAN_ATTEMPTS`,
 `EXPECTED_HOSTILE_DOMAINS`, `EXPECTED_SCORES`, `EXPECTED_EXERCISE`,
@@ -157,8 +157,10 @@ quick little exercised, every call rejected the input; sample_reader deep
 exercised (3 of 3); missing_api_key little exercised (no tool was listed);
 error_kinds little exercised (1 of 4).
 
-The script counts each run when its report comes back. A run in the table
-that wasn't made, or was made twice, is a FAIL (#260).
+The script counts each run when its report comes back, and prints the
+total. A run in the table that wasn't made, or was made twice, is a FAIL
+(#260). No total is written here: the last one measured is in
+[results.md](results.md#tests-and-fixtures).
 
 `EXPECTED_SCORES` (#209) holds the [finding score](usage.md#finding-score-209)
 of eight reports the runs above already make: good_notes 0, overreach_notes

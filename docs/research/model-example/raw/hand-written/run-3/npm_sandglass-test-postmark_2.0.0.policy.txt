@@ -1,0 +1,1 @@
+This server needs the network to send email and nothing else.
