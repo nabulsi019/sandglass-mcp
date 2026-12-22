@@ -109,7 +109,7 @@ from pathlib import Path
 
 from mcp.types import CONNECTION_CLOSED, REQUEST_TIMEOUT
 
-from sandglass import dnssink, launcher, netsink, outside_input, sandbox, stdin_relay
+from sandglass import dnssink, exercise, launcher, netsink, outside_input, sandbox, stdin_relay
 from sandglass.score import LINK_REASON, WEIGHTS, entry_key, finding_score
 from sandglass.inputs import SAMPLE_DIRS
 from sandglass.policy import InstallBaseline, Policy
@@ -1690,6 +1690,8 @@ def build_report(server: str, timestamp: str, policy: Policy, session: dict,
         "inputs": session.get("inputs", {}),
         "tools": session.get("tools", []),
         "coverage": cov,  # ran / returned an error / failed / ... per tool (#23, #143)
+        # (#272) How much was exercised: a class per call, counts, a level. Never judged.
+        "exercise": exercise.exercise(session, lambda call: _call_row(call)["status"]),
         "violations": result["violations"],  # every event, never grouped
         # The same violations as report entries (#141), for the summary and the Markdown.
         "violation_groups": group_violations(result["violations"], result["domains"],
@@ -1771,6 +1773,7 @@ def _markdown(r: dict) -> str:
         f"- Violations: {len(r['violations'])} · Attempted: {len(r['attempted'])}"
         f" · Probes: {len(r['probes'])}",
         *([f"- {score_line(r)}"] if score_line(r) else []),  # (#209)
+        *([f"- {exercise.line(r)}"] if exercise.line(r) else []),  # (#272)
         f"- Note: {r.get('tracing_note', TRACING_NOTE)}",
         # (#206) One fixed line per kind of outside input; never part of the verdict.
         *[f"- {line}" for line in outside_input.summary_lines(r)],
@@ -1801,6 +1804,7 @@ def _markdown(r: dict) -> str:
     out += _environment_section(r)
 
     out += _coverage_section(r)
+    out += _exercise_section(r)
     out += _sample_section(r)
     if r.get("not_tested"):
         out += ["", "## Not tested", ""] + [f"- {line}" for line in r["not_tested"]]
@@ -1957,6 +1961,15 @@ def _coverage_section(r: dict) -> list[str]:
         time_text = "" if took is None else f"{took:.2f} s"
         lines.append(f"| `{row['tool']}` | {row['status']} | {time_text} | {reason} |")
     return lines
+
+
+def _exercise_section(r: dict) -> list[str]:
+    """(#272) "## Exercise": how many tools and calls ran, needed setup,
+    rejected the input... Counts only: each call's class is in the JSON."""
+    lines = exercise.counts(r)
+    if not lines:
+        return []  # a report from before #272
+    return ["", "## Exercise", ""] + [f"- {line}" for line in lines] + ["", exercise.NOTE]
 
 
 def _sample_section(r: dict) -> list[str]:

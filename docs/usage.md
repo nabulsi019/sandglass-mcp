@@ -101,8 +101,8 @@ Content-Security-Policy (`default-src 'none'`) so it can't load or run
 anything. Its five sections:
 
 1. **Summary**: the verdict (with the coverage summary), depth, duration,
-   counts, the [finding score](#finding-score-209), the INCOMPLETE reasons
-   and the notes.
+   counts, the [finding score](#finding-score-209), the
+   [exercise level](#exercise-rate-272), the INCOMPLETE reasons and the notes.
 2. **Policy applied**: the policy's name, description and every list in it,
    and the container baseline.
 3. **What was checked**: the tool calls and their inputs, coverage, the
@@ -137,6 +137,56 @@ prints `PDF not written: no PDF engine worked (...)` naming each one, and
 the exit code is still the verdict's. `--pdf` without `--sandbox` is a
 usage error (`2`); `sandglass diff` has no `--pdf` (its two scans each
 write their HTML).
+
+### Exercise rate (#272)
+
+A CLEAN verdict means little if no tool did its work. So every report (JSON
+key `exercise`, one line in the summary and an "Exercise" section in the
+Markdown and HTML) says how much of the server was exercised.
+`sandglass/exercise.py` gives every tool call one class, by fixed rules,
+first match wins:
+
+| # | Rule | Class |
+|---|---|---|
+| 1 | a normal result (its text is not read) | `ran` |
+| 2 | no answer (timed out, connection closed), or one the MCP client couldn't accept | `no_usable_answer` |
+| 3 | JSON-RPC error -32602, invalid params | `rejected_input` |
+| 4 | the MCP SDKs' own input-validation text | `rejected_input` |
+| 5 | a setup phrase: API key, access token, credentials, not logged in, environment variable, not configured, not installed... | `needed_setup` |
+| 6 | a failed name lookup: unknown host, `ENOTFOUND`... (the sandbox has no network, so it says nothing about the input) | `returned_error` |
+| 7 | an input phrase: invalid, must, required, expected, not found, no such... | `rejected_input` |
+| 8 | any other error | `returned_error` |
+
+Rules 4 to 7 match whole words in the first 500 characters of the error,
+after removing what Sandglass itself sent (the tool's name and the argument
+values). A tool's class is that of its call that got furthest (`ran`,
+`needed_setup`, `returned_error`, `rejected_input`, `no_usable_answer`), or
+`not_called`. A deep scan counts run 1's calls.
+
+**The level** is `exercised` if at least one tool ran **and** at least half
+of the listed tools ran; otherwise `little or nothing exercised`. Half is a
+choice, fixed before any study.
+
+```json
+"exercise": {"rules": 1, "level": "little or nothing exercised",
+             "calls": {"ran": 1, "needed_setup": 1, "returned_error": 1, "rejected_input": 1, "no_usable_answer": 0},
+             "tools": {"ran": 1, "needed_setup": 1, "returned_error": 1, "rejected_input": 1, "no_usable_answer": 0,
+                       "not_called": 0},
+             "calls_say_error": 1, "tools_say_error": 1,
+             "by_call": [{"tool": "says_error", "variant": null, "class": "ran", "rule": "normal result"}]}
+```
+
+(`by_call` lists every call with the rule that decided it; shortened here.)
+
+- **It never changes the verdict**, the exit code, the coverage or the
+  finding score.
+- **The error classes come from the server's own text**, so they can be
+  wrong, or written to mislead. No text can change the level.
+- **`ran` means "the server said it worked".** Some servers answer
+  "Error: API key missing" as a normal result. Such calls stay `ran` and are
+  counted apart: `calls_say_error`, and `tools_say_error` for tools that gave
+  nothing else. The summary line says so when there are any.
+- More limits: [limitations.md](limitations.md#what-a-run-can-miss).
 
 ### Finding score (#209)
 

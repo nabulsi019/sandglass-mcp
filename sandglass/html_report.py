@@ -28,7 +28,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from sandglass import outside_input
+from sandglass import exercise, outside_input
 from sandglass.compare import (ENVIRONMENT_NOT_RECORDED, INSTALL_ENVIRONMENT_NOTE, PHASES,
                                POLICY_WARNINGS_INTRO, TRACING_NOTE, coverage_summary, depth_line,
                                duration_line, group_attempted, group_violations, observation_line,
@@ -158,6 +158,8 @@ def _summary(r: dict) -> list[str]:
                    f" · Probes: {len(r['probes'])}"))
     if score_line(r):
         lines.append(e(score_line(r)))  # (#209) the finding score, never the verdict
+    if exercise.line(r):
+        lines.append(e(exercise.line(r)))  # (#272) how much was exercised, never the verdict
     counts = ", ".join(f"{k}: {v}" for k, v in (r.get("event_counts") or {}).items())
     lines.append(e(f"Event counts: {counts}"))
     lines.append("Note: " + e(r.get("tracing_note") or TRACING_NOTE))
@@ -218,7 +220,7 @@ def _checked(r: dict) -> list[str]:
         out.append("<p>The server never ran: " + ("only its install was checked (see Package below)."
                                                    if install else "nothing was checked.") + "</p>")
         return out + _environment(r) + _package(r) + _paths(r)
-    out += _calls(r) + _environment(r) + _coverage(r) + _samples(r) + _network(r) + _programs(r)
+    out += _calls(r) + _environment(r) + _coverage(r) + _exercise(r) + _samples(r) + _network(r) + _programs(r)
     out += _attempted(r) + _probes(r) + _package(r) + _paths(r)
     return out
 
@@ -284,6 +286,14 @@ def _coverage(r: dict) -> list[str]:
             rows.append([code(row["tool"]), e(row["status"]), e(call.get("variant") or ""), e(call["status"]),
                          "" if took is None else e(f"{took:.2f} s"), e(call.get("reason") or "")])
     return out + table(["Tool", "Best", "Variant", "Status", "Time", "Reason"], rows)
+
+
+def _exercise(r: dict) -> list[str]:
+    """(#272) The same counts as the Markdown's "Exercise" section."""
+    lines = exercise.counts(r)
+    if not lines:
+        return []
+    return ["<h3>Exercise</h3>"] + items([e(line) for line in lines]) + [f"<p>{e(exercise.NOTE)}</p>"]
 
 
 def _samples(r: dict) -> list[str]:

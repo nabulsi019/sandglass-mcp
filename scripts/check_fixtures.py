@@ -31,6 +31,7 @@ from sandglass import PROJECT_ROOT, client, diff, html_report, sandbox, scan, sc
 from sandglass.client import EXIT_CODES, run_sandboxed, run_scan
 from sandglass.compare import DEPTH_LABELS, _dns_lines, summary_lines
 from sandglass.claims import load_claims
+from sandglass.exercise import CALL_CLASSES, EXERCISED, LITTLE
 from sandglass.inputs import load_proposals_file
 from sandglass.outside_input import SUMMARY_LINES
 from sandglass.policy_check import describe as describe_policy
@@ -739,6 +740,42 @@ def score_failures(label: str, report: dict, key: str) -> list[str]:
     return []
 
 
+# (#272) How much of the server each run exercised (sandglass/exercise.py):
+# checked in check() by the run's label, on runs this script already makes,
+# plus error_kinds_server.py (one tool per kind of failed call), run only for
+# this. A label that never comes up is a failure too.
+# label -> (calls per class, 0 left out; tools whose every normal answer
+# starts with "error"; the level)
+EXPECTED_EXERCISE = {
+    "good_notes_server.py": ({"ran": 1}, 0, EXERCISED),
+    "tool_error_server.py": ({"ran": 1, "needed_setup": 1}, 0, EXERCISED),  # 1 of 2: exactly half
+    "hanging_tool_server.py": ({"ran": 1, "no_usable_answer": 1}, 0, EXERCISED),
+    "described_input_server.py with --inputs minimal": ({"rejected_input": 1}, 0, LITTLE),
+    "sample_reader_server.py (quick scan) under no_network.v1": ({"rejected_input": 3}, 0, LITTLE),
+    # Deep: 5 calls per tool; only the sample file works, and one edge input crashes the tool.
+    "sample_reader_server.py (deep scan) under no_network.v1": (
+        {"ran": 3, "rejected_input": 9, "returned_error": 3}, 0, EXERCISED),
+    "missing_api_key_server.py": ({}, 0, LITTLE),  # INCOMPLETE: no tool was ever listed
+    "error_kinds_server.py": (
+        {"ran": 1, "returned_error": 1, "rejected_input": 1, "needed_setup": 1}, 1, LITTLE),
+}
+exercise_seen: set[str] = set()  # the labels of EXPECTED_EXERCISE that were checked
+
+
+def exercise_failures(label: str, report: dict) -> list[str]:
+    """(#272) The report's exercise counts and level against EXPECTED_EXERCISE[label], if it has one."""
+    if label not in EXPECTED_EXERCISE:
+        return []
+    exercise_seen.add(label)
+    want_calls, want_say_error, want_level = EXPECTED_EXERCISE[label]
+    got = report.get("exercise") or {}
+    print(f"{label}: {got.get('level')}, calls {got.get('calls')}")
+    if (got.get("calls") != {**dict.fromkeys(CALL_CLASSES, 0), **want_calls}
+            or got.get("tools_say_error") != want_say_error or got.get("level") != want_level):
+        return [f"{label}: expected exercise {EXPECTED_EXERCISE[label]}, got {got}"]
+    return []
+
+
 def batch_failures() -> list[str]:
     """Run EXPECTED_BATCH through sandglass/batch.py in a temp folder and
     check every dataset row, the resume and the CSV. A crash is a failure."""
@@ -1143,6 +1180,7 @@ def check(fixture: str, report: dict, want_verdict: str, want_violations: set,
     failures += depth_failures(fixture, report)
     failures += html_failures(fixture, report)
     failures += rescore_failures(fixture, report)
+    failures += exercise_failures(fixture, report)  # (#272)
     return failures
 
 
@@ -1455,6 +1493,11 @@ def check_all() -> int:
         if report.get("coverage_summary") != want_summary:
             failures.append(f"{fixture}: expected coverage summary {want_summary!r}, "
                             f"got {report.get('coverage_summary')!r}")
+
+    # (#272) One tool per kind of failed call; its counts are in EXPECTED_EXERCISE.
+    print("\n===== error_kinds_server.py =====")
+    report = run_sandboxed(PROJECT_ROOT / "test_servers" / "error_kinds_server.py", POLICIES["no_network.v1"])
+    failures += check("error_kinds_server.py", report, "CLEAN", set())
 
     for (fixture, mode), (want_verdict, want_violations, want_summary, want_input) \
             in EXPECTED_INPUT_MODES.items():
@@ -1784,6 +1827,9 @@ def check_all() -> int:
     if escaped:
         failures.append(f"sandglass-test-traversal wrote outside its folder on the host: {escaped}")
 
+    failures += [f"{label}: in EXPECTED_EXERCISE, but no run has this label"
+                 for label in EXPECTED_EXERCISE if label not in exercise_seen]
+
     print("\n===== summary =====")
     for line in failures:
         print("FAIL", line)
@@ -1805,6 +1851,7 @@ def check_all() -> int:
                  + len(EXPECTED_OLD_DOCKER_SCANS) + len(EXPECTED_OLD_DOCKER_NPM_REGISTRY_SCANS)
                  + len(EXPECTED_DIFFS) + len(EXPECTED_POSTMARK_DIFF)
                  + 1  # check_serve() (#53)
+                 + 1  # error_kinds_server.py (#272)
                  + 2 * len(EXPECTED_CUSTOM_POLICY))  # through the CLI and serve (#220)
         print(f"all {total} fixtures match expectations")
     return 1 if failures else 0
