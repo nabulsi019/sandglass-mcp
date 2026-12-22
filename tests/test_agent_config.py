@@ -103,6 +103,13 @@ def test_reads_other_paths_and_folders_are_not_agent_config_writes(line):
     assert agent_records(server_run(line)) == []
 
 
+def test_a_symlink_at_a_config_path_in_the_install_gives_both_records_too():
+    result = judge(NPM + ['12    10:00:01.2 symlink("/home/user/.aws/credentials", "/package/.mcp.json") = 0'])
+    assert found(result) == [("write", "/package/.mcp.json"), ("write", "/home/user/.aws/credentials")]
+    assert "#224" in result["violations"][0]["reason"]
+    assert "linked to" in result["violations"][1]["reason"]
+
+
 @pytest.mark.parametrize("path", sorted(AGENT_CONFIG_PATHS))
 @pytest.mark.parametrize("error", ["EROFS (Read-only file system)", "ENOENT (No such file or directory)"])
 def test_every_config_path_is_a_violation_in_the_install_even_when_the_write_failed(path, error):

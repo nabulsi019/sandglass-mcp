@@ -67,6 +67,16 @@ def test_a_hostile_schema_is_an_input_error_within_the_limit(name):
         build_inputs(HOSTILE[name], "", "described")
 
 
+def test_a_min_length_past_the_limit_is_refused_even_if_the_text_could_be_built():
+    # 10**12 (above) is an error on any machine: there isn't that much memory.
+    # This much there is, so only the limit refuses it.
+    length = 2 * inputs.MAX_BUILD_BYTES
+    with pytest.raises(InputError, match="too"):
+        build_inputs(obj(a={"type": "string", "minLength": length}), "", "described")
+    built = build_inputs(obj(a={"type": "string", "minLength": 1000}), "", "described")
+    assert len(built["a"]["value"]) == 1000
+
+
 @pytest.mark.parametrize("depth", ["quick", "deep"])
 @pytest.mark.parametrize("name", ["slow pattern", "fan-out", "allOf is a number", "minItems",
                                   "number too long to print"])

@@ -27,7 +27,8 @@ that wasn't used "not exercised".
 
 How it works (score()):
   guard   judged again with the report's OWN policy, the trace must give exactly
-          what the report says; if not, nothing is scored.
+          what the report says about it (GUARDED); if not, nothing is scored.
+          The rest of the report is taken as it is written.
   pass A  the scored policy. Its violations are what is outside it. If it is
           INCOMPLETE (compare.py can't say, e.g. a connection with no readable
           domain while some domains are allowed), nothing is scored.
@@ -82,6 +83,8 @@ STATE_TEXT = {"used": "used", "tried": "tried, never worked", "not_exercised": "
               "unused": "unused (possibly too loose)"}
 # The report's keys the guard compares. Violations alone aren't enough: two
 # CLEAN runs both have none, but their attempts and probes carry timestamps.
+# Nothing else can be compared: the trace doesn't hold the tools, the calls or
+# the sample files passed in, so an edit there is not noticed (docs/usage.md).
 GUARDED = ("verdict", "violations", "attempted", "probes", "domains", "dns_names", "event_counts")
 
 
@@ -396,13 +399,15 @@ def outside_entries(merged: dict) -> list[dict]:
 def tools_that_worked(report: dict) -> tuple[int, int, list[str]]:
     """(tools that did their work, tools listed, the names of the others).
     "Did its work": it ran (#272), and not only with answers that say error."""
-    calls = report["exercised"]
-    others = []
-    for tool in report["tools"]:
-        one = exercise.exercise({"tools": [tool], "calls": [c for c in calls if c["tool"] == tool["name"]]},
+    calls: dict[str, list] = {}  # once per name: a server can list thousands of tools
+    for call in report["exercised"]:
+        calls.setdefault(call["tool"], []).append(call)
+    worked: dict[str, bool] = {}
+    for name in dict.fromkeys(tool["name"] for tool in report["tools"]):
+        one = exercise.exercise({"tools": [{"name": name}], "calls": calls.get(name, [])},
                                 lambda c: _call_row(c)["status"])
-        if not one["tools"]["ran"] or one["tools_say_error"]:
-            others.append(tool["name"])
+        worked[name] = bool(one["tools"]["ran"]) and not one["tools_say_error"]
+    others = [tool["name"] for tool in report["tools"] if not worked[tool["name"]]]
     return len(report["tools"]) - len(others), len(report["tools"]), others
 
 

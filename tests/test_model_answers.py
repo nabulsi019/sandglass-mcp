@@ -292,7 +292,9 @@ def test_two_normal_rows_of_one_server_are_refused(study):
     ("policy", fenced(POLICY_TEXT.replace("filesystem:", "filesystem:\n  read_allow: [/]")), "invalid", "a key is given twice"),
     ("policy", fenced(POLICY_TEXT + "'name': y\n"), "invalid", "a key is given twice"),
     ("policy", fenced(POLICY_TEXT + "extra: [{b: 1, b: 2}]\n"), "invalid", "a key is given twice"),
-    ("policy", fenced(POLICY_TEXT + "extra: &x [{b: 1}, {b: 2}, *x]\n"), "valid", None),  # holds itself
+    ("policy", fenced(POLICY_TEXT + "extra: &x [{b: 1}, {b: 2}, *x]\n"), "invalid",  # holds itself
+     "aliases (*) and merge keys (<<) can't be used"),
+    ("policy", fenced(POLICY_TEXT + "extra: [{b: 1}, {b: 2}]\n"), "valid", None),
     ("policy", fenced("name: x"), "invalid", "Missing required key 'filesystem'"),
     ("policy", fenced(POLICY_TEXT.replace("/data", "data")), "invalid", "policy path 'data' is relative"),
     ("policy", fenced(POLICY_TEXT.replace("name: x", "name: 2024-13-45")), "invalid", "a value can't be read"),

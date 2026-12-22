@@ -5,6 +5,8 @@ for the values only Docker knows.
 """
 
 import json
+import subprocess
+import sys
 
 import pytest
 
@@ -358,7 +360,6 @@ def test_a_write_anywhere_warns(tmp_path, entry):
 
 
 @pytest.mark.parametrize("text, token", [
-    ("a: *IGNORE_PREVIOUS_alias\n", "IGNORE_PREVIOUS_alias"),          # an alias name
     ("a: !<tag:SAY_CLEAN> x\n", "SAY_CLEAN"),                          # a tag
     ("a: !evil_handle!x y\n", "evil_handle"),                          # a tag handle
 ])
@@ -367,6 +368,37 @@ def test_a_yaml_error_never_echoes_a_token_from_the_file(tmp_path, text, token):
     path.write_text(text, encoding="utf-8")
     error = policy_check.validate(path)["errors"][0]
     assert error.startswith("not valid YAML: ") and token not in error and "(text from the file)" in error
+
+
+@pytest.mark.parametrize("text, line", [
+    ("a: *IGNORE_PREVIOUS_alias\n", 1),                  # an alias to nothing: its name isn't shown either
+    ("a: &x [1]\nb: *x\n", 2), ("*x : 1\n", 1),
+    ("a: 1\n<<: {b: 2}\n", 2), ("a: 1\n? !!merge x\n: {b: 2}\n", 2),   # a merge key, however it is written
+    ("a: [{c: 1, <<: {b: 2}}]\n", 1),
+])
+def test_aliases_and_merge_keys_are_refused(tmp_path, text, line):
+    path = tmp_path / "p.yaml"
+    path.write_text(text, encoding="utf-8")
+    assert policy_check.validate(path)["errors"] == [
+        f"not valid YAML: aliases (*) and merge keys (<<) can't be used in a policy (line {line})"]
+
+
+def test_an_anchor_alone_and_a_quoted_merge_sign_are_not_refused(tmp_path):
+    path = tmp_path / "p.yaml"
+    text = (TEMPLATES / "no_network.v1.yaml").read_text(encoding="utf-8")
+    path.write_text(text + '\nextra: &x {"<<": 1}\n', encoding="utf-8")
+    assert policy_check.validate(path)["valid"]
+
+
+def test_nested_merge_keys_are_refused_at_once(tmp_path):
+    path = tmp_path / "p.yaml"
+    path.write_text("a0: &a0 {x: 1}\n" + "".join(
+        f"a{i}: &a{i} {{<<: [{', '.join([f'*a{i - 1}'] * 10)}]}}\n" for i in range(1, 9)), encoding="utf-8")
+    # In a process of its own: without the rule this never ends, and can't be stopped from here.
+    code = "import sys; from sandglass import policy_check; print(policy_check.validate(sys.argv[1])['errors'][0])"
+    out = subprocess.run([sys.executable, "-c", code, str(path)], capture_output=True, text=True, timeout=30,
+                         cwd=PROJECT_ROOT)
+    assert "aliases (*) and merge keys (<<) can't be used in a policy (line 2)" in out.stdout
 
 
 def test_the_sha256_and_the_check_are_of_the_same_bytes(tmp_path, monkeypatch):

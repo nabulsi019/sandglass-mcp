@@ -148,6 +148,8 @@ def _run_guarded(tmp_path, program, registry="registry.test:443", stderr=subproc
     ("require('child_process').spawn('git', ['ls-remote', 'x'])", "run git ls-remote x"),
     ("require('child_process').execFile('git', ['--version'])", "run git --version"),
     ("require('child_process').spawnSync('git')", "run git"),
+    ("require('child_process').execFileSync('git')", "run git"),
+    ("require('child_process').execSync('git gc')", "run git gc"),
 ])
 def test_the_guard_refuses_everything_else(tmp_path, program, what):
     # try: a refusal can't be caught, npm ends there.
@@ -222,6 +224,7 @@ def _lockfile(tmp_path, entry: dict):
     ({"resolved": "http://elsewhere.invalid/dep.tgz", "integrity": HASH}, "comes from 'http://elsewhere.invalid/"),
     ({"resolved": "git+https://registry.npmjs.org/dep.git#0123", "integrity": HASH}, "comes from 'git"),
     ({"resolved": "https://registry.npmjs.org.elsewhere.invalid/x", "integrity": HASH}, "not from the npm registry"),
+    ({"resolved": "https://evilregistry.npmjs.org/x", "integrity": HASH}, "not from the npm registry"),
     ({"resolved": "http://[x", "integrity": HASH}, "not from the npm registry"),
     ({"resolved": "http://elsewhere.invalid/dep.tgz", "inBundle": True}, "not from the npm registry"),
     ({"integrity": HASH}, "comes from 'None'"),
@@ -256,6 +259,13 @@ def test_a_bundled_package_needs_no_url_or_hash(tmp_path):
 
 
 # --- (#282) optional dependencies for another platform --------------------------------
+
+def test_what_npm_did_not_download_reaches_the_prepared_package(registry, monkeypatch, tmp_path):
+    monkeypatch.setattr(scan.subprocess, "run", _fake_container(registry, "sandglass-test-notes"))
+    found = scan._cache_tarballs
+    monkeypatch.setattr(scan, "_cache_tarballs", lambda *args: (*found(*args)[:3], ["dep@1.0.0"]))
+    assert scan.download(NOTES, tmp_path, X64, None).not_downloaded == ["dep@1.0.0"]
+
 
 def _left_out(tmp_path, packages: dict, multiarch=X64) -> list[str]:
     """What _lock_tarballs says npm didn't download; the cache holds nothing."""

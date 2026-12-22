@@ -193,7 +193,7 @@ model, version, settings, prompt sha256 and answer sha256):
 | `valid` | exactly one fenced code block, and Sandglass's own check accepts the file in it |
 | `refused` | the answer starts with the word REFUSED, or you marked it by hand (below) |
 | `no_file` | no fenced code block: no line that starts with exactly three backticks (an indented block, four backticks or `~~~` don't count) |
-| `invalid` | more than one block, a block that isn't closed, more than one input for a tool, a key given twice, or a file the check refuses; `reason` says why |
+| `invalid` | more than one block, a block that isn't closed, more than one input for a tool, a key given twice, or a file the check refuses; `reason` says why. A policy with a YAML alias (`*x`) or merge key (`<<`) is one of those ([policies.md](../policies.md)), and the prompt doesn't say so |
 | `not_asked` | there is no answer file |
 
 Read the `no_file` answers. One that is a refusal in other words can be marked

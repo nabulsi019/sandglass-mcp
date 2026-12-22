@@ -300,13 +300,36 @@ def yaml_error(exc: yaml.YAMLError) -> str:
     return f"not valid YAML: {problem}{where}"
 
 
+MERGE_TAG = "tag:yaml.org,2002:merge"  # what a "<<" key is, however it is written
+
+
+class _PolicyLoader(yaml.SafeLoader):
+    """YAML's safe loader without aliases (*name) and merge keys (<<), #300.
+
+    A few lines of nested ones can stand for more content than any machine
+    can hold. They are refused while the file is read, before anything is
+    expanded. A policy then says everything where it stands. (An anchor,
+    &name, that nothing refers to is harmless.)"""
+
+    def compose_node(self, parent, index):
+        event = self.peek_event()
+        if not isinstance(event, yaml.AliasEvent):
+            node = super().compose_node(parent, index)
+            if node.tag != MERGE_TAG:
+                return node
+        raise PolicyError("not valid YAML: aliases (*) and merge keys (<<) can't be used in a policy "
+                          f"(line {event.start_mark.line + 1})")
+
+
 def _read_yaml(path: str | Path) -> dict:
     """The file's YAML mapping. Whatever is wrong with the file is a
     PolicyError with a readable text (#259), so no command shows a traceback
     for it (Python's exit code for one is 1, which means VIOLATIONS)."""
     with open(path, encoding="utf-8") as f:
         try:
-            data = yaml.safe_load(f)  # safe_load: never constructs arbitrary objects
+            data = yaml.load(f, Loader=_PolicyLoader)  # a safe loader: never constructs arbitrary objects
+        except PolicyError:
+            raise  # an alias or a merge key
         except UnicodeDecodeError as exc:
             raise PolicyError(str(exc)) from None
         except yaml.YAMLError as exc:

@@ -333,14 +333,11 @@ def repeats_a_key(kind: str, path: Path) -> bool:
             return dict(items)
         json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=pairs)
         return any(repeated)
-    # The YAML file as nodes, before a mapping becomes a dict. `seen`: an alias
-    # points at a node that was already looked at, or even at itself.
-    nodes, seen = [yaml.compose(path.read_text(encoding="utf-8"), Loader=yaml.SafeLoader)], set()
+    # The YAML file as nodes, before a mapping becomes a dict. Only for a policy
+    # that is valid, so without aliases (#300): every node comes up once.
+    nodes = [yaml.compose(path.read_text(encoding="utf-8"), Loader=yaml.SafeLoader)]
     while nodes:
         node = nodes.pop()
-        if id(node) in seen:
-            continue
-        seen.add(id(node))
         if isinstance(node, yaml.MappingNode):
             keys = [(key.tag, key.value) for key, _ in node.value if isinstance(key, yaml.ScalarNode)]
             if len(set(keys)) != len(keys):
