@@ -45,8 +45,9 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from sandglass import __version__, client, exercise, sandbox, scan, score
+from sandglass import __version__, client, exercise, policy_score, sandbox, scan, score
 from sandglass.compare import COVERAGE_KEYS, COVERAGE_STATUSES, PHASES
+from sandglass.diff import terminal
 from sandglass.inputs import DEFAULT_MODE, MODES
 from sandglass.policy import PolicyError, check_scan_paths
 # violation_type, VIOLATION_TYPES and LINK_REASON moved to score.py (#209);
@@ -56,7 +57,7 @@ from sandglass.score import LINK_REASON, VIOLATION_TYPES, violation_type  # noqa
 # The dataset's row format. #209 made it 2: `score` is filled in and
 # `score_formula` is a new field (and CSV column). #264 made it 3: which image
 # ran the scan (`image_digest`, `image_kind`) and `retries`; #272 added
-# `exercise` to it. Rows of every
+# `exercise` and #273 `policy_score` to it. Rows of every
 # version can be read, so no file has to be migrated: a schema-1 row keeps
 # score null, and a row before schema 3 has no image recorded.
 # A new score formula means a new schema too.
@@ -75,7 +76,7 @@ ROW_FIELDS = (
     "domains", "domains_not_allowed", "dns_names", "programs", "install_programs",
     "coverage", "stability", "observation_events", "durations", "environment",
     "sandglass_version", "scanned_at", "report", "score", "score_formula",
-    "image_digest", "image_kind", "retries", "exercise",
+    "image_digest", "image_kind", "retries", "exercise", "policy_score",
 )
 # (#264) What makes two scans the same scan, for resuming: the last two are the
 # "build" that made the row (build_label).
@@ -94,6 +95,7 @@ DICT_FIELDS = {
     "durations": DURATION_FIELDS,
     "environment": ENVIRONMENT_FIELDS,
     "exercise": exercise.ROW_NUMBERS,
+    "policy_score": policy_score.NUMBERS,
 }
 # The CSV's columns: a dict field becomes one column per sub-key ("coverage.ran").
 CSV_COLUMNS = tuple(f"{field}.{key}" if field in DICT_FIELDS else field
@@ -291,11 +293,12 @@ def _programs(report: dict, install: bool) -> list[str]:
 
 
 def row_from_report(report: dict, spec: str, policy_path: Path, policy_sha: str, host: dict,
-                    image: dict, retries: int = 0) -> dict:
+                    image: dict, retries: int = 0, scored: dict | None = None) -> dict:
     """One dataset row (ROW_FIELDS, in order) from one scan report.
 
     `image` is sandbox.image_identity()'s answer, `retries` how many rows the
-    key already has. The rest only reads the report: the verdict and every
+    key already has, `scored` own_policy_score()'s numbers (#273). The rest
+    only reads the report: the verdict and every
     count are the report's own.
     Keys an older report lacks (environment, stability, observation) are null.
     """
@@ -355,8 +358,26 @@ def row_from_report(report: dict, spec: str, policy_path: Path, policy_sha: str,
         "retries": retries,
         # (#272) How many tools and calls ran, needed setup, rejected the input...
         "exercise": exercise.row_numbers(report),
+        "policy_score": scored,  # (#273) null if it couldn't be scored, e.g. INCOMPLETE
     }
     return {field: row[field] for field in ROW_FIELDS}
+
+
+def own_policy_score(policy: Path, sha: str, report: dict) -> dict | None:
+    """(#273) The numbers of the row's own policy against its own report
+    (policy_score.NUMBERS), or None. Never stops the batch: the scan is done
+    and its row is written either way."""
+    if report["verdict"] == "INCOMPLETE":
+        return None  # never scored; no note, the row says INCOMPLETE
+    try:
+        line = policy_score.score(policy, client.report_path(report))
+        problem = line["error"] or (None if line["policy_sha256"] == sha else "the policy file changed during the scan")
+    except Exception as exc:  # e.g. the report file is gone
+        problem = type(exc).__name__
+    if problem:
+        print(f"note: no policy score for this row: {terminal(problem)}", file=sys.stderr)
+        return None
+    return line["numbers"]
 
 
 # ---------------------------------------------------------------------------
@@ -413,7 +434,8 @@ def run_batch(rows: list[BatchRow], dataset: Path, registry_dir: Path | None = N
                     written, client.EXIT_CODES["INCOMPLETE"],
                     hint="this is not a resume: with the new image, the same command scans every row again")
             new = row_from_report(report, str(row.spec), row.policy, sha, host, image,
-                                  retries=latest["retries"] + 1 if latest else 0)
+                                  retries=latest["retries"] + 1 if latest else 0,
+                                  scored=own_policy_score(row.policy, sha, report))
             append_row(dataset, new)
             done[key] = new
             written += 1

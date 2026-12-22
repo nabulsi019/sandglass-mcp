@@ -649,7 +649,8 @@ def run_sandboxed(server_script: Path, policy_path: Path, server_args: list[str]
     }
     return _trace_and_report(server, timestamp, command, args, policy, runtime, multiarch,
                              path_mapping, durations, setup=setup, server_env=server_env, depth=depth,
-                             pdf=pdf, proposed=proposed, proposed_args=proposed_args, claims=claims)
+                             pdf=pdf, proposed=proposed, proposed_args=proposed_args, claims=claims,
+                             server_path=str(sandbox.to_container_path(server_script)))
 
 
 def _trace_and_report(server: str, timestamp: str, command: str, args: list[str], policy: Policy,
@@ -659,7 +660,7 @@ def _trace_and_report(server: str, timestamp: str, command: str, args: list[str]
                       server_env: dict | None = None, depth: str = DEFAULT_DEPTH,
                       pdf: bool = False, checked_policy: dict | None = None,
                       proposed: dict | None = None, proposed_args: list[str] | None = None,
-                      claims: dict | None = None) -> dict:
+                      claims: dict | None = None, server_path: str | None = None) -> dict:
     """Run the docker command under strace, compare, write and return the report.
 
     Shared by fixture mode (run_sandboxed) and scan mode (run_scan). The
@@ -676,6 +677,8 @@ def _trace_and_report(server: str, timestamp: str, command: str, args: list[str]
     made after the normal run(s) and reported only under "outside_input".
     `claims` (#207): loaded claims, compared with what the run did after the
     verdict is final, reported only under "outside_input".
+    `server_path` (fixture mode, #273): the server's path in the container,
+    for `sandglass policy-score` (a scan has its package's entry point).
     """
     if setup:
         print(f"Server setup: {setup_line(setup)}")
@@ -719,6 +722,8 @@ def _trace_and_report(server: str, timestamp: str, command: str, args: list[str]
         report = build_report(server, timestamp, policy, session, result, trace_file,
                               path_mapping, _baseline(policy, runtime, multiarch), package, setup, depth,
                               environment=env_record, policy_check=checked_policy)
+        if server_path is not None:
+            report["server_path"] = server_path
         if claims is not None:
             # (#207) Only after the verdict is final: claims never change it.
             # Run 2's own result too, for its programs and files.
@@ -1347,6 +1352,10 @@ def main() -> None:
     if sys.argv[1:2] == ["validate-policy"]:
         validate_policy_main(sys.argv[2:])  # sandglass validate-policy <file> (#220)
         return
+    if sys.argv[1:2] == ["policy-score"]:
+        from sandglass import policy_score  # imported here: policy_score imports this module
+        policy_score.policy_score_main(sys.argv[2:])  # sandglass policy-score <policy> <report> (#273)
+        return
     if sys.argv[1:2] == ["serve"]:
         from sandglass import serve  # imported here: serve imports this module
         serve.serve_main(sys.argv[2:])  # sandglass serve: an MCP server over stdio (#53)
@@ -1359,6 +1368,7 @@ def main() -> None:
                                                  "(To scan a published package: sandglass scan -h; "
                                                  "to compare two versions: sandglass diff -h; "
                                                  "to check a policy: sandglass validate-policy -h; "
+                                                 "to compare one with a finished run: sandglass policy-score -h; "
                                                  "to run Sandglass as an MCP server: sandglass serve -h; "
                                                  "to scan a list into a dataset: sandglass batch -h) "
                                                  "With --sandbox, exit code: 0 CLEAN, 1 VIOLATIONS, "

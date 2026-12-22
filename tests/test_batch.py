@@ -439,7 +439,8 @@ def test_schema_3_fields_are_pinned():
         "domains", "domains_not_allowed", "dns_names", "programs", "install_programs",
         "coverage", "stability", "observation_events", "durations", "environment",
         "sandglass_version", "scanned_at", "report", "score", "score_formula",
-        "image_digest", "image_kind", "retries", "exercise")
+        "image_digest", "image_kind", "retries", "exercise",
+        "policy_score")
 
 
 # --- the dataset file ----------------------------------------------------------------

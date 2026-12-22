@@ -185,6 +185,7 @@ from before #272 don't have that: "not recorded", never 0.
 | `verdict_mix.csv` | per policy and depth: CLEAN (exercised), CLEAN (little or nothing exercised), VIOLATIONS, INCOMPLETE, total |
 | `exercise.csv` | per policy and depth, complete rows only: CLEAN and VIOLATIONS rows by exercise level, how many CLEAN (exercised) rows would drop without error answers, rows with no `exercise` field, and the tools of all rows by class |
 | `behaviour_vs_policy.csv` | per policy and depth: rows, INCOMPLETE rows left out, rows with violations, violations of each type and in each phase |
+| `policy_score.csv` | per policy and depth, complete rows only: each row's own policy against its own run (#273, [usage.md](../usage.md#scoring-a-policy-against-a-run)), added up: entries outside the policy by type, allowances used, tried, not exercised and unused, warnings; with the rows that were exercised, scored, not scored and from before #273. Empty sums mean no row was scored, never 0 |
 | `quick_vs_deep.csv` | every (package, policy, inputs) with a complete scan at both depths: both verdicts, violation totals, tools not called and scores, `deep_only_types` (types 0 in quick and more in deep), the deep run's stability and observation events, both exercise levels |
 | `coverage.csv` | per row: the coverage counts and `share_ran` (ran / total, 2 decimals; empty with no coverage or no tool) |
 | `rows.csv` | per row: category, verdict, exercise level, violations, the behaviour flags (1 or 0), score, retries, report path |
