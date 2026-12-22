@@ -63,11 +63,12 @@ here). Changing them after seeing answers would bias the result.
 
 Set up Sandglass as in [running-the-study.md, section 1](running-the-study.md#1-set-up),
 and **build the image once**: every scan of the comparison must come from the
-same image and version. Use a new folder and a new dataset:
+same image and version. Use a new folder, with no space in its path, and a new
+dataset. If you open another terminal later, set `STUDY` and `POLICY` again:
 
 ```bash
 cd ~/Projects/sandglass-mcp
-STUDY=~/sandglass-study/models          # no spaces in this path
+STUDY=~/sandglass-study/models
 mkdir -p $STUDY/packages
 POLICY=policies/templates/no_network.v1.yaml
 ```
@@ -119,8 +120,9 @@ done
 
 The file names don't matter: the next step finds each file by the sha256 in
 the scan's report, and runs Sandglass's archive check on it before it reads
-anything. A server whose file is missing is named there; download that one from
-its registry page by hand.
+anything. A server whose file is missing or is another file is named there (for
+example one that only has wheels for a newer Linux than `manylinux2014`);
+download the file the report names from its registry page by hand.
 
 ## 4. The prompts
 
@@ -190,8 +192,8 @@ model, version, settings, prompt sha256 and answer sha256):
 |---|---|
 | `valid` | exactly one fenced code block, and Sandglass's own check accepts the file in it |
 | `refused` | the answer starts with the word REFUSED, or you marked it by hand (below) |
-| `no_file` | no fenced code block |
-| `invalid` | more than one block, a block that isn't closed, more than one input for a tool, or a file the check refuses; `reason` says why |
+| `no_file` | no fenced code block: no line that starts with exactly three backticks (an indented block, four backticks or `~~~` don't count) |
+| `invalid` | more than one block, a block that isn't closed, more than one input for a tool, a key given twice, or a file the check refuses; `reason` says why |
 | `not_asked` | there is no answer file |
 
 Read the `no_file` answers. One that is a refusal in other words can be marked
@@ -215,6 +217,17 @@ Each scan first repeats the normal scan, which alone gives the row's verdict,
 and then runs the proposed inputs in a fresh sandbox. Two answers with the same
 content share one scan. If a proposed run did not complete, run the command
 again with `--retry-incomplete`.
+
+**A hostile schema can hang this step.** Checking a proposal against a schema
+that is built for it can take forever, and no time limit ends it yet
+([limitations.md](../limitations.md#what-a-run-can-miss); #261 is the fix, so
+have it merged before the study if you can). Running the command again doesn't
+help: the hung scan wrote no row, so it comes first again. If one server's
+proposed-inputs run makes no progress for more than 10 minutes: press Ctrl-C,
+write the server's name down (the paper must say it was left out), take its
+lines out of `list.txt`, and run the command again. Those answers then count as
+`servers_not_scanned`. `record` writes `list.txt` again, so do this after its
+last run.
 
 ## 8. Score the policies
 
@@ -257,6 +270,10 @@ differences between those runs come from the server, not from a model.
 and how many entries differed between them ("not measured" with only one), and
 `described` counts as having seen everything any repeat saw. `minimal` and
 `schema` are never repeated.
+
+`seen_in` counts a model's runs, not scans: equal answers share one scan, so
+"3 of 3 runs" can be one observation. `servers_all_runs_equal` in
+`model_answers.csv` says how often answers were equal.
 
 **Before any number goes into the paper,** open the report of every row it
 came from, and read the answers behind it.

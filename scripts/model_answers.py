@@ -20,9 +20,9 @@ and then one text member is read, with a limit. Nothing is unpacked or run.
   not_asked  there is no answer file
   refused    it starts with the word REFUSED (the prompt asks for that), or it
              has no file in it and refusals.csv names it (refused_by: "hand")
-  no_file    no fenced code block
-  invalid    more than one block, a block that isn't closed, or a file that
-             Sandglass's own check refuses (`reason` says why)
+  no_file    no fenced code block (no line that starts with exactly ```)
+  invalid    more than one block, a block that isn't closed, a key given twice,
+             or a file that Sandglass's own check refuses (`reason` says why)
   valid      exactly one block, and Sandglass accepts the file in it
 
 An answer is never changed: the block's text is used exactly as it is, nothing
@@ -56,6 +56,8 @@ import zipfile
 from dataclasses import asdict
 from pathlib import Path
 
+import yaml
+
 from sandglass import PROJECT_ROOT, batch, client, inputs, policy_check, scan
 from sandglass.text import terminal
 
@@ -70,6 +72,8 @@ MAX_ANSWER_BYTES = 256 * 1024
 MODEL_FIELDS = {"model": str, "version": str, "settings": dict, "asked_on": str}
 LABEL_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,60}")
 OUTCOMES = ("valid", "refused", "no_file", "invalid", "not_asked")
+# Characters some programs show as a new line, which JSON may hold as they are.
+LINE_BREAKS = {ord(char): json.dumps(char)[1:-1] for char in "\x85\u2028\u2029"}
 NO_README = "(This package has no README.)"
 
 
@@ -195,7 +199,7 @@ def tool_lines(tools_file: Path) -> tuple[str, dict]:
         raise NoPrompt("the scan's tools.json is missing or can't be read") from None
     no_schema = sum(tool["input_schema"] is None for tool in shown["tools"])
     left_out = listed["tools_left_out"] + shown["tools_left_out"]
-    lines = [json.dumps(tool, ensure_ascii=False) for tool in shown["tools"]]
+    lines = [json.dumps(tool, ensure_ascii=False).translate(LINE_BREAKS) for tool in shown["tools"]]
     if left_out:
         lines.append(f"({left_out} more tools are not shown: the list is too long.)")
     return "\n".join(lines), {"tools": len(shown["tools"]), "schemas_left_out": no_schema, "tools_left_out": left_out}
@@ -313,6 +317,39 @@ def policy_content(path: Path) -> str:
     return sha256(json.dumps(rules, sort_keys=True).encode())
 
 
+REPEATED_KEY = "a key is given twice"
+
+
+def repeats_a_key(kind: str, path: Path) -> bool:
+    """Is a key given twice in one object of the file? JSON and YAML readers
+    keep only the last one without a word, so part of the answer would be
+    dropped and nobody would know. Only for a file Sandglass has already read."""
+    if kind == "inputs":
+        repeated = []
+
+        def pairs(items: list[tuple]) -> dict:
+            repeated.append(len(dict(items)) != len(items))
+            return dict(items)
+        json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=pairs)
+        return any(repeated)
+    # The YAML file as nodes, before a mapping becomes a dict. `seen`: an alias
+    # points at a node that was already looked at, or even at itself.
+    nodes, seen = [yaml.compose(path.read_text(encoding="utf-8"), Loader=yaml.SafeLoader)], set()
+    while nodes:
+        node = nodes.pop()
+        if id(node) in seen:
+            continue
+        seen.add(id(node))
+        if isinstance(node, yaml.MappingNode):
+            keys = [(key.tag, key.value) for key, _ in node.value if isinstance(key, yaml.ScalarNode)]
+            if len(set(keys)) != len(keys):
+                return True
+            nodes += [part for pair in node.value for part in pair]
+        elif isinstance(node, yaml.SequenceNode):
+            nodes += node.value
+    return False
+
+
 def check_file(kind: str, path: Path) -> tuple[str | None, str | None]:
     """(why Sandglass refuses the file or None, the sha256 of its content).
     Two answers are equal when their contents are, however they are written:
@@ -325,10 +362,14 @@ def check_file(kind: str, path: Path) -> tuple[str | None, str | None]:
             return str(exc), None
         if any(len(calls) > 1 for calls in proposals["tools"].values()):
             return "more than one input for a tool", None
+        if repeats_a_key(kind, path):
+            return REPEATED_KEY, None
         return None, proposals["sha256"]
     checked = policy_check.validate(path)
     if not checked["valid"]:
         return terminal(checked["errors"][0].replace(str(path), "the policy"))[:300], None
+    if repeats_a_key(kind, path):
+        return REPEATED_KEY, None
     return None, policy_content(path)
 
 
