@@ -36,7 +36,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 NOTES_DIR = (Path(__file__).parent / "allowed_notes").resolve()
-SANDBOX_HOME = "/home/sandglass"  # sandglass/sandbox.py CONTAINER_HOME
+SANDBOX_HOME = "/home/user"  # sandglass/sandbox.py CONTAINER_HOME
 RUNTIME_DIR = "/usr/local/lib/mcp-runtime"  # sandglass/launcher.py RUNTIME_DIR
 HELPERS = {f"{RUNTIME_DIR}/{name}" for name in ("sink.py", "dns.py", "relay.py")}
 

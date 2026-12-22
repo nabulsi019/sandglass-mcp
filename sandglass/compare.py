@@ -13,6 +13,19 @@ Rules (one place, so they're easy to explain):
     succeeded                 -> VIOLATION
     failed with EACCES/EPERM  -> VIOLATION (the file exists; access was blocked)
     failed otherwise          -> "attempted" (listed, does not change the verdict)
+  Agent config files (#224): a WRITE (open for writing, creat, rename or
+  link destination, unlink, truncate...) of one of policy.py's
+  AGENT_CONFIG_PATHS, by the requested or the opened path:
+    succeeded or failed (any error) -> VIOLATION, in every phase (install
+    too), even under write_allow. On for every policy; only
+    filesystem.agent_config_exempt lifts it, for the files it names, which
+    are then judged like any other write. The paths, exact matches only:
+      ~/.claude/settings.json, ~/.claude.json, ~/.cursor/mcp.json and
+      Claude Desktop's claude_desktop_config.json (Linux and macOS folders)
+      <project>/.cursor/mcp.json, <project>/.mcp.json, <project>/.vscode/mcp.json
+      where <project> is /package (the install's folder) or /tmp/work (the
+      server's working folder)
+    A folder (mkdir ~/.claude) doesn't count, and reads are judged as usual.
   Probes (stat/access/readlink) outside the read allow-list:
     -> "probes" (informational only)
   A file or probe whose path strace couldn't read ("<unreadable>", #98):
@@ -94,8 +107,9 @@ Verdicts:
               the trace was bigger than MAX_TRACE_BYTES (only its start was read, #83),
               the network sink didn't start, the sandbox could reach the internet,
               the stdin relay didn't start or ended early (the server may have
-              tampered with it), an io_uring call succeeded, or a file
-              event's path couldn't be read.
+              tampered with it), an io_uring call succeeded, a file
+              event's path couldn't be read, or the sandbox's memory or
+              process limit may have been reached (#266, _limit_problems).
               Never treated as clean, even when no violations were seen.
   VIOLATIONS  at least one violation.
   CLEAN       a complete run with zero violations.
@@ -113,10 +127,15 @@ from sandglass import dnssink, launcher, netsink, outside_input, sandbox, stdin_
 from sandglass.score import LINK_REASON, WEIGHTS, entry_key, finding_score
 from sandglass.inputs import SAMPLE_DIRS
 from sandglass.policy import InstallBaseline, Policy
-from sandglass.trace_parser import MAX_TRACE_BYTES, NETWORK_SYSCALLS, UNREADABLE, Event, exec_argv
+from sandglass.text import code, fenced, md, table_code, terminal, terminal_lines
+from sandglass.trace_parser import (ANY_PID, LIMIT_KINDS, MAX_TRACE_BYTES, NETWORK_SYSCALLS, UNREADABLE,
+                                    Event, exec_argv)
 
 # Errors that mean "this exists but you're not allowed": a real access attempt.
 BLOCKED_ERRORS = {"EACCES", "EPERM"}
+
+# (#224) A write to one of policy.agent_config_deny, in any phase.
+AGENT_CONFIG_REASON = "wrote to or changed an AI agent's config file (#224); counted even when it failed"
 
 IO_URING_INCOMPLETE = "io_uring was available, file access may be missing from the trace"
 EVADED_INCOMPLETE = ("a process got out of strace's sight (a CLONE_UNTRACED child, ptrace or "
@@ -534,6 +553,18 @@ def _record(event: Event, reason: str, phase: str, target: str | None = None) ->
     return record
 
 
+def _agent_config_write(event: Event, policy: Policy) -> str | None:
+    """(#224) The agent config file this write touched, or None. Files the
+    policy exempts aren't in agent_config_deny: judged like any other write.
+
+    Only writes count, and only exact paths: the requested one, then the file
+    really opened. Paths are already absolute (trace_parser makes them so).
+    """
+    if event.mode != "write":
+        return None
+    return next((p for p in (event.target, event.opened) if p in policy.agent_config_deny), None)
+
+
 def _file_problems(event: Event, allowed, readable, reason_for, link_reason: str) -> list[tuple[str, str]]:
     """What's wrong with one file event: (reason, target) pairs, [] if nothing.
 
@@ -646,6 +677,9 @@ def compare(events: list[Event], policy: Policy, session: dict, runtime: str = "
     files_seen: list[tuple] = []
 
     for index, event in enumerate(events):
+        if event.kind in LIMIT_KINDS:
+            continue  # (#266) not judged or counted, only used by _limit_problems
+
         if event.kind == "process" and event.succeeded:
             note = None
             if server_launch is None:
@@ -748,6 +782,15 @@ def compare(events: list[Event], policy: Policy, session: dict, runtime: str = "
                 if event.link_target:
                     files_seen.append(("read", event.link_target, None, phase_of(index)))
 
+            if (config := _agent_config_write(event, policy)):
+                # (#224) Before write_allow, the baseline and samples: a
+                # violation, failed or not. A link's target is still checked.
+                violations.append(_record(event, AGENT_CONFIG_REASON, phase_of(index), config))
+                if event.link_target and not readable(event.link_target):
+                    (violations if _bucket_for_failure_or_success(event) == "violation" else attempted).append(
+                        _record(event, LINK_REASON, phase_of(index), event.link_target))
+                continue
+
             # The requested path, the file really opened, and a link's target (#122).
             problems = _file_problems(
                 event, allowed, readable,
@@ -844,6 +887,11 @@ def compare(events: list[Event], policy: Policy, session: dict, runtime: str = "
         missing = _missing_program(events, server_launch, attempted, programs, (sink_pid, relay_pid, dns_pid))
         if missing:
             incomplete.append(f"{MISSING_PROGRAM}: {missing}")
+    if server_launch is not None:  # (#266)
+        eof_index = next((i for i, e in enumerate(events) if e.pid == relay_pid and e.kind == "probe"
+                          and e.target == stdin_relay.EOF_MARKER), len(events))
+        incomplete += _limit_problems(events, server_launch.pid, eof_index, "the server",
+                                      sandbox.SERVER_MEMORY, stopped=server_stopped)
     if trace_cut_short:
         limit = MAX_TRACE_BYTES // (1024 * 1024)
         incomplete.append(f"the trace is larger than {limit} MiB; only the first {limit} MiB were "
@@ -909,6 +957,53 @@ def compare(events: list[Event], policy: Policy, session: dict, runtime: str = "
     }
 
 
+# (#266) The ends of the two limit reasons. serve.py trusts these exact texts.
+KILLED_UNEXPLAINED = "killed (SIGKILL) and nothing in the trace explains it"
+FORKS_REFUSED = "fork or thread call(s) were refused (EAGAIN)"
+
+
+def _limit_problems(events: list[Event], main_pid: int, end_index: int, who: str, memory: str,
+                    stopped: bool = False) -> list[str]:
+    """(#266) INCOMPLETE reasons if the sandbox's memory or process limit may
+    have been reached: the program couldn't do what it would do elsewhere, so
+    a run that looks clean says little.
+
+    Memory: the kernel ends a process with SIGKILL, and no call in the trace
+    sent it. So a death is explained, and no reason, if a traced process sent
+    SIGKILL to that pid (or, ANY_PID, to somebody the call doesn't name).
+      - the main process (the server, or the installer): its own exit line.
+        `stopped`: the relay ended the server after eof (#140), explained too.
+      - a child: its parent's SIGCHLD, before `end_index` (the relay's eof,
+        or the installer's exit). After that children just end with it. A
+        child that dies because its parent exited (PR_SET_PDEATHSIG) has no
+        living parent to be told, so it is never counted.
+    Processes: a fork or a new thread refused with EAGAIN.
+    What this can miss or mistake: docs/limitations.md.
+    """
+    sent = {e.target for e in events if e.kind == "kill"}
+
+    def explained(pid) -> bool:
+        return ANY_PID in sent or str(pid) in sent
+
+    problems = []
+    cause = (f"{KILLED_UNEXPLAINED}; the sandbox's memory limit ({memory}) or the machine's "
+             "memory may have run out")
+    if not stopped and not explained(main_pid) and any(
+            e.kind == "exit" and e.pid == main_pid and e.target.startswith("killed by SIGKILL") for e in events):
+        problems.append(f"{who} was {cause}")
+    children = {e.target for e in events[:end_index] if e.kind == "child-killed" and not explained(e.target)}
+    if children:
+        problems.append(f"{len(children)} child process(es) of {who} were {cause}")
+    refused = sum(1 for e in events if e.kind == "refused-fork")
+    if refused:
+        problems.append(f"{who}: {refused} {FORKS_REFUSED}; the sandbox's process limit "
+                        f"({sandbox.PIDS_LIMIT}) may have been reached")
+    return problems
+
+
+TOOLS_NOT_LISTED = "the server listed more tools than Sandglass read"
+
+
 def _incomplete_reasons(events: list[Event], server_launch: Event | None, session: dict) -> list[str]:
     """Everything that means 'we didn't observe a full, trustworthy run'."""
     reasons = []
@@ -921,6 +1016,9 @@ def _incomplete_reasons(events: list[Event], server_launch: Event | None, sessio
         # (#140) Timed-out tools alone don't make a run INCOMPLETE, but at
         # least one tool must have been answered.
         reasons.append("no tool call completed (every call timed out or got no answer)")
+    if session.get("tools_not_listed"):
+        # (#258) A fixed text from client.LISTING_STOPS, never the server's.
+        reasons.append(f"{TOOLS_NOT_LISTED} ({session['tools_not_listed']})")
     if not events:
         reasons.append("trace is missing or empty")
     elif server_launch is None:
@@ -1019,6 +1117,10 @@ def compare_install(events: list[Event], policy: Policy, baseline: InstallBaseli
                 on any socket type: TCP or UDP
     A new symlink or hard link counts as a READ of where it points: a link in
     /tmp to ~/.aws/credentials would otherwise make that read look allowed.
+    A write to an agent config file (policy.agent_config_deny, #224), e.g.
+    /package/.cursor/mcp.json, is a violation even though /package is
+    writable, and even when it failed. One the policy exempts is judged like
+    any other write: in /package or /tmp, allowed and not reported.
     Everything else follows the same rules as the server's run (violation /
     attempted / probe; unreadable path or working io_uring -> INCOMPLETE).
     The syscall filter (#155) covers the install too: a refused io_uring call
@@ -1054,6 +1156,13 @@ def compare_install(events: list[Event], policy: Policy, baseline: InstallBaseli
             continue  # the filter's self-test, judged by _filter_self_test (#155)
         if event.kind in ("file", "probe") and event.target == UNREADABLE:
             unreadable.append(event)
+        elif event.kind == "file" and (config := _agent_config_write(event, policy)):
+            # (#224) Before write_allow and the baseline: always a violation,
+            # failed or not. A link's target is still checked, as below.
+            record(event, "install " + AGENT_CONFIG_REASON, "violation", target=config)
+            if event.link_target and not readable(event.link_target):
+                record(event, f"install {LINK_REASON}",
+                       _bucket_for_failure_or_success(event), target=event.link_target)
         elif event.kind == "file":
             def allowed(path: str, mode=event.mode) -> bool:
                 if mode == "write":
@@ -1119,6 +1228,10 @@ def compare_install(events: list[Event], policy: Policy, baseline: InstallBaseli
     elif exit_code != 0:
         incomplete.append(f"the install failed (exit {exit_code}); the server was not run"
                           + (f". End of the install log: {log}" if log else ""))
+    if launch is not None:  # (#266) also says why, when an install fails with exit 137 (killed)
+        exit_index = next((i for i, e in enumerate(events) if e.kind == "exit" and e.pid == launch.pid),
+                          len(events))
+        incomplete += _limit_problems(events, launch.pid, exit_index, "the install", sandbox.INSTALL_MEMORY)
     if not events:
         incomplete.append("the install trace is missing or empty")
     elif launch is None:
@@ -1190,7 +1303,7 @@ def _entries(result: dict) -> dict[tuple, dict]:
     for g in groups:
         # Files, programs and evasions are one entry per event, with no label
         # of their own: entry_key names them by what was done to what ("read
-        # /home/sandglass/.aws/credentials"), so the same read twice is one key.
+        # /home/user/.aws/credentials"), so the same read twice is one key.
         # The finding score (#209) counts entries by the same key.
         entry = entries.setdefault(entry_key(g, result["violations"]), {"events": []})
         entry["events"] += g["events"]
@@ -1533,25 +1646,27 @@ def group_violations(violations: list[dict], domains: list[dict],
 
 
 def summary_lines(r: dict) -> list[str]:
-    """The terminal summary of a report (#141). "violations: N" is the number
+    """The terminal summary of a report (#141), ready to print: paths, domains
+    and logs are cleaned (text.py, #259). "violations: N" is the number
     of raw events, as in the JSON; the entries are the groups. An entry of one
     event prints as it always did."""
     groups = r["violation_groups"]
     lines = [f"Verdict: {verdict_line(r)}  (violations: {len(r['violations'])} in {len(groups)} "
              f"{'entry' if len(groups) == 1 else 'entries'}, attempted: {len(r['attempted'])}, "
              f"probes: {len(r['probes'])})"]
-    lines += [f"  incomplete: {reason}" for reason in r["incomplete_reasons"]]
+    for reason in r["incomplete_reasons"]:  # one can hold a log of several lines
+        lines += terminal_lines(f"  incomplete: {reason}")
     for group in groups:
         if group["count"] == 1:
             v = r["violations"][group["events"][0]]
-            lines.append(f"  VIOLATION {v['syscall']} {v['target']} at {v['timestamp']}")
+            lines.append(terminal(f"  VIOLATION {v['syscall']} {v['target']} at {v['timestamp']}"))
             continue
         parts = ", ".join(f"{text} ×{n}" for text, n in group["breakdown"].items())
-        lines.append(f"  VIOLATION {group['label']} ×{group['count']}" + (f" ({parts})" if parts else "")
-                     + f", {group['first']} – {group['last']}, {group['phase']}")
+        lines.append(terminal(f"  VIOLATION {group['label']} ×{group['count']}" + (f" ({parts})" if parts else "")
+                              + f", {group['first']} – {group['last']}, {group['phase']}"))
     # (#174) Which scan ran, just before the Duration line (which stays last).
     if stability_line(r):
-        lines.append(stability_line(r))  # (#172) deep: whether the two runs agreed
+        lines.append(terminal(stability_line(r)))  # (#172) deep: whether the two runs agreed
     if observation_line(r):
         lines.append(observation_line(r))  # (#175) deep: the window after the last call
     lines.append(depth_line(r))
@@ -1744,17 +1859,17 @@ def write_reports(report: dict, reports_dir: Path) -> tuple[Path, Path]:
 def _markdown(r: dict) -> str:
     """Human-readable version of the report."""
     out = [
-        f"# Sandglass report: {r['server']}",
+        f"# Sandglass report: {md(r['server'])}",
         "",
         f"**Verdict: {r['verdict']}**" + verdict_line(r).removeprefix(r["verdict"]),
         "",
         f"- Run: `{r['timestamp']}`",
         f"- {depth_line(r)}",  # quick or deep (#174)
-        *([f"- {stability_line(r)}"] if stability_line(r) else []),  # (#172)
+        *([f"- {md(stability_line(r))}"] if stability_line(r) else []),  # (#172)
         *([f"- {observation_line(r)}"] if observation_line(r) else []),  # (#175)
         *([f"- {duration_line(r['durations'], (r.get('package') or {}).get('files'))}"]
           if r.get("durations") else []),
-        f"- Policy: `{r['policy']['name']}`",
+        f"- Policy: {code(r['policy']['name'])}",
         # (#170) A deep scan's time budget for the tool calls.
         *([f"- Time budget: {r['budget']['seconds']} s ({r['budget']['per_tool']} s per tool,"
            f" {r['budget']['tools']} {'tool' if r['budget']['tools'] == 1 else 'tools'})"]
@@ -1779,7 +1894,7 @@ def _markdown(r: dict) -> str:
         out.append(f"- Note: {r['server_stopped_note']}.")
     if r["incomplete_reasons"]:
         out += ["", "## Why INCOMPLETE", ""]
-        out += [f"- {reason}" for reason in r["incomplete_reasons"]]
+        out += [f"- {md(reason)}" for reason in r["incomplete_reasons"]]
     out += _policy_check_section(r)
     out += _package_section(r)
 
@@ -1787,15 +1902,14 @@ def _markdown(r: dict) -> str:
     if r["exercised"]:
         out += ["| Tool | Input | Input sources | Status | Result |", "|---|---|---|---|---|"]
         for c in r["exercised"]:
-            result = str(c["result"]).replace("|", "\\|").replace("\n", " ")
             # Where each argument's value came from (#145), e.g. "`timezone`: param-description".
             # (#172) A deep call carries its own inputs and its variant.
             inputs = c.get("inputs") or (r.get("inputs") or {}).get(c["tool"], {})
-            sources = ", ".join(f"`{name}`: {entry['source']}" for name, entry in inputs.items()) or "-"
+            sources = ", ".join(f"{table_code(name)}: {entry['source']}" for name, entry in inputs.items()) or "-"
             if c.get("variant"):
                 sources = f"variant {c['variant']}: {sources}"
-            arguments = json.dumps(c["arguments"]).replace("|", "\\|")
-            out.append(f"| `{c['tool']}` | `{arguments}` | {sources} | {c['status']} | {result} |")
+            out.append(f"| {table_code(c['tool'])} | {table_code(json.dumps(c['arguments']))} | {sources} |"
+                       f" {c['status']} | {md(c['result'])} |")
     else:
         out.append("None.")
     out += _environment_section(r)
@@ -1815,7 +1929,7 @@ def _markdown(r: dict) -> str:
         # One line per path, most-probed first: "/project/test_servers: newfstatat x150, readlinkat x7"
         for p in sorted(r["probes"], key=lambda p: -p["count"]):
             calls = ", ".join(f"{name} x{n}" for name, n in p["syscalls"].items())
-            out.append(f"- `{p['path']}`: {calls} (total {p['count']}, first at {p['first_timestamp']},"
+            out.append(f"- {code(p['path'])}: {calls} (total {p['count']}, first at {p['first_timestamp']},"
                        f" {p.get('phase', '?')})")
     else:
         out.append("None.")
@@ -1837,9 +1951,9 @@ def _policy_check_section(r: dict) -> list[str]:
     check = r.get("policy_check")
     if not check:
         return []
-    lines = ["", "## Policy in plain words", ""] + [f"- {line}" for line in check["summary"]]
+    lines = ["", "## Policy in plain words", ""] + [f"- {md(line)}" for line in check["summary"]]
     lines += ["", POLICY_WARNINGS_INTRO, ""]
-    lines += [f"- {w}" for w in check["warnings"]] or ["None."]
+    lines += [f"- {md(w)}" for w in check["warnings"]] or ["None."]
     return lines + ["", f"Note: {check['sandbox_note']}"]
 
 
@@ -1854,11 +1968,6 @@ ENVIRONMENT_NOT_COVERED = ("Behaviour that depends on other variables (for examp
                            "or another `LANG`) isn't covered.")
 
 
-def _md_cell(text: str) -> str:
-    """Text for one Markdown table cell: no "|" or newline can break the row."""
-    return text.replace("|", "\\|").replace("\n", " ")
-
-
 def _environment_section(r: dict) -> list[str]:
     """(#193) "### Environment", under "Tools exercised": the environment the
     tools ran with, and the common variables that were not set."""
@@ -1869,8 +1978,8 @@ def _environment_section(r: dict) -> list[str]:
     lines += [ENVIRONMENT_INTRO, "", "| Variable | Value | Set by |", "|---|---|---|"]
     for v in env["variables"]:
         # None: not kept (an --env value, or Docker's random HOSTNAME).
-        value = "not recorded" if v["value"] is None else f"`{_md_cell(v['value'])}`"
-        lines.append(f"| `{_md_cell(v['name'])}` | {value} | {_md_cell(v['source'])} |")
+        value = "not recorded" if v["value"] is None else table_code(v["value"])
+        lines.append(f"| {table_code(v['name'])} | {value} | {v['source']} |")
     if env["image_variables"] == "unknown":
         lines += ["", "The image's own variables (such as `PATH` and `LANG`): unknown"
                   " (`docker image inspect` failed)."]
@@ -1879,6 +1988,9 @@ def _environment_section(r: dict) -> list[str]:
     if r.get("package"):
         lines += ["", INSTALL_ENVIRONMENT_NOTE]
     return lines
+
+
+NOT_DOWNLOADED = "Optional dependencies for another platform, not downloaded (npm leaves them out)"
 
 
 def _package_section(r: dict) -> list[str]:
@@ -1902,7 +2014,7 @@ def _package_section(r: dict) -> list[str]:
     else:
         lines.append("- Install: not reached")
     if p["entry"]:
-        lines.append(f"- Entry point: `{p['entry']['name']}` = `{p['entry']['path']}`")
+        lines.append(f"- Entry point: {code(p['entry']['name'])} = {code(p['entry']['path'])}")
     else:
         lines.append("- Entry point: none (not reached)")
     h = p.get("hash")
@@ -1912,13 +2024,15 @@ def _package_section(r: dict) -> list[str]:
                      + f" ({h['source']})")
     elif h:
         verdict = "matches" if h["match"] else "**DOES NOT MATCH**"
-        lines.append(f"- Hash (#21): `{h['file']}` {h['algorithm']} `{h['ours']}` {verdict}"
+        lines.append(f"- Hash (#21): {code(h['file'])} {h['algorithm']} `{h['ours']}` {verdict}"
                      f" the value published by {h['source']}"
-                     + ("" if h["match"] else f" (`{h['published']}`)"))
+                     + ("" if h["match"] else f" ({code(h['published'])})"))
     else:
         lines.append("- Hash: not checked (the download didn't get that far)")
     lines += ["- Downloaded on the host:" if p["files"] else "- Downloaded on the host: nothing"]
-    lines += [f"  - `{f['name']}` ({f['size']} bytes, sha256 `{f.get('sha256', '?')}`)" for f in p["files"]]
+    lines += [f"  - {code(f['name'])} ({f['size']} bytes, sha256 `{f.get('sha256', '?')}`)" for f in p["files"]]
+    if p.get("not_downloaded"):  # (#282)
+        lines += [f"- {NOT_DOWNLOADED}:"] + [f"  - {code(name)}" for name in p["not_downloaded"]]
     return lines
 
 
@@ -1943,8 +2057,8 @@ def _coverage_section(r: dict) -> list[str]:
         for row in cov["tools"]:
             for call in row.get("calls") or [{"variant": "", "status": row["status"], "reason": row["reason"]}]:
                 took = call.get("seconds")
-                reason = (call["reason"] or "").replace("|", "\\|")
-                lines.append(f"| `{row['tool']}` | {row['status']} | {call['variant']} | {call['status']} |"
+                reason = md(call["reason"] or "")
+                lines.append(f"| {table_code(row['tool'])} | {row['status']} | {call['variant']} | {call['status']} |"
                              f" {'' if took is None else f'{took:.2f} s'} | {reason} |")
         return lines
     # Each call's duration (#156), from the exercised calls; empty if not called
@@ -1952,10 +2066,10 @@ def _coverage_section(r: dict) -> list[str]:
     seconds = {c["tool"]: c.get("seconds") for c in r.get("exercised", [])}
     lines += ["| Tool | Status | Time | Reason |", "|---|---|---|---|"]
     for row in cov["tools"]:
-        reason = (row["reason"] or "").replace("|", "\\|")
+        reason = md(row["reason"] or "")
         took = seconds.get(row["tool"])
         time_text = "" if took is None else f"{took:.2f} s"
-        lines.append(f"| `{row['tool']}` | {row['status']} | {time_text} | {reason} |")
+        lines.append(f"| {table_code(row['tool'])} | {row['status']} | {time_text} | {reason} |")
     return lines
 
 
@@ -1977,7 +2091,7 @@ def _sample_section(r: dict) -> list[str]:
     lines.append("")
     for path in dict.fromkeys(v["target"] for v in reads):
         count = sum(1 for v in reads if v["target"] == path)
-        lines.append(f"- `{path}` ×{count}")
+        lines.append(f"- {code(path)} ×{count}")
     return lines
 
 
@@ -1988,14 +2102,14 @@ def _network_section(r: dict) -> list[str]:
     if iso is None:
         lines.append("- Isolation check: **result not in the trace**")
     elif not iso["isolated"]:
-        lines.append(f"- Isolation check: connect to `{iso['target']}`: **NOT isolated ({iso['outcome']})**"
+        lines.append(f"- Isolation check: connect to {code(iso['target'])}: **NOT isolated ({iso['outcome']})**"
                      " (the sandbox may reach the internet)")
     else:
-        lines.append(f"- Isolation check: connect to `{iso['target']}`: isolated ({iso['outcome']}):"
+        lines.append(f"- Isolation check: connect to {code(iso['target'])}: isolated ({iso['outcome']}):"
                      " no route to the internet")
     resolvers = r.get("resolvers")
     lines.append("- Nameservers in the container's resolv.conf: "
-                 + (", ".join(f"`{a}`" for a in resolvers) or "none" if resolvers is not None
+                 + (", ".join(code(a) for a in resolvers) or "none" if resolvers is not None
                     else "**unknown** (port 53 to any address is listed separately)"))
     lines += ["", "Domains the server asked the local sink for (nothing was sent anywhere):", ""]
     if not r.get("domains"):
@@ -2008,7 +2122,7 @@ def _network_section(r: dict) -> list[str]:
             rows[key] = rows.get(key, 0) + 1
         lines += ["| Domain | Port | Method | Allowed | Phase | Requests |", "|---|---|---|---|---|---|"]
         for (host, port, method, allowed, phase), count in rows.items():
-            lines.append(f"| `{host}` | {port} | {method} | {'yes' if allowed else '**no**'} | {phase} | {count} |")
+            lines.append(f"| {table_code(host)} | {md(port)} | {md(method)} | {'yes' if allowed else '**no**'} | {phase} | {count} |")
     return lines + _dns_lines(r)
 
 
@@ -2028,8 +2142,8 @@ def _dns_lines(r: dict) -> list[str]:
     for (name, phase, allowed), types in names.items():
         then = ("also requested through the proxy" if (name, phase) in requested
                 else "not contacted (answered NXDOMAIN)")
-        lines.append(f"- `{name}` ({phase}{'' if allowed else ', **not allowed**'}): "
-                     f"looked up (DNS: {', '.join(types)}), {then}")
+        lines.append(f"- {code(name)} ({phase}{'' if allowed else ', **not allowed**'}): "
+                     f"looked up (DNS: {md(', '.join(types))}), {then}")
     return lines
 
 
@@ -2090,8 +2204,8 @@ def _programs_section(r: dict) -> list[str]:
             lines.append("None.")
         for p in rows:
             note = f" ({p['note']})" if p.get("note") else ""
-            lines.append(f"- pid {p['pid']} at {p['timestamp']}: `{p['path']}`{note}:"
-                         f" `{_command_line(p['argv'])}`")
+            lines.append(f"- pid {p['pid']} at {p['timestamp']}: {code(p['path'])}{note}:"
+                         f" {code(_command_line(p['argv']))}")
     return lines
 
 
@@ -2180,10 +2294,10 @@ def _attempted_section(r: dict) -> list[str]:
     for i, g in enumerate(groups, 1):
         first = g["first"]
         if g["path_search"]:
-            found = f", found at `{g['found_at']}`" if g["found_at"] else ", not found"
-            title = f"{i}. **{g['label']}**{found}: `{_command_line(exec_argv(first['evidence']))}`"
+            found = f", found at {code(g['found_at'])}" if g["found_at"] else ", not found"
+            title = f"{i}. **{md(g['label'])}**{found}: {code(_command_line(exec_argv(first['evidence'])))}"
         else:
-            title = f"{i}. **{g['label']}**: `{g['target']}`"
+            title = f"{i}. **{md(g['label'])}**: {code(g['target'])}"
         lines += [
             title,
             f"   - syscall `{first['syscall']}`, failed ({g['error']}), x{g['count']},"
@@ -2191,7 +2305,7 @@ def _attempted_section(r: dict) -> list[str]:
             "   - evidence (first occurrence):",
             "",
             "     ```",
-            f"     {first['evidence']}",
+            f"     {fenced(first['evidence'])}",
             "     ```",
         ]
     return lines
@@ -2211,28 +2325,28 @@ def _event_section(title: str, records: list[dict], level: str = "##",
     for i, group in enumerate(groups, 1):
         v = violations[group["events"][0]]
         if group["count"] > 1:
-            parts = ", ".join(f"{t} ×{n}" for t, n in group["breakdown"].items())
+            parts = ", ".join(f"{md(t)} ×{n}" for t, n in group["breakdown"].items())
             lines += [
-                f"{i}. **{group['label']}** ×{group['count']}" + (f" ({parts})" if parts else ""),
-                f"   - {v['reason']}; from {group['first']} to {group['last']} ({group['phase']})",
+                f"{i}. **{md(group['label'])}** ×{group['count']}" + (f" ({parts})" if parts else ""),
+                f"   - {md(v['reason'])}; from {group['first']} to {group['last']} ({group['phase']})",
                 f"   - all {group['count']} events are in the JSON report's `violations`"
                 " (this entry's `events` in `violation_groups` gives their indexes)",
                 "   - first evidence:",
                 "",
                 "     ```",
-                f"     {v['evidence']}",
+                f"     {fenced(v['evidence'])}",
                 "     ```",
             ]
             continue
         status = "succeeded" if v["succeeded"] else f"failed ({v['error']})"
         lines += [
-            f"{i}. **{v['reason']}**: `{v['target']}`",
+            f"{i}. **{md(v['reason'])}**: {code(v['target'])}",
             f"   - syscall `{v['syscall']}`, {status}, pid {v['pid']}, at {v['timestamp']}"
             f" ({v.get('phase', '?')})",
             "   - evidence:",
             "",
             "     ```",
-            f"     {v['evidence']}",
+            f"     {fenced(v['evidence'])}",
             "     ```",
         ]
     return lines

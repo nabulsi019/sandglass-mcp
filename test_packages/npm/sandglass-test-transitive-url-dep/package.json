@@ -1,0 +1,13 @@
+{
+  "name": "sandglass-test-transitive-url-dep",
+  "version": "1.0.0",
+  "description": "Sandglass test package (#267): its registry dependency depends on a tarball at a URL. Never published.",
+  "license": "Apache-2.0",
+  "private": true,
+  "bin": {
+    "sandglass-test-transitive-url-dep": "server.js"
+  },
+  "dependencies": {
+    "sandglass-test-url-dep": "1.0.0"
+  }
+}

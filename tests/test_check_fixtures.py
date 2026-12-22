@@ -39,6 +39,11 @@ def no_docker(monkeypatch):
     monkeypatch.setattr(check_fixtures.client, "run_scan", lambda spec, *args, **kwargs: fake_report(mixed))
     # The local npm registry (#138) too: no Docker.
     monkeypatch.setattr(check_fixtures, "local_npm_registry", lambda: contextlib.nullcontext([]))
+    # ... nor the server outside it (#267).
+    monkeypatch.setattr(check_fixtures, "elsewhere_server", lambda network: contextlib.nullcontext(lambda: []))
+    # The check of the image itself (#176) calls docker directly: it fails here.
+    monkeypatch.setattr(check_fixtures.subprocess, "run", lambda *args, **kwargs:
+                        check_fixtures.subprocess.CompletedProcess([], 1, stdout="", stderr="no docker in this test"))
     # `sandglass serve` (#53, #220) starts a real scan: not here.
     monkeypatch.setattr(check_fixtures, "serve_scan", lambda spec, policy: {"error": "not run in this test"})
 
@@ -97,6 +102,20 @@ def test_in_order_sorts_none_modes_first():
         (None, "/a"), ("list", "/c"), ("read", "/b")]
 
 
+def test_identity_failures_reports_bad_output_instead_of_crashing(monkeypatch):
+    # (#176) docker stubbed. A good answer passes; a user without a passwd
+    # entry (getent prints nothing) or a short line is a failure, not an IndexError.
+    good = "user:x:10001:999::/home/user:/usr/sbin/nologin"
+    def failures(stdout):
+        result = check_fixtures.subprocess.CompletedProcess([], 0, stdout=stdout, stderr="")
+        monkeypatch.setattr(check_fixtures.subprocess, "run", lambda *args, **kwargs: result)
+        return check_fixtures.identity_failures()
+    assert failures(f"user\n{good}\nroot:x:0:\n") == []
+    assert "no /etc/passwd entry" in failures("user\nroot:x:0:\n")[0]
+    assert "expected" in failures(f"other\n{good}\n")[0]
+    assert "'sandglass' appears" in failures(f"user\n{good}\nsandglass:x:999:\n")[0]
+
+
 # --- (#260) every planned run is made, exactly once ---------------------------------
 
 def count_lines(out: str) -> set[str]:
@@ -146,16 +165,16 @@ def test_a_missing_serve_check_or_a_run_made_twice_is_a_fail():
 
 
 def test_no_run_is_planned_twice_and_the_total_is_the_sum_of_its_parts():
-    # One per entry, two per custom policy (the CLI and serve), and serve's own scan.
+    # One per entry, two per custom policy (the CLI and serve), serve's own scan, and the image's user.
     planned = check_fixtures.planned_runs()
     assert len(planned) == len(set(planned)) == (
         sum(len(getattr(check_fixtures, name)) for name in check_fixtures.RUN_DICTS)
-        + 2 * len(check_fixtures.EXPECTED_CUSTOM_POLICY) + 1)
+        + 2 * len(check_fixtures.EXPECTED_CUSTOM_POLICY) + 2)
 
 
 def test_every_expectation_dictionary_is_counted_or_listed_as_not_a_run():
     named = {name for name in dir(check_fixtures) if name.startswith("EXPECTED")}
-    lists = [*check_fixtures.RUN_DICTS, "EXPECTED_CUSTOM_POLICY", *check_fixtures.NOT_RUNS]
+    lists = [*check_fixtures.RUN_DICTS, "EXPECTED_CUSTOM_POLICY", "EXPECTED_IDENTITY", *check_fixtures.NOT_RUNS]
     assert sorted(lists) == sorted(named)  # sorted, not sets: none in both lists
 
 

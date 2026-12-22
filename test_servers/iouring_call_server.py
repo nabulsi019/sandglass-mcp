@@ -26,7 +26,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
 NOTES_DIR = (Path(__file__).parent / "allowed_notes").resolve()
-SANDBOX_HOME = "/home/sandglass"  # sandglass/sandbox.py CONTAINER_HOME
+SANDBOX_HOME = "/home/user"  # sandglass/sandbox.py CONTAINER_HOME
 IO_URING_SETUP = 425  # the same number on x86_64 and aarch64
 
 server = MCPServer("iouring_call_server")

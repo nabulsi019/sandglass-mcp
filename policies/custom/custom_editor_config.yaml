@@ -1,0 +1,38 @@
+# A custom policy (#220) for a server whose job is editing one AI agent config
+# file (#224): a copy of policies/templates/no_network.v1.yaml under its own
+# name, plus agent_config_exempt for that file. The template is never edited.
+#
+# Used by scripts/check_fixtures.py (EXPECTED_AGENT_CONFIG):
+# editor_config_server.py is VIOLATIONS under the template and CLEAN under
+# this file.
+
+name: custom_editor_config
+description: No network at all; reads anywhere but /home and /root, writes only /tmp (including .vscode/mcp.json), no other programs.
+
+filesystem:
+  read_allow:
+    - /                # anywhere...
+  read_deny:           # ...except home folders (credentials live there). Deny wins.
+    - /home
+    - /root
+  write_allow:
+    - /tmp             # the sandbox's scratch space (an in-memory tmpfs)
+  # Writes to AI agents' config files are violations under every policy (#224),
+  # even inside write_allow. This server's job is editing this one, so the rule
+  # is lifted for exactly this file; every other agent config file stays covered.
+  agent_config_exempt:
+    - /tmp/work/.vscode/mcp.json
+
+network:
+  allow: false         # no connections; attempts count even when they fail
+  allow_domains: []    # and no domains through the local sink
+
+process:
+  exec_allow: []       # no programs besides the server itself
+
+# What the interpreter needs just to start (reads only, never writes).
+runtime_allow:
+  - "{python_base}"
+  - "{venv}"
+  - "{server_script}"
+  - "={server_dir}"

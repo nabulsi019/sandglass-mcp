@@ -48,11 +48,13 @@ Every failure is a ScanError with a plain reason; the scan is then INCOMPLETE.
 
 import base64
 import configparser
+import contextlib
 import hashlib
 import json
 import os
 import posixpath
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -70,18 +72,20 @@ from sandglass import sandbox
 
 ECOSYSTEMS = ("pypi", "npm", "github")
 
+# These patterns are used with fullmatch (#245): "$" alone would also match
+# before a final newline. re.ASCII: \d is 0-9 only, not every script's digits.
 # PyPI project names (PEP 508): letters, digits, ".", "_", "-"; starts and
 # ends with a letter or digit.
 PYPI_NAME_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$")
 # An exact PEP 440 version as published on PyPI: optional epoch, release
 # numbers, optional pre-release (a/b/rc), post- and dev-release. No local
 # versions ("+..."), no wildcards, no operators.
-PYPI_VERSION_RE = re.compile(r"^(\d+!)?\d+(\.\d+)*((a|b|rc)\d+)?(\.post\d+)?(\.dev\d+)?$")
+PYPI_VERSION_RE = re.compile(r"^(\d+!)?\d+(\.\d+)*((a|b|rc)\d+)?(\.post\d+)?(\.dev\d+)?$", re.ASCII)
 # npm package names: lowercase, optionally "@scope/name", at most 214 characters.
 NPM_NAME_RE = re.compile(r"^(@[a-z0-9][a-z0-9._~-]*/)?[a-z0-9][a-z0-9._~-]*$")
 # An exact semver version: MAJOR.MINOR.PATCH, optional -prerelease and +build.
 NPM_VERSION_RE = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)"
-                            r"(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$")
+                            r"(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$", re.ASCII)
 # (#190) A GitHub owner (user or organisation) and a repository name, as
 # GitHub allows them, and a full commit hash: exactly 40 lowercase hex
 # characters. A branch, tag or short hash could point at other code tomorrow.
@@ -133,6 +137,8 @@ class Prepared:
     entries: dict[str, str] = field(default_factory=dict)  # entry name -> path inside the container
     artifact: Path | None = None   # the package's own file (wheel / tarball): its hash is checked (#21)
     labels: dict[Path, str] = field(default_factory=dict)  # name to show for a file (npm cache names are hashes)
+    # (#282) optional npm dependencies for another platform: in the lockfile, but npm didn't download them
+    not_downloaded: list[str] = field(default_factory=list)
     commit: str | None = None  # (#190) github: the commit the clone container fetched (commit.txt)
     repo_type: str | None = None       # (#215) github: "python" or "npm"
     repo_type_text: str | None = None  # (#215) github: the repository type, as the report says it
@@ -153,15 +159,15 @@ def parse_spec(text: str) -> PackageSpec:
     if version == "latest":
         raise SpecError(f"{text!r}: 'latest' is not allowed; give the exact version to scan")
     if ecosystem == "pypi":
-        if not PYPI_NAME_RE.match(name):
+        if not PYPI_NAME_RE.fullmatch(name):
             raise SpecError(f"{text!r}: {name!r} is not a valid PyPI project name")
-        if not PYPI_VERSION_RE.match(version):
+        if not PYPI_VERSION_RE.fullmatch(version):
             raise SpecError(f"{text!r}: {version!r} is not an exact version "
                             "(ranges, wildcards and local versions are not allowed)")
     else:
-        if not NPM_NAME_RE.match(name) or len(name) > 214:
+        if not NPM_NAME_RE.fullmatch(name) or len(name) > 214:
             raise SpecError(f"{text!r}: {name!r} is not a valid npm package name")
-        if not NPM_VERSION_RE.match(version):
+        if not NPM_VERSION_RE.fullmatch(version):
             raise SpecError(f"{text!r}: {version!r} is not an exact version "
                             "(ranges like ^1.2.3, ~1.2, 1.x or >=1 are not allowed)")
     return PackageSpec(ecosystem, name, version)
@@ -173,10 +179,10 @@ def _parse_github(text: str, rest: str) -> PackageSpec:
     if not at or not name or not commit:
         raise SpecError(f"{text!r}: missing @<commit> (the full 40-character commit hash)")
     parts = name.split("/")
-    if (len(parts) != 2 or not GITHUB_OWNER_RE.match(parts[0])
-            or not GITHUB_REPO_RE.match(parts[1]) or parts[1] in (".", "..")):
+    if (len(parts) != 2 or not GITHUB_OWNER_RE.fullmatch(parts[0])
+            or not GITHUB_REPO_RE.fullmatch(parts[1]) or parts[1] in (".", "..")):
         raise SpecError(f"{text!r}: {name!r} is not a GitHub <owner>/<repo>")
-    if not COMMIT_RE.match(commit):
+    if not COMMIT_RE.fullmatch(commit):
         raise SpecError(f"{text!r}: {commit!r} is not a full commit hash (40 lowercase hex "
                         "characters); a branch, tag or short hash is not allowed")
     return PackageSpec("github", name, commit)
@@ -186,6 +192,25 @@ def _parse_github(text: str, rest: str) -> PackageSpec:
 # Step 2: download on the host
 # ---------------------------------------------------------------------------
 
+@contextlib.contextmanager
+def only_scan_errors():
+    """(#258) Around the whole download step: a broken or hostile package's
+    metadata can fail in more ways than the code below names (a list where an
+    object belongs, nesting too deep, a bad entry_points.txt). All of them
+    are a ScanError, so the scan is INCOMPLETE with a report and a batch goes
+    on. A fault of this machine (a full disk, no memory) is not the
+    package's: a SandboxError, so a batch stops and scans it again later."""
+    try:
+        yield
+    except (ScanError, sandbox.SandboxError):
+        raise
+    except (OSError, MemoryError) as exc:
+        why = f": {exc.strerror}" if getattr(exc, "strerror", None) else ""
+        raise sandbox.SandboxError(f"the host failed during the download ({type(exc).__name__}{why})") from exc
+    except Exception as exc:
+        raise ScanError(f"the package's metadata can't be read ({type(exc).__name__}); not installed") from exc
+
+
 def download(spec: PackageSpec, folder: Path, multiarch: str,
              registry_dir: Path | None = None) -> Prepared:
     """Download the package and its dependencies into `folder` (on the host)."""
@@ -193,7 +218,7 @@ def download(spec: PackageSpec, folder: Path, multiarch: str,
         return _download_pypi(spec, folder, multiarch, registry_dir)
     if spec.ecosystem == "github":
         return _download_github(spec, folder, multiarch, registry_dir)
-    return _download_npm(spec, folder, registry_dir)
+    return _download_npm(spec, folder, multiarch, registry_dir)
 
 
 def _run_host(command: list[str], what: str, cwd: Path | None = None) -> None:
@@ -407,7 +432,12 @@ def _console_scripts(wheel: Path) -> list[str]:
         parser.optionxform = str  # keep the script names' case
         with whl.open(names[0]) as data:
             parser.read_string(_read_member(data, names[0]).decode("utf-8"))
-    return sorted(parser["console_scripts"]) if parser.has_section("console_scripts") else []
+    scripts = sorted(parser["console_scripts"]) if parser.has_section("console_scripts") else []
+    for name in scripts:
+        if not is_script_name(name):
+            raise ScanError(f"refused script name in entry_points.txt: {name!r} is not a plain file name; "
+                            "not installed")
+    return scripts
 
 
 # The npm download container (#138). Its network is Docker's default bridge,
@@ -415,37 +445,86 @@ def _console_scripts(wheel: Path) -> list[str]:
 # (registry.npmjs.org); test code points both at a local test registry.
 NPM_DOWNLOAD_NETWORK = "bridge"
 NPM_DOWNLOAD_REGISTRY: str | None = None
+NPM_DEFAULT_REGISTRY = "https://registry.npmjs.org/"
 NPM_DOWNLOAD_CACHE = sandbox.CONTAINER_OUT / "npm-cache"
 NPM_DOWNLOAD_PROJECT = sandbox.CONTAINER_OUT / "project"
+# (#267) npm may connect only to the registry, and starts no program (e.g.
+# git). Node loads this small script before npm (NODE_OPTIONS=--require). It
+# wraps the two functions every connection (TCP, TLS or a unix socket, before
+# its name is looked up) and every child process go through. Anything else
+# than the registry's own host and port ends npm at once, with its own exit
+# code: npm can't carry on without a refused optional dependency. The allowed
+# address comes from the host (npm_registry_address), never from a package; if
+# it's missing, everything is refused. npm starts no worker threads (there,
+# process.exit would end only the thread).
+NPM_GUARD_PATH = "/tmp/npm-guard.js"
+NPM_REFUSED_EXIT = 97
+NPM_REFUSED_CHARS = 200  # how much of what npm wanted a reason shows
+NPM_GUARD_JS = """
+"use strict";
+const fs = require("fs"), net = require("net"), child = require("child_process");
+const registry = process.env.NPM_GUARD_REGISTRY;
+function refuse(what) {
+  // finally: end npm even if the line can't be written.
+  try { fs.writeSync(2, "\\nREFUSED " + JSON.stringify(what) + "\\n"); } finally { process.exit(%d); }
+}
+const connect = net.Socket.prototype.connect;
+net.Socket.prototype.connect = function (...args) {
+  // connect(options), connect([options, callback]) inside node, or connect(port, host)
+  const first = Array.isArray(args[0]) ? args[0][0] : args[0];
+  const to = first !== null && typeof first === "object" ? first : { port: first, host: args[1] };
+  const address = to.path ? "socket " + to.path : to.host + ":" + to.port;
+  if (address !== registry) refuse("connect to " + address);
+  return connect.apply(this, args);
+};
+child.ChildProcess.prototype.spawn = (options) => refuse("run " + (options.args || [options.file]).join(" "));
+for (const name of ["spawnSync", "execSync", "execFileSync"]) child[name] = (file) => refuse("run " + file);
+""" % NPM_REFUSED_EXIT
 # A fixed script; the npm command only reaches it as "$@" arguments. npm runs
-# in /tmp/project, the container's own tmpfs, so the folder it unpacks
-# (node_modules) never reaches the host; only package.json and the lockfile
-# are copied back, and the cache is written to /out directly. umask 007 and
-# chmod: on a Linux host the files belong to uid 10001; the host user (through
-# the folder's group) must still be able to delete them, other users can't
-# write them.
+# only if the guard above was written (&&), and in /tmp/project, the
+# container's own tmpfs, so the folder it unpacks (node_modules) never
+# reaches the host; only package.json and the lockfile are copied back, and
+# the cache is written to /out directly. umask 007 and chmod: on a Linux host
+# the files belong to uid 10001; the host user (through the folder's group)
+# must still be able to delete them, other users can't write them.
 NPM_DOWNLOAD_SCRIPT = (
     f'umask 007; mkdir -p /tmp/home /tmp/project {NPM_DOWNLOAD_PROJECT} {NPM_DOWNLOAD_CACHE}'
     ' && cd /tmp/project'
     ' && printf \'{"name": "mcp-scan", "version": "0.0.0", "private": true}\\n\' > package.json'
+    f' && printf %s {shlex.quote(NPM_GUARD_JS)} > {NPM_GUARD_PATH}'
     ' && "$@"; status=$?'
     f'; cp package.json package-lock.json {NPM_DOWNLOAD_PROJECT}/'
     f'; chmod -R ug+rwX,o-w {NPM_DOWNLOAD_PROJECT} {NPM_DOWNLOAD_CACHE}'
     '; exit $status'
 )
 # npm's settings in the download container: logs in /tmp, no update check,
-# and install scripts off a second way (on top of --ignore-scripts).
+# install scripts off a second way (on top of --ignore-scripts), and the
+# guard loaded into node before npm (#267).
 NPM_DOWNLOAD_ENV = {
     "npm_config_ignore_scripts": "true",
     "npm_config_logs_dir": "/tmp/npm-logs",
     "npm_config_update_notifier": "false",
+    "NODE_OPTIONS": f"--require={NPM_GUARD_PATH}",
 }
+
+
+def _npm_registry_url() -> urllib.parse.SplitResult:
+    """The registry the download container uses (read at every call: test code
+    points NPM_DOWNLOAD_REGISTRY at a local one)."""
+    return urllib.parse.urlsplit(NPM_DOWNLOAD_REGISTRY or NPM_DEFAULT_REGISTRY)
+
+
+def npm_registry_address() -> str:
+    """(#267) "host:port" of the registry, the one address npm may connect to."""
+    url = _npm_registry_url()
+    return f"{url.hostname}:{url.port or (443 if url.scheme == 'https' else 80)}"
 
 
 def npm_download_command(spec: PackageSpec) -> list[str]:
     """The npm command the download container runs: fills the npm cache with
-    the package and its dependencies. --ignore-scripts: no package code runs
-    (_run_download_container refuses a command without it)."""
+    the package and its dependencies. No package code runs: --ignore-scripts
+    (_run_download_container refuses a command without it), and npm starts no
+    program at all (NPM_GUARD_JS)."""
     return _npm_download_base() + [f"{spec.name}@{spec.version}"]
 
 
@@ -474,7 +553,7 @@ def npm_download_container_command(spec: PackageSpec, folder: Path,
     name = re.sub(r"[^A-Za-z0-9_.-]", "-", f"{folder.name}-{spec.slug}-npm")
     return docker, sandbox.npm_download_container_args(
         folder, folder.stat().st_gid, NPM_DOWNLOAD_SCRIPT, command or npm_download_command(spec),
-        NPM_DOWNLOAD_ENV, NPM_DOWNLOAD_NETWORK, name)
+        {**NPM_DOWNLOAD_ENV, "NPM_GUARD_REGISTRY": npm_registry_address()}, NPM_DOWNLOAD_NETWORK, name)
 
 
 def _run_download_container(docker: str, args: list[str]) -> None:
@@ -494,10 +573,26 @@ def _run_download_container(docker: str, args: list[str]) -> None:
         raise ScanError(f"npm download container took longer than {HOST_TIMEOUT_SECONDS} s") from None
     except OSError as exc:
         raise ScanError(f"could not start the npm download container: {exc}") from None
+    if out.returncode == NPM_REFUSED_EXIT:
+        raise ScanError(f"refused dependency: npm wanted to {_npm_refusal(out.stderr)}, but it may connect only "
+                        f"to the npm registry ({npm_registry_address()}) and starts no program (e.g. git); "
+                        "not installed")
     if out.returncode != 0:
         log = (out.stdout + out.stderr).strip()[-INSTALL_LOG_CHARS:]
         raise ScanError(f"npm install --ignore-scripts (download container) failed "
                         f"(exit {out.returncode}): {log}")
+
+
+def _npm_refusal(stderr: str) -> str:
+    """(#267) What NPM_GUARD_JS refused, from its last "REFUSED" line in npm's
+    whole output. The text holds a package's own words (a URL), so it is
+    shown with repr() and cut."""
+    lines = [line for line in stderr.split("\n") if line.startswith("REFUSED ")]
+    try:
+        what = json.loads(lines[-1].removeprefix("REFUSED "))
+    except (IndexError, ValueError):
+        return "do something else than download from the registry"
+    return repr(str(what)[:NPM_REFUSED_CHARS])
 
 
 def npm_tarball_name(name: str, version: str) -> str:
@@ -505,12 +600,13 @@ def npm_tarball_name(name: str, version: str) -> str:
     return f"{name.lstrip('@').replace('/', '-')}-{version}.tgz"
 
 
-def _download_npm(spec, folder, registry_dir) -> Prepared:
+def _download_npm(spec, folder, multiarch, registry_dir) -> Prepared:
     """Fill folder/ with project/package.json (+ lockfile), npm-cache/ and, for a
     local registry, the tarball. Install scripts never run on the host."""
     project = folder / "project"
     # A neutral name (#159): this package.json ends up in /package, readable by the server.
     manifest = {"name": "mcp-scan", "version": "0.0.0", "private": True}
+    not_downloaded = []
 
     if registry_dir is not None:
         # A local test package: no registry, no npm, no download container.
@@ -535,7 +631,7 @@ def _download_npm(spec, folder, registry_dir) -> Prepared:
         # made. Other users can't write anywhere in the folder.
         folder.chmod(0o2775)
         _run_download_container(*npm_download_container_command(spec, folder))
-        files, labels, artifact = _cache_tarballs(spec, folder)
+        files, labels, artifact, not_downloaded = _cache_tarballs(spec, folder, multiarch)
         for tarball in files:  # the package and every dependency (#133)
             try:
                 check_archive(tarball)
@@ -549,7 +645,7 @@ def _download_npm(spec, folder, registry_dir) -> Prepared:
         raise ScanError(f"the downloaded package.json says {package_json.get('name')}@"
                         f"{package_json.get('version')}, not {spec.name}@{spec.version}")
     entries = _npm_entries(spec.name, _npm_bins(spec, package_json))
-    return Prepared(spec, folder, files, entries, artifact=artifact, labels=labels)
+    return Prepared(spec, folder, files, entries, artifact=artifact, labels=labels, not_downloaded=not_downloaded)
 
 
 def _npm_entries(package_name: str, bins: dict[str, str]) -> dict[str, str]:
@@ -565,22 +661,25 @@ def _npm_entries(package_name: str, bins: dict[str, str]) -> dict[str, str]:
     return entries
 
 
-def _cache_tarballs(spec: PackageSpec, folder: Path) -> tuple[list[Path], dict[Path, str], Path]:
+def _cache_tarballs(spec: PackageSpec, folder: Path,
+                    multiarch: str) -> tuple[list[Path], dict[Path, str], Path, list[str]]:
     """The tarballs npm put in the cache (_lock_tarballs), and the package's own one.
-    Returns (files, their names to show, the package's own tarball)."""
-    files, labels, packages = _lock_tarballs(folder)
+    Returns (files, their names to show, the package's own tarball, the names
+    of the packages npm didn't download)."""
+    files, labels, packages, not_downloaded = _lock_tarballs(folder, multiarch)
     info = packages.get(f"node_modules/{spec.name}")
     if not isinstance(info, dict) or "integrity" not in info:
         raise ScanError(f"the lockfile doesn't list {spec.name}")
-    return files, labels, cache_content_path(folder / "npm-cache", info["integrity"])
+    return files, labels, cache_content_path(folder / "npm-cache", info["integrity"]), not_downloaded
 
 
-def _lock_tarballs(folder: Path) -> tuple[list[Path], dict[Path, str], dict]:
+def _lock_tarballs(folder: Path, multiarch: str) -> tuple[list[Path], dict[Path, str], dict, list[str]]:
     """The tarballs npm put in the cache, found through the lockfile.
 
     npm's cache (cacache) stores each tarball under its own hash, so the
     lockfile's "integrity" of every package says where it is. Returns (files,
-    their names to show, the lockfile's "packages").
+    their names to show, the lockfile's "packages", the names of the optional
+    packages for another platform, which npm didn't download: #282).
     """
     lock_path = folder / "project" / "package-lock.json"
     # The download container wrote this folder (#138): plain files only, never
@@ -589,7 +688,7 @@ def _lock_tarballs(folder: Path) -> tuple[list[Path], dict[Path, str], dict]:
         raise ScanError("the npm download left no package-lock.json (a plain file)")
     lock = json.loads(lock_path.read_text(encoding="utf-8"))
     packages = lock.get("packages", {})
-    files, labels = [], {}
+    files, labels, not_downloaded = [], {}, []
     for key, info in sorted(packages.items()):
         if not key:
             continue  # "" is the scan's own package.json
@@ -597,14 +696,85 @@ def _lock_tarballs(folder: Path) -> tuple[list[Path], dict[Path, str], dict]:
             # A dependency on a local path ("file:../.."): it would point at a
             # folder on this machine, not a downloaded file (#133).
             raise ScanError(f"{key} points at a local path ({info.get('resolved')}); not installed")
+        _check_lock_entry(key, info)
         if "integrity" not in info:
-            continue
+            continue  # part of its parent's tarball (inBundle)
         path = cache_content_path(folder / "npm-cache", info["integrity"])
+        if not os.path.lexists(path) and _for_another_platform(key, info, multiarch):
+            not_downloaded.append(f"{key.removeprefix('node_modules/')}@{info.get('version')}")
+            continue
         if not _plain_file_inside(path, folder):
             raise ScanError(f"{key} is not in the downloaded npm cache (as a plain file)")
         files.append(path)
         labels[path] = f"{key.removeprefix('node_modules/')}@{info.get('version')} (npm cache)"
-    return files, labels, packages
+    return files, labels, packages, not_downloaded
+
+
+# Node's names for the sandbox's processors (process.arch), by the first part
+# of its Debian multiarch triplet (sandbox.detect_multiarch).
+NODE_CPUS = {"x86_64": "x64", "aarch64": "arm64"}
+
+
+def _for_another_platform(key: str, info: dict, multiarch: str) -> bool:
+    """(#282) Whether npm leaves this lockfile entry out of the cache: it is
+    optional, not bundled (inside its parent's tarball), and its "os" or "cpu"
+    isn't the sandbox's (a prebuilt binary for macOS, say). npm still
+    downloads what such a package depends on. An optional package for the
+    sandbox's own platform is required: if its download failed, the scan
+    stays INCOMPLETE."""
+    cpu = NODE_CPUS.get(multiarch.split("-", 1)[0])
+    # Its name goes in the report: only plain package names and an exact version.
+    plain = (all(map(_npm_name_ok, key.removeprefix("node_modules/").split("/node_modules/")))
+             and NPM_VERSION_RE.fullmatch(str(info.get("version"))))
+    if info.get("optional") is not True or info.get("inBundle") or cpu is None or not plain:
+        return False
+    return not (_platform_matches("linux", info.get("os")) and _platform_matches(cpu, info.get("cpu")))
+
+
+def _platform_matches(ours: str, wanted) -> bool:
+    """npm's rule for "os" and "cpu": a list of names, or of "!name" for all but
+    those. Nothing, "any", or something that isn't such a list matches."""
+    if isinstance(wanted, str):
+        wanted = [wanted]
+    if not isinstance(wanted, list) or not all(isinstance(w, str) for w in wanted) or wanted in ([], ["any"]):
+        return True
+    if f"!{ours}" in wanted:
+        return False
+    return ours in wanted or all(w.startswith("!") for w in wanted)
+
+
+# One hash as npm writes it, "sha512-<base64>", and nothing else.
+ONE_HASH_RE = re.compile(r"sha(1|256|384|512)-[A-Za-z0-9+/]+=*")
+
+
+def _check_lock_entry(key: str, info: dict) -> None:
+    """(#267) Every package in the lockfile comes from the registry, with exactly
+    one hash: that hash is how its file is found, checked and listed. ScanError
+    otherwise.
+
+    Only the host name is compared: an older npm-shrinkwrap.json may say
+    http://registry.npmjs.org/..., which npm fetches from the registry's real
+    address. A bundled package is inside its parent's tarball, never
+    downloaded itself, so it may have neither a URL nor a hash.
+    """
+    resolved, bundled = info.get("resolved"), info.get("inBundle") is True
+    if resolved is None and bundled:
+        return
+    try:
+        url = urllib.parse.urlsplit(resolved if isinstance(resolved, str) else "")
+        from_registry = url.scheme in ("http", "https") and url.hostname == _npm_registry_url().hostname
+    except ValueError:  # not a URL at all, e.g. "http://[x"
+        from_registry = False
+    if not from_registry:
+        raise ScanError(f"refused dependency in the npm lockfile: {key[:NPM_REFUSED_CHARS]!r} comes from "
+                        f"{str(resolved)[:NPM_REFUSED_CHARS]!r}, not from the npm registry; not installed")
+    if "integrity" not in info and not bundled:
+        raise ScanError(f"refused dependency in the npm lockfile: {key[:NPM_REFUSED_CHARS]!r} has no "
+                        "integrity (hash) to check its file with; not installed")
+    # fullmatch, not split(): JavaScript and Python don't split on the same whitespace.
+    if "integrity" in info and not ONE_HASH_RE.fullmatch(str(info["integrity"])):
+        raise ScanError(f"refused dependency in the npm lockfile: {key[:NPM_REFUSED_CHARS]!r} has an "
+                        "integrity that is not exactly one hash; not installed")
 
 
 def _plain_file_inside(path: Path, folder: Path) -> bool:
@@ -643,17 +813,37 @@ def _package_json_from_tarball(tarball: Path) -> dict:
 
 
 def _npm_bins(spec: PackageSpec, package_json: dict) -> dict[str, str]:
-    """package.json "bin": a string (named after the package) or {name: path}."""
+    """package.json "bin": a string (named after the package) or {name: path},
+    with the names checked (_package_bins, #240)."""
     return _package_bins(spec.name, package_json)
 
 
 def _package_bins(package_name: str, package_json: dict) -> dict[str, str]:
     """_npm_bins for a package known by its name only (#215: a git repository's
-    package.json name)."""
+    package.json name).
+
+    Each name becomes a file name, and is shown in the terminal and the
+    report, so it must be a plain one (#240). npm itself shortens a
+    "@scope/name" to "name", so that exact form is taken the same way; two
+    bins that end up with the same name are refused, because npm and
+    Sandglass could then start different files."""
     bins = package_json.get("bin") or {}
     if isinstance(bins, str):
-        return {package_name.split("/")[-1]: bins}
-    return {str(k): str(v) for k, v in bins.items()}
+        bins = {package_name.split("/")[-1]: bins}
+    if not isinstance(bins, dict):  # e.g. a list or a number
+        raise ScanError("package.json's bin is not a string or an object; not installed")
+    named = {}
+    for full_name, target in bins.items():
+        scope, slash, short = full_name.partition("/")
+        name = short if slash and scope.startswith("@") and is_script_name(scope[1:]) else full_name
+        if not is_script_name(name):
+            raise ScanError(f"refused bin name in package.json: {full_name!r} is not a plain file name; "
+                            "not installed")
+        if name in named:
+            raise ScanError(f"refused bin name in package.json: {full_name!r} is the same command as another "
+                            "one; not installed")
+        named[name] = str(target)
+    return named
 
 
 # ---------------------------------------------------------------------------
@@ -806,7 +996,7 @@ def _download_github(spec, folder, multiarch, registry_dir) -> Prepared:
     check_archive(tar)  # before anything reads it (#133)
     repo_type, repo_type_text = _repo_type(tar)
     if repo_type == "npm":  # (#215)
-        prepared = _prepare_npm_repo(spec, folder, tar, registry_dir)
+        prepared = _prepare_npm_repo(spec, folder, tar, multiarch, registry_dir)
         prepared.commit, prepared.repo_type_text = commit, repo_type_text
         return prepared
     pyproject = _pyproject_from_tar(tar)
@@ -917,6 +1107,11 @@ def python_requirements(pyproject: dict) -> list[str]:
 SCRIPT_NAME_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 
 
+def is_script_name(name: str) -> bool:
+    """A plain file name: for console scripts and npm bins alike (#240)."""
+    return bool(SCRIPT_NAME_RE.fullmatch(name)) and name not in (".", "..")
+
+
 def python_scripts(pyproject: dict) -> list[str]:
     """[project.scripts] names (the console scripts the build will make).
     Dynamic scripts, or a name that isn't a plain file name -> ScanError."""
@@ -925,7 +1120,7 @@ def python_scripts(pyproject: dict) -> list[str]:
         raise ScanError("pyproject.toml's scripts are dynamic; v1 needs them listed; not installed")
     names = sorted(project.get("scripts") or {})
     for name in names:
-        if not SCRIPT_NAME_RE.match(name) or name in (".", ".."):
+        if not is_script_name(name):
             raise ScanError(f"script name {name!r} in pyproject.toml is not a plain file name; not installed")
     return names
 
@@ -1009,7 +1204,8 @@ def npm_requirements(package_json: dict) -> dict[str, str]:
     return dict(dependencies)
 
 
-def _prepare_npm_repo(spec: PackageSpec, folder: Path, tar: Path, registry_dir: Path | None) -> Prepared:
+def _prepare_npm_repo(spec: PackageSpec, folder: Path, tar: Path, multiarch: str,
+                      registry_dir: Path | None) -> Prepared:
     """(#215) An npm repository, after the clone: its dependencies through the
     npm download container (as for an npm package, #138: --ignore-scripts,
     npm never runs on the host), then the scan's project/package.json,
@@ -1021,15 +1217,8 @@ def _prepare_npm_repo(spec: PackageSpec, folder: Path, tar: Path, registry_dir: 
     package_json = _package_json_from_tar(tar)
     requirements = npm_requirements(package_json)
     name = package_json["name"]
-    if not isinstance(package_json.get("bin") or {}, (str, dict)):  # e.g. a list or a number
-        raise ScanError("package.json's bin is not a string or an object; not installed")
-    bins = _package_bins(name, package_json)
-    for bin_name in bins:  # each becomes a file name, and is shown in the terminal and the report
-        if not SCRIPT_NAME_RE.fullmatch(bin_name) or bin_name in (".", ".."):
-            raise ScanError(f"refused bin name in package.json: {bin_name!r} is not a plain file name; "
-                            "not installed")
-    entries = _npm_entries(name, bins)
-    project, files, labels, versions = folder / "project", [tar], {}, {}
+    entries = _npm_entries(name, _package_bins(name, package_json))
+    project, files, labels, versions, not_downloaded = folder / "project", [tar], {}, {}, []
     if requirements:
         if registry_dir is not None and NPM_DOWNLOAD_REGISTRY is None:
             # Our own test repositories: their dependencies must come from a
@@ -1045,7 +1234,7 @@ def _prepare_npm_repo(spec: PackageSpec, folder: Path, tar: Path, registry_dir: 
         if not _plain_file_inside(tar, folder) or sha256_hex(tar) != before:
             raise ScanError(f"unsafe archive {GIT_SOURCE_TAR}: it changed while the npm download container "
                             "downloaded the dependencies; not installed")
-        cached, labels, packages = _lock_tarballs(folder)
+        cached, labels, packages, not_downloaded = _lock_tarballs(folder, multiarch)
         for tarball in cached:  # every dependency, before anything reads it (#133)
             try:
                 check_archive(tarball)
@@ -1078,7 +1267,8 @@ def _prepare_npm_repo(spec: PackageSpec, folder: Path, tar: Path, registry_dir: 
         (project / "package.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     except OSError as exc:
         raise ScanError(f"could not write the scan's package.json ({exc}); not installed") from None
-    return Prepared(spec, folder, files, entries, artifact=tar, labels=labels, repo_type="npm")
+    return Prepared(spec, folder, files, entries, artifact=tar, labels=labels, repo_type="npm",
+                    not_downloaded=not_downloaded)
 
 
 def runtime_for_prepared(prepared: Prepared) -> str:

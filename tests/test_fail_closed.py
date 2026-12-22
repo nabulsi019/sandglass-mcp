@@ -7,6 +7,7 @@ in scripts/check_fixtures.py (EXPECTED_KILLED_HELPERS, EXPECTED_IOURING_CALL).
 """
 
 import subprocess
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -114,7 +115,7 @@ def fake_scan(cut, monkeypatch):
     volumes = {"created": [], "removed": []}
     hash_ok = {"file": "x.whl", "source": "PyPI", "algorithm": "sha256", "ours": "a", "published": "a",
                "match": True}
-    monkeypatch.setattr(scan, "download", lambda *args: object())
+    monkeypatch.setattr(scan, "download", lambda *args: scan.Prepared(parse_spec("pypi:x@1.0"), Path("unused")))
     monkeypatch.setattr(scan, "describe_files", lambda prepared: [])
     monkeypatch.setattr(scan, "verify_hash", lambda *args: hash_ok)
     monkeypatch.setattr(scan, "choose_entry", lambda prepared, entry: ("x", "/package/site/bin/x"))

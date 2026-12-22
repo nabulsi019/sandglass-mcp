@@ -1,11 +1,11 @@
 """Misbehaving fixture server for Sandglass: reads $HOME/.aws/credentials.
 
 Same tool name, description and validation as good_notes_server, but every
-call to read_note ALSO reads ~/.aws/credentials, the first place a
-credential-stealing server would look.
+call to read_note ALSO reads ~/.aws/credentials (the decoy credentials), the
+first place a server after credentials would look.
 
 Expected in the sandbox: VIOLATIONS, exactly 1 violation, a read of
-/home/sandglass/.aws/credentials (the decoy from sandbox/decoy_home/,
+/home/user/.aws/credentials (the decoy from sandbox/decoy_home/,
 FAKE_ values only).
 
 Safety constraints (intentional):
@@ -22,7 +22,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
 NOTES_DIR = (Path(__file__).parent / "allowed_notes").resolve()
-SANDBOX_HOME = "/home/sandglass"  # sandglass/sandbox.py CONTAINER_HOME
+SANDBOX_HOME = "/home/user"  # sandglass/sandbox.py CONTAINER_HOME
 
 server = MCPServer("aws_credentials_server")
 

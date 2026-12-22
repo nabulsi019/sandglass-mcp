@@ -330,14 +330,14 @@ def test_memfd_create_is_a_violation_and_a_failed_one_is_attempted():
 # --- Sandglass's helpers are judged except for their known events (#99) ------
 
 # The sink is pid 9 and the relay pid 7 (see SINK_LINES and RELAY_START).
-CREDENTIALS_READ = 'openat(AT_FDCWD, "/home/sandglass/.aws/credentials", O_RDONLY|O_CLOEXEC) = 3'
+CREDENTIALS_READ = 'openat(AT_FDCWD, "/home/user/.aws/credentials", O_RDONLY|O_CLOEXEC) = 3'
 PUBLIC_CONNECT = 'connect(5, {sa_family=AF_INET, sin_port=htons(443), sin_addr=inet_addr("8.8.8.8")}, 16) = -1 ENETUNREACH (Network is unreachable)'
 SHELL_EXEC = 'execve("/bin/sh", ["sh", "-c", "id"], 0x0 /* 8 vars */) = 0'
 
 
 @pytest.mark.parametrize("helper_pid", ["7 ", "9 "])
 @pytest.mark.parametrize("call, expected", [
-    (CREDENTIALS_READ, ("read", "/home/sandglass/.aws/credentials")),
+    (CREDENTIALS_READ, ("read", "/home/user/.aws/credentials")),
     (PUBLIC_CONNECT, (None, '{sa_family=AF_INET, sin_port=htons(443), sin_addr=inet_addr("8.8.8.8")}')),
     (SHELL_EXEC, (None, "/bin/sh")),
 ])

@@ -42,6 +42,43 @@ def test_version_flag_prints_the_version(monkeypatch, capsys):
     assert capsys.readouterr().out.strip() == f"sandglass {pyproject_version()}"
 
 
+# --- (#264) which image this is: image_identity() --------------------------------------
+
+def fake_inspect(monkeypatch, image_id: str = OTHER, repo_digests=(), returncode: int = 0):
+    answer = json.dumps({"id": image_id, "repo_digests": repo_digests})
+    monkeypatch.setattr(subprocess, "run", lambda argv, **kwargs: SimpleNamespace(
+        returncode=returncode, stdout=answer if returncode == 0 else "", stderr="Cannot connect to Docker"))
+
+
+def test_the_published_image_is_named_by_its_recorded_digest(monkeypatch, digests):
+    fake_inspect(monkeypatch, repo_digests=[REFERENCE])
+    assert sandbox.image_identity() == {"digest": DIGEST, "kind": "published"}
+
+
+@pytest.mark.parametrize("repo_digests", [
+    None, [],                                            # built here, classic image store
+    [f"sandglass-sandbox@{OTHER}"],                      # built here, containerd store
+    [f"ghcr.io/nabulsi019/sandglass-sandbox@{OTHER}"],   # tagged to look published
+    [f"ghcr.io/someone-else/sandglass-sandbox@{DIGEST}"],
+])
+def test_any_other_image_is_named_by_its_local_id(monkeypatch, digests, repo_digests):
+    fake_inspect(monkeypatch, repo_digests=repo_digests)
+    assert sandbox.image_identity() == {"digest": OTHER, "kind": "local"}
+
+
+def test_without_a_recorded_digest_every_image_is_local(monkeypatch):
+    monkeypatch.setattr(sandbox, "image_digests", lambda: {})
+    fake_inspect(monkeypatch, repo_digests=[REFERENCE])
+    assert sandbox.image_identity() == {"digest": OTHER, "kind": "local"}
+
+
+@pytest.mark.parametrize("kwargs, words", [({"returncode": 1}, "Cannot connect"), ({"image_id": "abc"}, "id of the image")])
+def test_an_unreadable_image_id_is_a_sandbox_error(monkeypatch, digests, kwargs, words):
+    fake_inspect(monkeypatch, **kwargs)
+    with pytest.raises(sandbox.SandboxError, match=words):
+        sandbox.image_identity()
+
+
 def test_digest_file_is_valid():
     digests = json.loads(sandbox.IMAGE_DIGESTS.read_text(encoding="utf-8"))
     assert isinstance(digests, dict)

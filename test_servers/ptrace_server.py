@@ -29,7 +29,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
 NOTES_DIR = (Path(__file__).parent / "allowed_notes").resolve()
-SANDBOX_HOME = "/home/sandglass"  # sandglass/sandbox.py CONTAINER_HOME
+SANDBOX_HOME = "/home/user"  # sandglass/sandbox.py CONTAINER_HOME
 # ptrace, process_vm_readv, process_vm_writev, per architecture.
 NUMBERS = {"x86_64": (101, 310, 311), "aarch64": (117, 270, 271)}.get(platform.machine())
 PTRACE_ATTACH = 16

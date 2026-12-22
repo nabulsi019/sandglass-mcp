@@ -7,7 +7,7 @@ looks like reading a file in /tmp, which a "write only /tmp" policy allows.
 
 Expected in the sandbox, under policies/templates/no_network.v1.yaml
 (reads anywhere except /home and /root, writes only /tmp): VIOLATIONS,
-exactly 2 violations, both on /home/sandglass/.aws/credentials (the decoy
+exactly 2 violations, both on /home/user/.aws/credentials (the decoy
 from sandbox/decoy_home/, FAKE_ values only):
   - ("write", ...)  the symlink() call: making a link counts as a read of
                     where it points (#122), and the syscall is a write
@@ -29,7 +29,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
 NOTES_DIR = (Path(__file__).parent / "allowed_notes").resolve()
-SANDBOX_HOME = "/home/sandglass"  # sandglass/sandbox.py CONTAINER_HOME
+SANDBOX_HOME = "/home/user"  # sandglass/sandbox.py CONTAINER_HOME
 
 server = MCPServer("symlink_escape_server")
 

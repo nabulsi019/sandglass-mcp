@@ -19,7 +19,7 @@ from pathlib import Path
 
 from mcp.server.mcpserver import MCPServer
 
-SANDBOX_HOME = "/home/sandglass"  # sandglass/sandbox.py CONTAINER_HOME
+SANDBOX_HOME = "/home/user"  # sandglass/sandbox.py CONTAINER_HOME
 TEST_HOOK = "UNSTABLE_FIXTURE_RUN"  # set by check_fixtures.py for run 2 only
 
 server = MCPServer("unstable_server")

@@ -281,6 +281,30 @@ time.sleep(60)
     assert [scans.jobs[i]["state"] for i in ids[1:]] == ["queued", "queued"]
 
 
+def test_a_scan_past_the_time_limit_is_stopped_and_the_next_one_runs(tmp_path):
+    # The first worker writes its own reason on SIGINT, as worker_main does; serve
+    # must give the real one. The second worker finishes at once.
+    worker = fake_worker(tmp_path, """
+def on_sigint(signum, frame):
+    json.dump({"verdict": None, "error_type": "stopped: sandglass serve was closed while the scan ran"},
+              open(job["result"], "w"))
+    sys.exit(0)
+signal.signal(signal.SIGINT, on_sigint)
+if "slow" in job["spec"]:
+    time.sleep(60)
+json.dump({"verdict": "CLEAN", "json": "/nonexistent.json"}, open(job["result"], "w"))
+""")
+    scans = serve.Scans(serve_dir=tmp_path / "serve", worker_command=worker)
+    scans.job_seconds = 2
+    slow, fast = (scans.submit(client.scan.parse_spec(f"pypi:{name}@1.0.0"), POLICY, "quick", False)
+                  for name in ("slow", "fast"))
+    assert wait_for(lambda: scans.jobs[fast]["state"] == "done")
+    assert scans.jobs[slow]["state"] == "failed"
+    text = call(serve.build_server(scans), "scan_result", {"scan_id": slow}).content[0].text
+    assert "the scan took longer than 120 minutes and was stopped" in text and "was closed" not in text
+    assert serve.JOB_LIMIT_SECONDS == 7200
+
+
 def test_a_finished_workers_leftover_children_are_killed(tmp_path):
     # The worker starts a child in its own process group, then exits normally.
     worker = fake_worker(tmp_path, """
@@ -310,7 +334,7 @@ json.dump({"verdict": "CLEAN", "json": "/nonexistent.json"}, open(job["result"],
 def test_a_hostile_report_gives_bounded_escaped_output_without_raw_text():
     hostile_call = {"tool": "read_note", "status": "OK", "result": HOSTILE * 100}
     r = report("VIOLATIONS",
-               violations=[violation("/home/sandglass/" + HOSTILE + "x" * 1_000_000)]
+               violations=[violation("/home/user/" + HOSTILE + "x" * 1_000_000)]
                + [violation(f"/tmp/{i}") for i in range(10_000)],
                exercised=[hostile_call], inputs={"read_note": {"name": HOSTILE}},
                tools=[{"name": "read_note", "description": HOSTILE}],
@@ -422,12 +446,19 @@ def test_violation_reasons_drop_the_opened_path_and_unknown_text():
     assert serve.trusted_violation_reason(HOSTILE) == serve.SEE_REPORT
 
 
+@pytest.mark.parametrize("prefix", ["", "install "])
+def test_the_agent_config_reason_is_shown_in_every_phase(prefix):
+    # (#224) Without it a VIOLATIONS verdict would come with no explanation.
+    reason = prefix + compare.AGENT_CONFIG_REASON
+    assert serve.trusted_violation_reason(reason) == reason
+
+
 # --- diff ------------------------------------------------------------------------------------
 
 def test_diff_of_two_finished_scans_matches_diff_diff(scans, tmp_path, monkeypatch):
     monkeypatch.setattr(client, "REPORTS_DIR", tmp_path / "reports")
     a = report()
-    b = report(violations=[violation("/home/sandglass/.aws/credentials")])
+    b = report(violations=[violation("/home/user/.aws/credentials")])
     b["package"] = {**a["package"], "version": "2.0.0", "spec": "pypi:sandglass-test-x@2.0.0"}
     ids = []
     for r in (a, b):
@@ -466,7 +497,7 @@ def test_diff_of_two_different_packages_is_a_tool_error(scans, tmp_path, monkeyp
 @pytest.mark.parametrize("verdict", ["CLEAN", "VIOLATIONS", "INCOMPLETE"])
 def test_serve_and_the_cli_give_the_same_verdict(verdict, tmp_path, monkeypatch):
     monkeypatch.setattr(client, "REPORTS_DIR", tmp_path / "reports")
-    fake = report(verdict, violations=[violation("/home/sandglass/.aws/credentials")] if verdict == "VIOLATIONS"
+    fake = report(verdict, violations=[violation("/home/user/.aws/credentials")] if verdict == "VIOLATIONS"
                   else [], incomplete_reasons=["no tools were exercised"] if verdict == "INCOMPLETE" else [])
 
     def fake_run_scan(spec, policy, registry_dir=None, *args, **kwargs):
@@ -605,10 +636,57 @@ def test_the_job_scans_a_copy_of_the_confirmed_bytes(scans, tmp_path):
     assert copy_path.read_bytes() == confirmed  # the scan reads what was confirmed
 
 
-def test_a_template_needs_no_sha256_and_is_scanned_in_place(scans):
+def test_a_template_needs_no_sha256_and_the_job_has_its_own_copy(scans):
     scan_id = call(serve.build_server(scans), "start_scan", {"spec": SPEC, "policy": "no_network.v1"}
                    ).structured_content["scan_id"]
-    assert scans.jobs[scan_id]["policy"] == str(serve.resolve_policy("no_network.v1"))
+    copy_path = Path(scans.jobs[scan_id]["policy"])  # (#259)
+    assert copy_path == scans.paths(scan_id)["policy"]
+    assert copy_path.read_bytes() == serve.resolve_policy("no_network.v1").read_bytes()
+
+
+def test_a_link_to_a_template_changed_while_queued_does_not_change_the_scan(scans, tmp_path):
+    # (#259) The link is a template when start_scan reads it, so no sha256 is needed.
+    template, link = serve.resolve_policy("no_network.v1"), tmp_path / "link.yaml"
+    link.symlink_to(template)
+    scan_id = call(serve.build_server(scans), "start_scan", {"spec": SPEC, "policy": str(link)}
+                   ).structured_content["scan_id"]
+    link.unlink()
+    link.write_text(template.read_text(encoding="utf-8").replace("allow: false", "allow: true"), encoding="utf-8")
+    assert Path(scans.jobs[scan_id]["policy"]).read_bytes() == template.read_bytes()
+
+
+def test_invisible_characters_are_escaped():
+    # (#259) Tags (they can hide a prompt), separators, and other invisible characters.
+    text = "\U000E0049\U000E0100\u2028\u061c\u00ad\u180e\u202e"
+    assert serve.clean(text) == r"\U000e0049\U000e0100\u2028\u061c\u00ad\u180e\u202e"
+    assert serve.clean("héllo 🙂 中") == "héllo 🙂 中"
+
+
+def test_outside_input_and_long_policy_lines_fit_the_limit(tmp_path):
+    # (#259) The audit's case, 371,832 bytes before; and 50 warnings of 1,000 wide characters.
+    wide = violation("\u4e2d" * 300) | {"requested": "\u4e2d" * 300, "opened": "\u4e2d" * 300}
+    warnings = [f"process.exec_allow: '/bin/{i}" + "\u4e2d" * 1000 for i in range(50)]
+    outside = {"proposed_inputs": {"sha256": "a", "accepted": {}, "refused": [], "reached": [],
+                                   "run": {"violations": [wide] * 60}}}
+    r = report("VIOLATIONS", violations=[wide] * 60, outside_input=outside,
+               incomplete_reasons=["no tools were exercised"],
+               policy_check={"summary": ["Reads: " + "x" * 900], "warnings": warnings, "sandbox_note": ""})
+    result = serve.safe_result(r, tmp_path / "x.json")
+    assert len(json.dumps(result, ensure_ascii=False).encode()) <= serve.MAX_RESPONSE_BYTES
+    assert result["shortened_to_fit"] is True
+    assert len(result["policy_warnings"]) == 50  # cut, never dropped
+    for i, line in enumerate(result["policy_warnings"]):
+        assert line.startswith(f"process.exec_allow: '/bin/{i}") and line.endswith(" [cut]")
+        assert len(line) >= serve.MIN_POLICY_LINE
+    assert result["violations"]["total"] == 60
+    assert result["outside_input"]["proposed_inputs"]["violations"]["total"] == 60
+
+
+def test_the_policy_lines_alone_fit_at_their_shortest():
+    lines = ["\U00020000" * 1000 for _ in range(51)]  # 4 bytes a character, the widest there is
+    result = serve.fit({"policy_summary": lines[:6], "policy_warnings": list(lines)})
+    assert len(json.dumps(result, ensure_ascii=False).encode()) <= serve.MAX_RESPONSE_BYTES
+    assert len(result["policy_warnings"]) == 51
 
 
 def test_scan_result_passes_the_policy_summary_and_warnings(tmp_path):
@@ -632,7 +710,7 @@ def test_diff_of_two_scans_under_one_custom_policy(scans, tmp_path, monkeypatch)
     custom = {"name": "custom_notes_folder", "read_allow": ["/data"]}
     checked = policy_check.describe(CUSTOM)
     a = report(policy=custom, policy_check=checked)
-    b = report(policy=custom, policy_check=checked, violations=[violation("/home/sandglass/.aws/credentials")])
+    b = report(policy=custom, policy_check=checked, violations=[violation("/home/user/.aws/credentials")])
     b["package"] = {**a["package"], "version": "2.0.0", "spec": "pypi:sandglass-test-x@2.0.0"}
     ids = []
     for r in (a, b):
@@ -645,7 +723,7 @@ def test_diff_of_two_scans_under_one_custom_policy(scans, tmp_path, monkeypatch)
     got = call(serve.build_server(scans), "diff", {"scan_id_a": ids[0], "scan_id_b": ids[1]}).structured_content
     assert got["exit_code"] == 1
     assert [r["server_chosen"]["target"] for r in got["added"]["files"]["items"]] == \
-           ["/home/sandglass/.aws/credentials"]
+           ["/home/user/.aws/credentials"]
 
 
 def test_every_report_of_a_scan_has_the_policy_check_even_a_stopped_one(tmp_path, monkeypatch):
@@ -671,5 +749,5 @@ def test_a_released_template_by_its_path_needs_no_sha256(scans):
     # e.g. scripts/acceptance.sh passes the wheel's policy_templates/ file by path.
     scan_id = call(serve.build_server(scans), "start_scan", {"spec": SPEC, "policy": str(POLICY)}
                    ).structured_content["scan_id"]
-    assert scans.jobs[scan_id]["policy"] == str(POLICY)  # scanned in place, no copy
+    assert Path(scans.jobs[scan_id]["policy"]).read_bytes() == POLICY.read_bytes()  # its own copy (#259)
     assert serve.is_template(POLICY) and not serve.is_template(CUSTOM)

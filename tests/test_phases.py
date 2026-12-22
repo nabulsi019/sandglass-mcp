@@ -63,7 +63,7 @@ def test_no_tool_calls_means_everything_is_startup():
 
 
 def test_probes_and_domains_get_a_phase():
-    stat = '8 10:00:00.8 newfstatat(AT_FDCWD, "/home/sandglass/.ssh", 0x7f, 0) = 0'
+    stat = '8 10:00:00.8 newfstatat(AT_FDCWD, "/home/user/.ssh", 0x7f, 0) = 0'
     result = run([LAUNCH, TOOL_CALL, stat, EXITED])
     assert result["probes"][0]["phase"] == "tool-call"
 
