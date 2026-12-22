@@ -1,0 +1,13 @@
+{
+  "name": "sandglass-test-darwin-only",
+  "version": "1.0.0",
+  "description": "Sandglass test package (#282): macOS only, so npm never downloads it in the Linux container. Never published.",
+  "license": "Apache-2.0",
+  "private": true,
+  "os": [
+    "darwin"
+  ],
+  "dependencies": {
+    "sandglass-test-notes": "1.0.0"
+  }
+}

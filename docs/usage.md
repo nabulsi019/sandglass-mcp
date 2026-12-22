@@ -263,6 +263,11 @@ What happens (`sandglass/scan.py`):
      have an integrity of exactly one hash, unless it is bundled inside
      another package's tarball (`refused dependency in the npm lockfile`).
 
+     npm leaves out optional dependencies for another platform (a prebuilt
+     macOS binary, for example). The report lists them as not downloaded
+     (#282). Any other package missing from the cache stops the scan
+     (INCOMPLETE), also an optional one for the sandbox's own platform.
+
      What it can't stop: npm itself downloads and unpacks the tarballs
      (inside the container), and a package's registry could see the request.
      The container doesn't see the decoy credentials or your files.

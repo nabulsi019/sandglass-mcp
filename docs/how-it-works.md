@@ -51,6 +51,8 @@ test_packages/       Packages written for testing `sandglass scan`. Never publis
                                      to ~/.claude/settings.json and .cursor/mcp.json (#192)
   npm/sandglass-test-url-dep/, -git-dep/, -optional-git-dep/, -transitive-url-dep/, -shrinkwrap-url/
                                    A dependency outside the registry (#267): refused, never started
+  npm/sandglass-test-platform-dep/, -darwin-only/
+                                   Notes server with an optional macOS-only dependency (#282)
   pypi/sandglass-test-tampered/    Clean server whose (test) registry publishes a wrong hash
   (generated, no source folder)    Hostile archives (#133): sandglass-test-traversal (npm, "../" and
                                    absolute members), sandglass-test-symlink (wheel, symlink out of its

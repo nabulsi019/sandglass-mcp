@@ -112,8 +112,8 @@ def test_npm_tarball_found_in_the_cache_through_the_lockfile(tmp_path):
     assert content == folder / "npm-cache/_cacache/content-v2/sha512" / hex_digest[:2] / hex_digest[2:4] / hex_digest[4:]
     content.parent.mkdir(parents=True)
     content.write_bytes(DATA)
-    files, labels, artifact = scan._cache_tarballs(NPM, folder)
-    assert files == [content] and artifact == content
+    files, labels, artifact, not_downloaded = scan._cache_tarballs(NPM, folder, "x86_64-linux-gnu")
+    assert files == [content] and artifact == content and not_downloaded == []
     assert labels[content] == "@demo/server@1.2.3 (npm cache)"
 
 

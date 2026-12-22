@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from sandglass import PROJECT_ROOT, sandbox, scan, serve
+from sandglass import PROJECT_ROOT, compare, sandbox, scan, serve
 from sandglass.scan import ScanError, parse_spec
 from tests.test_scan import build_test_packages
 
@@ -208,6 +208,7 @@ def test_a_refusal_without_a_readable_line_is_still_a_refusal(monkeypatch, tmp_p
 
 
 HASH = "sha512-" + "A" * 86 + "=="
+X64 = "x86_64-linux-gnu"  # sandbox.detect_multiarch()'s name for the sandbox's processor
 
 
 def _lockfile(tmp_path, entry: dict):
@@ -235,7 +236,7 @@ def _lockfile(tmp_path, entry: dict):
 def test_a_lockfile_entry_without_a_registry_url_and_a_hash_is_refused(tmp_path, entry, reason):
     _lockfile(tmp_path, entry)
     with pytest.raises(ScanError, match="refused dependency in the npm lockfile") as error:
-        scan._lock_tarballs(tmp_path)
+        scan._lock_tarballs(tmp_path, X64)
     assert reason in str(error.value) and "not installed" in str(error.value)
     assert serve.trusted_reason(str(error.value)) == "refused dependency in the npm lockfile" + serve.DETAILS_IN_REPORT
 
@@ -246,12 +247,76 @@ def test_an_old_http_registry_url_in_a_lockfile_is_the_registry(tmp_path):
     content = scan.cache_content_path(tmp_path / "npm-cache", HASH)
     content.parent.mkdir(parents=True)
     content.write_bytes(b"x")
-    assert scan._lock_tarballs(tmp_path)[0] == [content]
+    assert scan._lock_tarballs(tmp_path, X64)[0] == [content]
 
 
 def test_a_bundled_package_needs_no_url_or_hash(tmp_path):
     _lockfile(tmp_path, {"inBundle": True})
-    assert scan._lock_tarballs(tmp_path)[0] == []
+    assert scan._lock_tarballs(tmp_path, X64)[0] == []
+
+
+# --- (#282) optional dependencies for another platform --------------------------------
+
+def _left_out(tmp_path, packages: dict, multiarch=X64) -> list[str]:
+    """What _lock_tarballs says npm didn't download; the cache holds nothing."""
+    (tmp_path / "project").mkdir()
+    lock = {"packages": {f"node_modules/{name}": {
+        "version": "1.0.0", "integrity": HASH, "resolved": f"https://registry.npmjs.org/{name}/-/x.tgz", **info}
+        for name, info in packages.items()}}
+    (tmp_path / "project" / "package-lock.json").write_text(json.dumps(lock))
+    files, _, _, not_downloaded = scan._lock_tarballs(tmp_path, multiarch)
+    assert files == []
+    return not_downloaded
+
+
+@pytest.mark.parametrize("info", [
+    {"os": ["darwin"]}, {"os": "win32"}, {"os": ["!linux"]}, {"cpu": ["arm64"]}, {"os": ["linux"], "cpu": ["arm64", "arm"]},
+])
+def test_an_optional_dependency_for_another_platform_is_listed_not_required(tmp_path, info):
+    assert _left_out(tmp_path, {"dep": {"optional": True, **info}}) == ["dep@1.0.0"]
+
+
+@pytest.mark.parametrize("info", [
+    {"os": ["darwin"]},                                      # not optional
+    {"optional": True},                                      # no platform named
+    {"optional": True, "os": ["linux"], "cpu": ["x64"]},     # the sandbox's own: its download failed
+    {"optional": True, "os": ["!darwin"], "cpu": ["any"]},
+    {"optional": True, "os": 5},
+    {"optional": True, "os": ["darwin"], "inBundle": True},  # bundled: never listed as not downloaded
+    {"optional": True, "os": ["darwin"], "version": "1.0.0\n## x"},  # its name would go in the report
+])
+def test_every_other_missing_package_still_stops_the_scan(tmp_path, info):
+    with pytest.raises(ScanError, match="node_modules/dep is not in the downloaded npm cache"):
+        _left_out(tmp_path, {"dep": info})
+
+
+def test_the_sandboxs_processor_decides(tmp_path):
+    packages = {"dep": {"optional": True, "cpu": ["x64"]}}
+    assert _left_out(tmp_path, packages, "aarch64-linux-gnu") == ["dep@1.0.0"]
+
+
+def test_an_unknown_processor_leaves_nothing_out(tmp_path):
+    with pytest.raises(ScanError, match="not in the downloaded npm cache"):
+        _left_out(tmp_path, {"dep": {"optional": True, "os": ["darwin"]}}, "riscv64-linux-gnu")
+
+
+def test_what_a_left_out_package_depends_on_is_still_required(tmp_path):
+    # npm downloads it, so it has to be in the cache.
+    with pytest.raises(ScanError, match="node_modules/helper is not in the downloaded npm cache"):
+        _left_out(tmp_path, {"mac": {"optional": True, "os": ["darwin"], "dependencies": {"helper": "1"}},
+                             "helper": {"optional": True}})
+
+
+def test_a_left_out_package_must_still_come_from_the_registry(tmp_path):
+    with pytest.raises(ScanError, match="not from the npm registry"):
+        _left_out(tmp_path, {"dep": {"optional": True, "os": ["darwin"], "resolved": "http://elsewhere.invalid/x"}})
+
+
+def test_the_report_lists_them():
+    package = {"spec": "npm:x@1.0.0", "source": "test", "files": [], "entry": None, "not_downloaded": ["dep@1.0.0"]}
+    assert "  - `dep@1.0.0`" in compare._package_section({"package": package})
+    del package["not_downloaded"]
+    assert not any("not downloaded" in line for line in compare._package_section({"package": package}))
 
 
 def test_a_test_registry_is_passed_to_npm(monkeypatch, tmp_path):

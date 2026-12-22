@@ -971,6 +971,8 @@ def run_scan(spec: scan.PackageSpec, policy_path: Path, registry_dir: Path | Non
             with durations.phase("download"):
                 prepared = scan.download(spec, folder, multiarch, registry_dir)
                 package["files"] = scan.describe_files(prepared)  # each with its sha256
+                if prepared.not_downloaded:  # (#282) optional, for another platform
+                    package["not_downloaded"] = prepared.not_downloaded
                 if spec.ecosystem == "github":
                     # (#215) A git repository is Python or npm: its runtime is known only now.
                     runtime = scan.runtime_for_prepared(prepared)

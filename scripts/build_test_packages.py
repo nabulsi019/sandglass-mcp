@@ -45,7 +45,7 @@ SOURCES = PROJECT_ROOT / "test_packages"
 DIST = SOURCES / "dist"
 
 # package.json fields the npm registry publishes that decide what npm downloads.
-NPM_DEPENDENCY_FIELDS = ("dependencies", "optionalDependencies")
+NPM_DEPENDENCY_FIELDS = ("dependencies", "optionalDependencies", "os", "cpu")
 
 FIXED_DATE = (1980, 1, 1, 0, 0, 0)  # the earliest date a zip file can hold
 

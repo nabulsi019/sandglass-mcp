@@ -631,10 +631,10 @@ def test_a_symlinked_package_json_left_by_the_container_is_replaced_not_followed
     elsewhere.write_text("untouched")
     original = scan._lock_tarballs
 
-    def plant_link(folder):  # after the container: package.json is now a symlink out
+    def plant_link(folder, multiarch):  # after the container: package.json is now a symlink out
         (folder / "project" / "package.json").unlink()
         (folder / "project" / "package.json").symlink_to(elsewhere)
-        return original(folder)
+        return original(folder, multiarch)
     monkeypatch.setattr(scan, "_lock_tarballs", plant_link)
     scan.download(NPM_SPEC, tmp_path, "x86_64-linux-gnu", None)
     assert elsewhere.read_text() == "untouched"
