@@ -95,7 +95,18 @@ So a script can tell "called wrong" from "the run can't be trusted" (#124).
 
 Every run with `--sandbox`, and every `sandglass scan`, writes three files
 with the same name in `reports/`: `<server>_<timestamp>.json`, `.md` and
-`.html` (#50). The HTML report is one self-contained file: one inline
+`.html` (#50). A second run of the same server within one second gets `-2`
+after the time (then `-3`, ...), so no report is overwritten (#259).
+
+**Text the server chose.** Tool names, results, paths, domains and package
+logs can hold escape sequences, newlines and invisible characters. In the
+terminal and the Markdown each of those shows as `?` (a newline as a space
+in the Markdown; in a code span they are left out), and in the terminal
+every further line of a tool's result or a log starts with `  | `, so it
+can't pass for a line of Sandglass's own. The JSON report keeps the original
+text (#259).
+
+The HTML report is one self-contained file: one inline
 style, no scripts, no external CSS, fonts or images, and a
 Content-Security-Policy (`default-src 'none'`) so it can't load or run
 anything. Its five sections:
@@ -682,7 +693,9 @@ verdict and violations as its `EXPECTED_SCANS` entry.
 4. calls `start_scan` with the path and `policy_sha256` set to the
    `sha256` `validate_policy` returned. The scan reads a copy of the file
    as it was then (in `reports/serve/<scan id>.policy.yaml`); if the file
-   changed since it was validated, `start_scan` refuses.
+   changed since it was validated, `start_scan` refuses. A template is
+   copied the same way (#259), so the report's reproduce command names the
+   copy, not the template.
 
 The same check in a terminal: `uv run sandglass validate-policy <file>`
 (exit 0 valid, even with warnings; 2 invalid), and `sandglass scan` prints
@@ -1242,8 +1255,8 @@ dataset. A dict field becomes one column per key (`violations_by_type.network`,
 null (or a field the row's schema didn't have) is an empty cell. It prints
 how many builds the file holds: rows of two builds shouldn't be counted
 together. A cell that starts with `=`, `+`, `-`, `@`, a tab, a
-carriage return or a newline gets a leading `'`, so a spreadsheet shows it as text instead
-of running it as a formula: program paths and DNS names are chosen by the
+carriage return or a newline gets a leading `'`, in every item of a list too, and every cell is
+quoted (#259), so a spreadsheet shows it as text instead of running it as a formula: program paths and DNS names are chosen by the
 server.
 
 **Analysis.** `scripts/analyze_dataset.py` (#208) reads a dataset (never

@@ -31,6 +31,7 @@ sandglass/
   inputs.py          Builds one valid tool input from a tool's JSON schema and descriptions
   claims.py          Checks --claims-file and compares the claims with what the run did (#207)
   outside_input.py   Renders outside input (proposed inputs, claims) in every report; never the verdict
+  text.py            Cleans text from packages, servers and traces before it is shown (#259)
   scan.py            `sandglass scan`: package spec, download on the host, install in the sandbox
   baselines/
     python312_slim.yaml   System files python:3.12-slim-trixie reads at startup (reads only)

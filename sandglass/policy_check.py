@@ -18,7 +18,6 @@ the guard, so `sandglass serve` and the report always show them.
 
 import hashlib
 import posixpath
-import re
 import tempfile
 from pathlib import Path
 
@@ -88,10 +87,7 @@ def validate(path: str | Path) -> dict:
             policy = load_policy(copy, in_sandbox=True, multiarch=STAND_IN_MULTIARCH,
                                  container_script=STAND_IN_ENTRY, package_dir=str(sandbox.CONTAINER_PACKAGE))
             raw = _raw(copy)
-        except yaml.YAMLError as exc:
-            result["errors"] = [_yaml_error(exc)]
-            return result
-        except (PolicyError, OSError, UnicodeDecodeError) as exc:
+        except (PolicyError, OSError) as exc:
             # An error that names the file names the person's file, not the copy.
             result["errors"] = [str(exc).replace(str(copy), str(path))]
             return result
@@ -110,25 +106,6 @@ def _raw(path: str | Path) -> dict:
     """The YAML as written (load_policy has already checked it's a mapping)."""
     with open(path, encoding="utf-8") as f:
         return yaml.safe_load(f)
-
-
-# A quoted token in PyYAML's problem text ('alias', "tag", '\t'): text from the file.
-QUOTED_RE = re.compile(r"'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\"")
-# What may remain of PyYAML's own words once quoted tokens are gone.
-UNSAFE_PROBLEM_RE = re.compile(r"[^A-Za-z0-9 <>,.:()-]")
-
-
-def _yaml_error(exc: yaml.YAMLError) -> str:
-    """A YAML error as the problem and where it is, never the file's text:
-    PyYAML's message quotes the lines around the error, and its problem
-    can quote a token from the file (an alias, anchor or tag name), so
-    quoted tokens become "(text from the file)" and anything else odd goes."""
-    problem = getattr(exc, "problem", None) or "the file can't be parsed"
-    problem = QUOTED_RE.sub("(text from the file)", str(problem))
-    problem = " ".join(UNSAFE_PROBLEM_RE.sub(" ", problem).split())[:120]
-    mark = getattr(exc, "problem_mark", None)
-    where = f" (line {mark.line + 1}, column {mark.column + 1})" if mark else ""
-    return f"not valid YAML: {problem}{where}"
 
 
 # ---------------------------------------------------------------------------
@@ -228,6 +205,9 @@ def warnings(policy: Policy, raw: dict) -> list[str]:
         if _normal(entry) == "/" and not policy.read_deny:
             out.append("filesystem.read_allow: '/' with no read_deny lets the server read every file "
                        "in the sandbox without a violation")
+    # (b2) writes everywhere (#259)
+    out += [f"filesystem.write_allow: '{entry}' lets the server write anywhere in the sandbox without a violation"
+            for entry in policy.write_allow if _normal(entry) == "/"]
     # (h) the agent config rule (#224), turned off or narrowed
     if not policy.agent_config_deny:
         out.append("filesystem.agent_config_exempt turns the agent config rule off: an install that adds an MCP "

@@ -46,6 +46,7 @@ HOSTILE = {
     "minLength": obj(a={"type": "string", "minLength": 10**12}),
     "big default": big_default(1000),
     "allOf parts": many_parts(8000),
+    "number too long to print": obj(a={"type": "integer", "exclusiveMinimum": 10**4300 - 1}),
     "allOf is a number": obj(a={"allOf": 5}),
     "properties is a list": {"type": "object", "properties": [1]},
     "required holds an object": {"type": "object", "required": [{}]},
@@ -67,7 +68,8 @@ def test_a_hostile_schema_is_an_input_error_within_the_limit(name):
 
 
 @pytest.mark.parametrize("depth", ["quick", "deep"])
-@pytest.mark.parametrize("name", ["slow pattern", "fan-out", "allOf is a number", "minItems"])
+@pytest.mark.parametrize("name", ["slow pattern", "fan-out", "allOf is a number", "minItems",
+                                  "number too long to print"])
 def test_the_next_tool_still_runs(tmp_path, monkeypatch, name, depth):
     tools = [{"name": "hostile", "inputSchema": HOSTILE[name]},
              {"name": "second", "inputSchema": {"type": "object"}}]

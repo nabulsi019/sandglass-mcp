@@ -6,7 +6,7 @@ for the values only Docker knows.
 
 import pytest
 
-from sandglass import PROJECT_ROOT, client, compare, html_report, policy_check
+from sandglass import PROJECT_ROOT, batch, client, compare, html_report, policy_check
 
 TEMPLATES = PROJECT_ROOT / "policies" / "templates"
 CUSTOM = PROJECT_ROOT / "policies" / "custom" / "custom_notes_folder.yaml"
@@ -226,7 +226,7 @@ RISKY = {"summary": ["Reads: any file", "<b>Writes: none</b>"],
 def test_the_markdown_has_the_policy_in_plain_words_only_when_present():
     markdown = compare._markdown(minimal_report(RISKY))
     section = markdown[markdown.index("## Policy in plain words"):]
-    assert "- Reads: any file" in section and "- network.allow: true: <script>x</script>" in section
+    assert "- Reads: any file" in section and "- network.allow: true: &lt;script>x&lt;/script>" in section  # (#259) no HTML
     assert compare.POLICY_WARNINGS_INTRO in section and policy_check.SANDBOX_NOTE in section
     assert "## Policy in plain words" not in compare._markdown(minimal_report())
     no_warnings = compare._markdown(minimal_report({**RISKY, "warnings": []}))
@@ -278,6 +278,42 @@ def test_a_double_slash_root_is_read_anywhere(tmp_path):
     assert checked["summary"][0] == "Reads: any file"
     assert any("with no read_deny lets the server read every file" in w for w in checked["warnings"])
     assert any("lets the server read /home, /root" in w for w in checked["warnings"])
+
+
+@pytest.mark.parametrize("text, error", [
+    ("a: " + "[" * 5000, "not valid YAML: nested too deeply"),
+    ("a: 2020-99-99", "not valid YAML: a value can't be read"),
+    ("a: !!timestamp x", "not valid YAML: a value can't be read"),
+    ("a: !!int ''", "not valid YAML: a value can't be read"),
+    ("a: !!bool x", "not valid YAML: a value can't be read"),
+    ("a: [", "not valid YAML: "),
+    (b"a: \xff", "codec can't decode"),
+])
+def test_an_unreadable_file_is_invalid_in_every_command_never_a_traceback(tmp_path, capsys, monkeypatch,
+                                                                         text, error):
+    # (#259) validate-policy, scan and batch: exit 2, before any Docker call.
+    path = tmp_path / "bad.yaml"
+    path.write_bytes(text if isinstance(text, bytes) else text.encode())
+    checked = policy_check.validate(path)
+    assert not checked["valid"] and error in checked["errors"][0]
+    listing = tmp_path / "list.txt"
+    listing.write_text(f"pypi:x@1.0.0 {path}\n", encoding="utf-8")
+    monkeypatch.setattr(client, "run_scan", lambda *a, **k: pytest.fail("no scan may start"))
+    for command in (lambda: client.scan_main(["pypi:x@1.0.0", "--policy", str(path)]),
+                    lambda: client.validate_policy_main([str(path)]),
+                    lambda: batch.batch_main([str(listing), "--dataset", str(tmp_path / "d.jsonl")])):
+        with pytest.raises(SystemExit) as exc:
+            command()
+        assert exc.value.code == 2
+        shown = capsys.readouterr()
+        assert error in shown.out + shown.err
+
+
+@pytest.mark.parametrize("entry", ["/", "//", "/."])
+def test_a_write_anywhere_warns(tmp_path, entry):
+    assert warnings_for(tmp_path, filesystem=f"read_allow: [/data]\n  write_allow: ['{entry}']") == [
+        f"filesystem.write_allow: '{'//' if entry == '//' else '/'}' lets the server write anywhere in the sandbox "
+        "without a violation"]
 
 
 @pytest.mark.parametrize("text, token", [

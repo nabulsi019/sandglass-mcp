@@ -51,6 +51,7 @@ from sandglass.inputs import DEFAULT_MODE, MODES
 from sandglass.policy import PolicyError, check_scan_paths
 # violation_type, VIOLATION_TYPES and LINK_REASON moved to score.py (#209);
 # imported here so batch.violation_type and the others keep working.
+from sandglass.text import terminal
 from sandglass.score import LINK_REASON, VIOLATION_TYPES, violation_type  # noqa: F401
 
 # The dataset's row format. #209 made it 2: `score` is filled in and
@@ -163,7 +164,7 @@ def parse_list(path: Path, default_policy: Path | None = None) -> list[BatchRow]
         try:
             check_scan_paths(policy)  # as `sandglass scan` does (#123)
         except PolicyError as exc:
-            raise bad(str(exc)) from None
+            raise bad(terminal(exc)) from None
         depth = columns[2] if len(columns) > 2 else client.DEFAULT_DEPTH
         if depth not in client.DEPTHS:
             raise bad(f"depth must be quick or deep, got {depth!r}")
@@ -179,7 +180,7 @@ def check_policies(rows: list[BatchRow]) -> None:
         try:
             client._scan_policy(policy, client.PENDING_ENTRY, CHECK_MULTIARCH, runtime)
         except PolicyError as exc:
-            raise BatchError(f"policy {policy}: {exc}") from None
+            raise BatchError(terminal(f"policy {policy}: {exc}")) from None
 
 
 def policy_sha256(path: Path) -> str:
@@ -399,7 +400,7 @@ def run_batch(rows: list[BatchRow], dataset: Path, registry_dir: Path | None = N
                 report = client.run_scan(row.spec, row.policy, registry_dir, inputs_mode=inputs_mode,
                                          **client.depth_argument(row.depth))
             except PolicyError as exc:
-                raise BatchStopped(f"policy {row.policy}: {exc}", written, 2) from None
+                raise BatchStopped(terminal(f"policy {row.policy}: {exc}"), written, 2) from None
             now = sandbox.image_identity()
             if now != image:  # rebuilt or replaced meanwhile: which one ran this scan is unknown
                 raise BatchStopped(
@@ -413,7 +414,7 @@ def run_batch(rows: list[BatchRow], dataset: Path, registry_dir: Path | None = N
             done[key] = new
             written += 1
     except sandbox.SandboxError as exc:
-        raise BatchStopped(f"Sandbox error: {exc}", written, client.EXIT_CODES["INCOMPLETE"]) from None
+        raise BatchStopped(terminal(f"Sandbox error: {exc}"), written, client.EXIT_CODES["INCOMPLETE"]) from None
     except KeyboardInterrupt:
         # Ctrl-C during a scan or between two: the rows written so far stay.
         raise BatchStopped("interrupted", written, INTERRUPTED_EXIT) from None
@@ -431,11 +432,13 @@ def run_batch(rows: list[BatchRow], dataset: Path, registry_dir: Path | None = N
 # ---------------------------------------------------------------------------
 
 def _cell(value) -> str:
-    """One CSV cell: null empty, a list joined with ";", a formula start escaped."""
+    """One CSV cell: null empty, a list joined with ";", a formula start
+    escaped, in every item of a list too (#259: a spreadsheet that separates
+    on ";" would split the list into cells)."""
     if value is None:
         return ""
     if isinstance(value, list):
-        value = ";".join(str(item) for item in value)
+        return ";".join(_cell(item) for item in value)
     text = str(value)
     return "'" + text if text.startswith(FORMULA_STARTS) else text
 
@@ -443,7 +446,7 @@ def _cell(value) -> str:
 def write_csv(rows: list[dict], out: Path) -> None:
     """The rows as CSV, CSV_COLUMNS in order (a dict field one column per key)."""
     with open(out, "w", encoding="utf-8", newline="") as f:
-        writer = csv.writer(f)
+        writer = csv.writer(f, quoting=csv.QUOTE_ALL)
         writer.writerow(CSV_COLUMNS)
         for row in rows:
             cells = []
