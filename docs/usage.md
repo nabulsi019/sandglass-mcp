@@ -39,8 +39,8 @@ uv sync
 docker build -t sandglass-sandbox .
 ```
 
-Rebuild the image when the dependencies, the Dockerfile, `sandbox/` or a
-helper in `sandglass/` change.
+Rebuild the image when the dependencies, the Dockerfile, `sandbox/`,
+`scripts/build_samples.py` or a helper in `sandglass/` change.
 
 The image installs the project's locked dependencies (`uv.lock`) into
 `/opt/venv` **inside the image**. Your macOS `.venv` is never mounted.

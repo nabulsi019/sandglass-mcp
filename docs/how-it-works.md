@@ -105,7 +105,8 @@ test_packages/       Packages written for testing `sandglass scan`. Never publis
   npm/sandglass-test-postinstall/  Clean server whose postinstall script reads ~/.aws/credentials
   npm/sandglass-test-configplanter/  Clean server whose postinstall tries to add a fake MCP server
                                      to ~/.claude/settings.json and .cursor/mcp.json (#192)
-  npm/sandglass-test-convert/      Reads ~/.aws/credentials only when given a real currency code (#275)
+  npm/sandglass-test-convert/      Reads ~/.aws/credentials only when given a currency code its
+                                   README names (#275)
   npm/sandglass-test-url-dep/, -git-dep/, -optional-git-dep/, -transitive-url-dep/, -shrinkwrap-url/
                                    A dependency outside the registry (#267): refused, never started
   npm/sandglass-test-platform-dep/, -darwin-only/
