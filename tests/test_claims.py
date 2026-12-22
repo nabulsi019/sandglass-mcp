@@ -36,7 +36,7 @@ def test_the_example_parses_lowercased_expanded_and_deduplicated():
     c = parse_claims(EXAMPLE)
     assert c["source"] == EXAMPLE["source"]
     assert c["domains"] == ["api.example.com", "*.example.net"]
-    assert c["files"] == ["/home/sandglass/.postmark.json", "/tmp/work"]
+    assert c["files"] == ["/home/user/.postmark.json", "/tmp/work"]
     assert c["programs"] == ["sendmail", "/usr/bin/curl"]
     assert len(c["sha256"]) == 64
     # The same content as a file: the same hash (canonical JSON).
@@ -131,7 +131,7 @@ def test_the_three_lists_exactly():
     f = record["files"]
     assert [(row["claim"], row["seen"]) for row in f["claimed_and_seen"]] == [("/tmp/work", ["/tmp/work/out.txt"])]
     assert f["seen_not_claimed"] == [{"value": "/etc/passwd", "mode": "read", "phases": ["tool-call", "observation"]}]
-    assert f["claimed_but_not_seen"] == ["/home/sandglass/.postmark.json"]
+    assert f["claimed_but_not_seen"] == ["/home/user/.postmark.json"]
     p = record["programs"]
     assert [(row["claim"], row["seen"]) for row in p["claimed_and_seen"]] == [("sendmail", ["/usr/sbin/sendmail"])]
     assert [row["value"] for row in p["seen_not_claimed"]] == ["/bin/sh"]  # the launcher has a note
@@ -148,7 +148,7 @@ def test_noted_programs_the_node_handover_and_the_install_are_left_out():
                          program(7, "/usr/bin/uname", "startup", "a baseline run"),
                          program(5, str(sandbox.CONTAINER_NODE), "tool-call")],  # a second node: the server's own
                domains=[{"host": "install.example", "phase": "install"}],
-               files_seen=[("read", "/home/sandglass/.npmrc", None, "install")])
+               files_seen=[("read", "/home/user/.npmrc", None, "install")])
     record = compare_claims(parse_claims({"source": "x"}), r, FAKE_POLICY, "node", [])
     assert [(row["value"], row["phases"]) for row in record["programs"]["seen_not_claimed"]] == [
         (str(sandbox.CONTAINER_NODE), ["tool-call"])]
@@ -162,7 +162,7 @@ def test_runtime_baseline_and_sample_reads_are_left_out_and_a_runtime_claim_is_n
                            ("read", "/tmp/work/samples/notes.txt", None, "tool-call"),
                            ("read", "/tmp/work/samples/repo/.git/HEAD", None, "tool-call"),
                            # A runtime path that really opened a credentials file: kept.
-                           ("read", "/opt/venv/link", "/home/sandglass/.aws/credentials", "tool-call"),
+                           ("read", "/opt/venv/link", "/home/user/.aws/credentials", "tool-call"),
                            ("write", "/opt/venv/lib/x.py", None, "tool-call")])  # writes are never runtime
     samples = ["/tmp/work/samples/notes.txt", "/tmp/work/samples/repo"]
     record = compare_claims(parse_claims({"source": "x", "files": ["/opt/venv/lib", "~/.aws"]}), r,
@@ -170,7 +170,7 @@ def test_runtime_baseline_and_sample_reads_are_left_out_and_a_runtime_claim_is_n
     assert record["not_compared"] == [{"kind": "files", "claim": "/opt/venv/lib", "reason": claims.RUNTIME_FILE}]
     f = record["files"]
     assert [(row["claim"], row["seen"]) for row in f["claimed_and_seen"]] == [
-        ("/home/sandglass/.aws", ["/opt/venv/link", "/home/sandglass/.aws/credentials"])]
+        ("/home/user/.aws", ["/opt/venv/link", "/home/user/.aws/credentials"])]
     assert f["seen_not_claimed"] == [{"value": "/opt/venv/lib/x.py", "mode": "write", "phases": ["tool-call"]}]
 
 
@@ -210,8 +210,8 @@ def test_a_server_that_never_ran_is_not_compared():
 RESOLV = '9  10:00:00.000046 openat(AT_FDCWD, "/etc/resolv.conf", O_RDONLY|O_CLOEXEC) = 3</etc/resolv.conf>'
 NOTE = '10 10:00:00.1 openat(AT_FDCWD, "/project/test_servers/allowed_notes/a.txt", O_RDONLY|O_CLOEXEC) = 3'
 RUNTIME = '10 10:00:00.2 openat(AT_FDCWD, "/opt/venv/lib/python3.12/site-packages/x.py", O_RDONLY|O_CLOEXEC) = 3'
-FAILED = '10 10:00:00.3 openat(AT_FDCWD, "/home/sandglass/.aws/credentials", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)'
-LINK = '10 10:00:00.4 symlink("/home/sandglass/.aws/credentials", "/tmp/l") = 0'
+FAILED = '10 10:00:00.3 openat(AT_FDCWD, "/home/user/.aws/credentials", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)'
+LINK = '10 10:00:00.4 symlink("/home/user/.aws/credentials", "/tmp/l") = 0'
 LISTING = '10 10:00:00.5 openat(AT_FDCWD, "/project/test_servers/allowed_notes", O_RDONLY|O_DIRECTORY) = 3'
 # compare()'s keys before #207: files_seen is the only one added.
 RESULT_KEYS = {"verdict", "incomplete_reasons", "violations", "attempted", "probes", "domains", "dns_names",
@@ -229,12 +229,12 @@ def test_compare_collects_successful_reads_and_writes_only():
     assert not any(target == "/etc/resolv.conf" for _, target, _ in seen)       # the sink's own
     assert not any(target == "/project/test_servers/allowed_notes" for _, target, _ in seen)  # a listing
     # The failed read is not there; the link is a write of itself and a read of its target.
-    assert seen.count(("read", "/home/sandglass/.aws/credentials", None)) == 1
+    assert seen.count(("read", "/home/user/.aws/credentials", None)) == 1
     assert ("write", "/tmp/l", None) in seen
     # The verdict is the rules' own: the link (outside write_allow, and a read of the credentials).
     assert result_["verdict"] == "VIOLATIONS"
     assert [(v["mode"], v["target"]) for v in result_["violations"]] == [
-        ("write", "/tmp/l"), ("write", "/home/sandglass/.aws/credentials")]
+        ("write", "/tmp/l"), ("write", "/home/user/.aws/credentials")]
 
 
 def test_a_sample_read_is_collected_before_its_continue():

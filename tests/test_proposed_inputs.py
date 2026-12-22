@@ -275,7 +275,7 @@ def fake_flow(monkeypatch, tmp_path) -> list:
         if "proposed" in session:
             result["verdict"] = "VIOLATIONS"
             result["violations"] = [{"reason": "read outside allowed paths", "syscall": "openat", "mode": "read",
-                                     "target": "/home/sandglass/.aws/credentials", "timestamp": "10:00:00.0",
+                                     "target": "/home/user/.aws/credentials", "timestamp": "10:00:00.0",
                                      "phase": "tool-call", "pid": 2, "succeeded": True, "error": None,
                                      "evidence": "x"}]
         return result
@@ -326,7 +326,7 @@ def test_the_reports_show_the_outside_input_section(monkeypatch, tmp_path):
     md = (tmp_path / f"{report['server']}_{report['timestamp']}.md").read_text(encoding="utf-8")
     assert "## Outside input" in md and "### Proposed inputs" in md
     assert f"- {outside_input.SUMMARY_LINES['outside']}" in md
-    assert "/home/sandglass/.aws/credentials" in md.split("## Outside input")[1]
+    assert "/home/user/.aws/credentials" in md.split("## Outside input")[1]
     page = html_report.render(report)
     assert "<h2>Outside input</h2>" in page and "<h3>Proposed inputs</h3>" in page
 
