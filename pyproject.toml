@@ -1,6 +1,6 @@
 [project]
 name = "sandglass-mcp"
-version = "0.8.0"
+version = "0.9.0"
 description = "Run an MCP server in isolation, record what it does, compare it with a policy."
 readme = "README.md"
 requires-python = ">=3.11"

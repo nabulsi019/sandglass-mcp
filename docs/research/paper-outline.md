@@ -167,7 +167,7 @@ empty.
 ### Measured so far, misses included
 
 - **The benchmark** ([benchmark/results.md](../../benchmark/results.md),
-  Sandglass 0.8.0 plus everything merged before #287, run 2026-12-22): 53
+  Sandglass 0.9.0, run 2026-12-22): 53
   cases. Of the 35 that misbehave: caught 25, missed 6, refused before
   install 4. Of the 18 that don't: false positives 0, correct 14,
   INCOMPLETE 4.

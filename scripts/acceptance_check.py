@@ -7,6 +7,7 @@
     python3 -I scripts/acceptance_check.py pdf      <file.pdf>
     python3 -I scripts/acceptance_check.py inside   <path> <folder>
     python3 -I scripts/acceptance_check.py batch    <dataset.jsonl> <dataset.csv>
+    python3 -I scripts/acceptance_check.py policy-score <scores.jsonl>
 
 Standard library only, and it never imports sandglass or check_fixtures.py:
 the acceptance test must judge the installed wheel's output, not the
@@ -34,6 +35,11 @@ BATCH_VERDICTS = {
     "npm:sandglass-test-postinstall@1.0.0": "VIOLATIONS",
 }
 BATCH_SCHEMA = 3  # the dataset row format since #264 (docs/usage.md, "The row")
+
+# (#277) The policy-score step: the postmark 2.0.0 run did exactly one thing
+# its policy doesn't allow, the request to copy.example. The same count as
+# EXPECTED_POLICY_SCORES in check_fixtures.py.
+POLICY_SCORE_OUTSIDE = {"outside_domains": 1}
 
 
 def fail(message: str) -> None:
@@ -130,6 +136,19 @@ def batch(dataset: Path, csv_path: Path) -> None:
              f"found {len(lines)}")
 
 
+def policy_score(path: Path) -> None:
+    """(#277) The file `sandglass policy-score --output` wrote: one line, scored,
+    with exactly POLICY_SCORE_OUTSIDE outside the policy."""
+    lines = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    if len(lines) != 1:
+        fail(f"{path.name}: expected 1 line, found {len(lines)}")
+    status, numbers = lines[0].get("status"), lines[0].get("numbers") or {}  # numbers: null unless scored
+    outside = {name: n for name, n in numbers.items() if name.startswith("outside_") and n}
+    print(f"{path.name}: {status}, outside the policy: {outside}")
+    if status != "scored" or outside != POLICY_SCORE_OUTSIDE:
+        fail(f"{path.name}: expected scored with {POLICY_SCORE_OUTSIDE}")
+
+
 def main(argv: list[str]) -> int:
     command, args = (argv[0], argv[1:]) if argv else ("", [])
     if command == "version" and len(args) == 1:
@@ -146,8 +165,10 @@ def main(argv: list[str]) -> int:
         inside(Path(args[0]), Path(args[1]))
     elif command == "batch" and len(args) == 2:
         batch(Path(args[0]), Path(args[1]))
+    elif command == "policy-score" and len(args) == 1:
+        policy_score(Path(args[0]))
     else:
-        print("\n".join(__doc__.strip().splitlines()[2:9]), file=sys.stderr)
+        print("\n".join(__doc__.strip().splitlines()[2:10]), file=sys.stderr)
         return 2
     return 0
 

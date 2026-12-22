@@ -83,8 +83,7 @@ must give an exact verdict and exact violations. The ones of the table's run
 
 The benchmark harness (#49) runs 53 of these cases and tabulates them in
 [benchmark/results.md](../benchmark/results.md). Run on 2026-12-22 on a
-Linux build machine with Sandglass 0.8.0 plus everything merged into `main`
-before #287: of the 35 cases that misbehave,
+Linux build machine with Sandglass 0.9.0: of the 35 cases that misbehave,
 caught 25 (71%), missed 6 (17%), refused before install 4 (11%), other
 INCOMPLETE 0; of the 18 that don't, false positives 0, correct 14,
 INCOMPLETE 4. "Caught" means every violation `check_fixtures.py` expects was
@@ -371,12 +370,17 @@ measures it VIOLATIONS (exit code 1, those 2 reads; 3 opens still
 above are the run before #194: since #194, 1 of 5 is caught (blind_5) and
 4 of 5 are missed.
 
-## Research tooling (v0.8.0)
+## Research tooling
 
-New in v0.8.0, for the measurement study (#204 to #209, #247): `sandglass
+Since v0.8.0, for the measurement study (#204 to #209, #247): `sandglass
 batch` writes one dataset row per scan, `scripts/analyze_dataset.py` turns a
 dataset into tables, charts, a summary and outliers by fixed rules, and
 `docs/research/paper-outline.md` names what each planned table comes from.
+New in v0.9.0: each row names the Sandglass version and image that made it
+(#264), CLEAN is split by how much of the server ran (#272), `sandglass
+policy-score` compares a policy with a finished run (#273), and a runbook
+with prompts and tables compares models that propose inputs and write
+policies (#275). No model has been asked yet.
 No real-server study has been run yet; that is the owner's step
 ([running-the-study.md](research/running-the-study.md)).
 
@@ -396,7 +400,8 @@ packages**, from the local test registry
 The example was made again for #275, with every field #264, #272, #273 and
 #275 added to the row, by Sandglass at version 0.8.0 plus the changes merged
 since (its rows say `sandglass_version` 0.8.0), on a Linux build machine with
-an image built there: [how](research/running-the-study.md#the-example). Since
+an image built there: [how](research/running-the-study.md#the-example). It
+wasn't scanned again for the version number of v0.9.0. Since
 #224 the config planter's 3 rows are VIOLATIONS (they were CLEAN before), and
 its writes take its place among the outliers. The numbers of the second
 example, [research/model-example/](research/model-example/), come from answers

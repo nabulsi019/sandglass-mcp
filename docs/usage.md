@@ -1478,7 +1478,7 @@ scripts/acceptance.sh
 
 Each step says what it checks, and the run stops at the first wrong result
 (exit code 1). At the end it prints one `PASS <step>: ...` line per step and
-`acceptance: all 10 steps passed`, or `FAIL <step>`:
+`acceptance: all 11 steps passed`, or `FAIL <step>`:
 
 | Step | What it checks |
 |---|---|
@@ -1492,6 +1492,7 @@ Each step says what it checks, and the run stops at the first wrong result
 | `mcp` | the `package` scan again, through the installed `sandglass serve` over stdio (`scripts/acceptance_mcp.py`: `start_scan`, `scan_status` until done, `scan_result`): the same verdict and exit code as the CLI |
 | `batch` | (#255) `sandglass batch` of a 2-line list (`pypi:sandglass-test-notes@1.0.0`, `npm:sandglass-test-postinstall@1.0.0`) with `--policy` the installed `read_only_folder.v1` template: exit 0, exactly 2 schema-3 rows in the dataset, CLEAN and VIOLATIONS; the same command again writes 0 rows (`0 rows written, 2 skipped`); `sandglass batch export` writes a CSV of 3 lines (a header and the 2 rows) |
 | `policy` | (#255) `sandglass validate-policy` on the installed `read_only_folder.v1` template: exit 0 and `valid`; on a copy without its `network` key: exit 2. Then `validate_policy` through the installed `sandglass serve`: valid, a sha256, no warnings |
+| `policy-score` | (#277) `sandglass policy-score` of the `diff` step's 2.0.0 report and its saved trace, under the installed `listed_domains_only.v1` template: exit 0, scored, exactly one domain outside the policy |
 
 Every Sandglass command runs from its own empty folder in a temp dir, so
 the reports land there, never in the checkout; the summary names that
