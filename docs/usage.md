@@ -140,7 +140,8 @@ uv run sandglass scan pypi:<package>@<exact-version> --policy <policy.yaml> --pd
 `<server>_<timestamp>.pdf` from the HTML, on your machine, with the first
 of these that works: Playwright (`chromium_sandbox=True`, every request
 but the file itself aborted), a Chrome or Chromium binary (headless, a
-fresh profile, no background networking, a proxy and host rules that go
+fresh profile, no page footer, since Chrome's shows the file's full path
+(#276), no background networking, a proxy and host rules that go
 nowhere), or WeasyPrint (fetches no URL). None of them is a Sandglass
 dependency. Chrome's own sandbox is never turned off, so as root (e.g. in
 some containers) Chrome refuses to start. If no engine works, the run
@@ -626,7 +627,39 @@ Markdown lines, as `EXPECTED_POSTMARK_DIFF`.
 
 `sandglass serve` (#53) runs Sandglass itself as an MCP server, so an agent
 such as Claude Code can ask for a scan. It talks over stdin/stdout only:
-there is no network listener. To add it to Claude Code, from a checkout:
+there is no network listener.
+
+```mermaid
+sequenceDiagram
+    actor You
+    participant Claude as Claude Code<br/>with /sandglass-scan
+    participant Serve as sandglass serve<br/>(MCP server)
+    participant Sandbox as Docker sandbox
+    You->>Claude: /sandglass-scan package [policy]
+    opt if you describe the policy in your own words
+        Claude->>Serve: validate_policy
+        Serve-->>Claude: the policy in plain words, with warnings
+        Claude->>You: is this what you mean?
+        You-->>Claude: yes
+    end
+    Claude->>Serve: start_scan
+    Serve->>Sandbox: install, run, call the tools
+    loop until the scan is done
+        Claude->>Serve: scan_status
+    end
+    Sandbox-->>Serve: files, programs, network
+    Claude->>Serve: scan_result
+    Serve-->>Claude: verdict, violations, what wasn't tested
+    Claude->>You: a summary and the paths of the PDF and HTML
+    Note over You: you decide
+```
+
+In words: Claude Code, with the [`/sandglass-scan` skill](#the-sandglass-scan-skill-in-claude-code),
+has a policy you described checked and confirmed by you, starts the scan,
+asks for its status until it is done, and gives you a summary and the paths
+of the reports. You decide.
+
+To add the server to Claude Code, from a checkout:
 
 ```bash
 claude mcp add sandglass -- uv run --directory <path to the repo> sandglass serve

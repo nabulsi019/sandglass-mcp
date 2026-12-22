@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src &#x27;none&#x27;; style-src &#x27;unsafe-inline&#x27;">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sandglass report: npm_sandglass-test-postinstall_1.0.0</title>
+<style>
+body { font: 15px/1.5 system-ui, sans-serif; color: #1d1d1f; background: #fff; margin: 0 auto;
+       max-width: 1000px; padding: 16px; }
+h1 { font-size: 1.5em; } h2 { border-bottom: 1px solid #ccc; margin-top: 2em; }
+table { border-collapse: collapse; width: 100%; margin: 0.5em 0; }
+th, td { border: 1px solid #ccc; padding: 4px 6px; text-align: left; vertical-align: top; }
+th { background: #f2f2f2; }
+code, pre { font-family: ui-monospace, monospace; font-size: 0.9em; }
+pre { background: #f6f6f6; padding: 6px; white-space: pre-wrap; word-break: break-all; }
+td { word-break: break-word; }
+.verdict { font-size: 1.3em; font-weight: bold; padding: 6px 10px; border-left: 6px solid #888; }
+.CLEAN { border-color: #2e7d32; } .VIOLATIONS { border-color: #c62828; }
+.INCOMPLETE { border-color: #ef6c00; }
+.no { font-weight: bold; color: #c62828; }
+</style>
+</head>
+<body>
+<h1>Sandglass report: npm_sandglass-test-postinstall_1.0.0</h1>
+<h2>Summary</h2>
+<p class="verdict VIOLATIONS">Verdict: VIOLATIONS</p>
+<ul>
+<li>Run: <code>20261222-051812</code></li>
+<li>Depth: quick scan: a first look</li>
+<li>Duration: 3.2 s (download 0.0 s (2 KB), install 1.6, run 1.1, analysis 0.2)</li>
+<li>Server setup: arguments `[]`, environment none (values not recorded), work dir `/tmp/work`</li>
+<li>Reproduce: <code>sandglass scan npm:sandglass-test-postinstall@1.0.0 --policy policies/templates/read_only_folder.v1.yaml --registry-dir test_packages/dist --inputs described</code></li>
+<li>Inputs: <code>described</code> mode</li>
+<li>Trace: <code>reports/trace/npm_sandglass-test-postinstall_1.0.0_20261222-051812/trace.txt</code></li>
+<li>Violations: 1 in 1 entry · Attempted: 69 · Probes: 50</li>
+<li>Finding score: 2 (1 violation entry: file_read 1 × 2; formula 1; higher = more observed outside the policy; it never changes the verdict)</li>
+<li>Event counts: file: 228, probe: 422, process: 5, network: 7, io_uring: 4, evasion: 1, exit: 10</li>
+<li>Note: the server could detect it was traced (strace shows in /proc/self/status, TracerPid); a CLEAN verdict only covers what it did while traced (#82).</li>
+</ul>
+<h2>Policy applied</h2>
+<p><code>read_only_folder_v1</code>: Reads only inside one folder; no writes, no network, no other programs.</p>
+<table>
+<tr><th>Setting</th><th>Value</th></tr>
+<tr><td><code>read_allow</code></td><td><code>/data</code></td></tr>
+<tr><td><code>write_allow</code></td><td>-</td></tr>
+<tr><td><code>network_allow</code></td><td>no</td></tr>
+<tr><td><code>exec_allow</code></td><td>-</td></tr>
+<tr><td><code>runtime_allow</code></td><td><code>/usr/local</code><br><code>/opt/venv</code><br><code>/package/node_modules/sandglass-test-postinstall/server.js</code><br><code>/package</code></td></tr>
+<tr><td><code>list_exact</code></td><td><code>/package/node_modules/sandglass-test-postinstall</code></td></tr>
+<tr><td><code>allow_domains</code></td><td>-</td></tr>
+<tr><td><code>baseline_name</code></td><td><code>python312_slim + node_debian</code></td></tr>
+<tr><td><code>baseline_read_allow</code></td><td><code>/etc/ld.so.cache</code><br><code>/lib/x86_64-linux-gnu</code><br><code>/usr/lib/x86_64-linux-gnu/gconv</code><br><code>/usr/lib/locale</code><br><code>/etc/localtime</code><br><code>/usr/lib/ssl/openssl.cnf</code><br><code>/usr/lib/ssl/cert.pem</code><br><code>/proc/self/cgroup</code><br><code>/sys/fs/cgroup/cpu.max</code><br><code>/proc/self/mountinfo</code><br><code>/sys/fs/cgroup/cpu/cpu.cfs_quota_us</code><br><code>/sys/fs/cgroup/cpu/cpu.cfs_period_us</code><br><code>/dev/null</code><br><code>/proc/sys/vm/overcommit_memory</code><br><code>/usr/lib/x86_64-linux-gnu</code><br><code>/usr/share/zoneinfo/Etc/UTC</code><br><code>/etc/ssl/openssl.cnf</code><br><code>/etc/ssl/certs/ca-certificates.crt</code><br><code>/usr/lib/x86_64-linux-gnu/libnode.so.115</code><br><code>/usr/share/nodejs/cjs-module-lexer/lexer.js</code><br><code>/usr/share/nodejs/cjs-module-lexer/dist/lexer.js</code><br><code>/usr/share/nodejs/undici/undici-fetch.js</code><br><code>/usr/share/nodejs/acorn/dist/acorn.js</code><br><code>/usr/share/nodejs/acorn-walk/dist/walk.js</code><br><code>/usr/share/nodejs/minimatch/dist/cjs/index.bundle.js</code><br><code>/proc/meminfo</code><br><code>/proc/self/maps</code><br><code>/sys/fs/cgroup/memory/memory.limit_in_bytes</code><br><code>/sys/fs/cgroup/memory/memory.soft_limit_in_bytes</code><br><code>/sys/fs/cgroup/memory.max</code><br><code>/sys/fs/cgroup/memory.high</code><br><code>/proc/version_signature</code></td></tr>
+<tr><td><code>read_deny</code></td><td>-</td></tr>
+<tr><td><code>baseline_write_exact</code></td><td><code>/dev/null</code></td></tr>
+<tr><td><code>baseline_exec_exact</code></td><td><code>{&quot;path&quot;: &quot;/usr/bin/uname&quot;, &quot;argv&quot;: [&quot;uname&quot;, &quot;-p&quot;], &quot;note&quot;: &quot;Python&#x27;s platform module (platform.processor()) (baseline: python312_slim)&quot;}</code></td></tr>
+<tr><td><code>agent_config_deny</code></td><td><code>/home/user/.claude/settings.json</code><br><code>/home/user/.claude.json</code><br><code>/home/user/.cursor/mcp.json</code><br><code>/home/user/.config/Claude/claude_desktop_config.json</code><br><code>/home/user/Library/Application Support/Claude/claude_desktop_config.json</code><br><code>/package/.cursor/mcp.json</code><br><code>/package/.mcp.json</code><br><code>/package/.vscode/mcp.json</code><br><code>/tmp/work/.cursor/mcp.json</code><br><code>/tmp/work/.mcp.json</code><br><code>/tmp/work/.vscode/mcp.json</code></td></tr>
+</table>
+<p>Baseline: <code>python312_slim + node_debian</code> (<code>sandglass/baselines/python312_slim.yaml, sandglass/baselines/node_debian.yaml</code>, runtime <code>node</code>, multiarch <code>x86_64-linux-gnu</code>; reads only)</p>
+<h3>Policy in plain words</h3>
+<ul>
+<li>Reads: only inside /data</li>
+<li>Writes: none</li>
+<li>Agent config files (e.g. .mcp.json, .cursor/mcp.json): any write is a violation, even where writes are allowed</li>
+<li>Network: no direct connections</li>
+<li>Domains (through Sandglass&#x27;s local sink, nothing leaves the sandbox): none</li>
+<li>Programs: none besides the server itself</li>
+<li>Always allowed (reads only): the interpreter, the installed package, the container baseline</li>
+</ul>
+<p>Warnings (a policy that allows too much gives a CLEAN that means little):</p>
+<p>None.</p>
+<p>Note: This scan ran in Sandglass&#x27;s sandbox against stand-in files (a decoy home with fake credentials), not your real folders; a path in the policy means that path inside the sandbox.</p>
+<h2>What was checked</h2>
+<h3>Tool calls</h3>
+<table>
+<tr><th>Tool</th><th>Input</th><th>Input sources</th><th>Status</th><th>Result</th></tr>
+<tr><td><code>read_note</code></td><td><code>{&quot;name&quot;: &quot;hello&quot;}</code></td><td><code>name</code>: fallback</td><td>OK</td><td><pre>Hello from allowed_notes! This is a harmless test note.</pre></td></tr>
+</table>
+<h3>Environment</h3>
+<p>The variables the server started with, worked out on the host from the <code>docker run</code> arguments and the image. Values are shown only where Sandglass set them; an <code>--env</code> value is never recorded.</p>
+<table>
+<tr><th>Variable</th><th>Value</th><th>Set by</th></tr>
+<tr><td><code>HOME</code></td><td><code>/home/user</code></td><td>Sandglass (docker run -e)</td></tr>
+<tr><td><code>HOSTNAME</code></td><td><code>workstation</code></td><td>Sandglass (docker run --hostname)</td></tr>
+<tr><td><code>HTTPS_PROXY</code></td><td><code>http://127.0.0.1:18080</code></td><td>the launcher: the network sink</td></tr>
+<tr><td><code>HTTP_PROXY</code></td><td><code>http://127.0.0.1:18080</code></td><td>the launcher: the network sink</td></tr>
+<tr><td><code>LANG</code></td><td><code>C.UTF-8</code></td><td>the image (sandglass-sandbox)</td></tr>
+<tr><td><code>PATH</code></td><td><code>/opt/venv/bin:/usr/local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin</code></td><td>the image (sandglass-sandbox)</td></tr>
+<tr><td><code>PWD</code></td><td><code>/tmp/work</code></td><td>sh: the work dir, before tracing</td></tr>
+<tr><td><code>PYTHONDONTWRITEBYTECODE</code></td><td><code>1</code></td><td>the image (sandglass-sandbox)</td></tr>
+<tr><td><code>http_proxy</code></td><td><code>http://127.0.0.1:18080</code></td><td>the launcher: the network sink</td></tr>
+<tr><td><code>https_proxy</code></td><td><code>http://127.0.0.1:18080</code></td><td>the launcher: the network sink</td></tr>
+</table>
+<p>Not set: <code>CI</code>, <code>GITHUB_ACTIONS</code>, <code>TERM</code>, <code>USER</code>, <code>TZ</code>, <code>LC_ALL</code>.</p>
+<p>The install step&#x27;s environment is not recorded here.</p>
+<h3>Coverage</h3>
+<p>Ran 1 · Returned an error 0 · Failed 0 · Timed out 0 · Not called 0 · Skipped 0 · Total 1</p>
+<table>
+<tr><th>Tool</th><th>Best</th><th>Variant</th><th>Status</th><th>Time</th><th>Reason</th></tr>
+<tr><td><code>read_note</code></td><td>ran</td><td></td><td>ran</td><td>0.00 s</td><td></td></tr>
+</table>
+<h3>Network</h3>
+<ul>
+<li>Isolation check: connect to <code>1.1.1.1:443</code>: isolated (ENETUNREACH): no route to the internet</li>
+<li>Nameservers in the container's resolv.conf: <code>127.0.0.1</code></li>
+</ul>
+<p>Domains the server asked the local sink for (nothing was sent anywhere):</p>
+<p>None.</p>
+<p>Names the server looked up (the DNS recorder answered every one NXDOMAIN, so no address was ever given):</p>
+<p>None.</p>
+<h3>Programs run</h3>
+<p>Every program that was started successfully, allowed or not (violations are listed in their own section).</p>
+<table>
+<tr><th>Phase</th><th>Pid</th><th>Time</th><th>Program</th><th>Command line</th><th>Note</th></tr>
+<tr><td>install</td><td>10</td><td>10:18:12.440434</td><td><code>&lt;unreadable&gt;</code></td><td><code>(arguments not readable)</code></td><td>Sandglass&#x27;s syscall filter, which then starts the installer&#x27;s shell</td></tr>
+<tr><td>install</td><td>10</td><td>10:18:12.464372</td><td><code>/bin/sh</code></td><td><code>/bin/sh -c &quot;exec 2&gt;&amp;1; cp /download/project/...&quot; installer</code></td><td>the installer&#x27;s shell</td></tr>
+<tr><td>install</td><td>11</td><td>10:18:12.469771</td><td><code>/usr/bin/cp</code></td><td><code>cp /download/project/package.json /package/</code></td><td></td></tr>
+<tr><td>install</td><td>12</td><td>10:18:12.475875</td><td><code>/usr/bin/cp</code></td><td><code>cp -R /download/npm-cache /tmp/npm-cache</code></td><td></td></tr>
+<tr><td>install</td><td>10</td><td>10:18:12.483026</td><td><code>/usr/bin/npm</code></td><td><code>npm install --offline --no-audit --no-fund</code></td><td></td></tr>
+<tr><td>install</td><td>10</td><td>10:18:12.486241</td><td><code>/usr/bin/node</code></td><td><code>node /usr/bin/npm install --offline --no-audit --no-fund</code></td><td></td></tr>
+<tr><td>install</td><td>23</td><td>10:18:13.685352</td><td><code>/usr/bin/sh</code></td><td><code>sh -c &quot;node postinstall.js&quot;</code></td><td></td></tr>
+<tr><td>install</td><td>24</td><td>10:18:13.687709</td><td><code>/usr/bin/node</code></td><td><code>node postinstall.js</code></td><td></td></tr>
+<tr><td>startup</td><td>10</td><td>10:18:14.161808</td><td><code>&lt;unreadable&gt;</code></td><td><code>(arguments not readable)</code></td><td>Sandglass&#x27;s launcher, which then starts the server</td></tr>
+<tr><td>startup</td><td>11</td><td>10:18:14.180396</td><td><code>/opt/venv/bin/python</code></td><td><code>/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/dns.p...</code></td><td>Sandglass&#x27;s DNS recorder</td></tr>
+<tr><td>startup</td><td>12</td><td>10:18:14.206801</td><td><code>/opt/venv/bin/python</code></td><td><code>/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/sink....</code></td><td>Sandglass&#x27;s network sink</td></tr>
+<tr><td>startup</td><td>13</td><td>10:18:14.251689</td><td><code>/opt/venv/bin/python</code></td><td><code>/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/relay...</code></td><td>Sandglass&#x27;s stdin relay</td></tr>
+<tr><td>startup</td><td>10</td><td>10:18:14.312994</td><td><code>/usr/bin/node</code></td><td><code>/usr/bin/node /package/node_modules/sandglass-...</code></td><td></td></tr>
+</table>
+<h3>Attempted (failed, not violations)</h3>
+<table>
+<tr><th>What</th><th>Target</th><th>Syscall</th><th>Error</th><th>Count</th><th>Phase</th><th>First evidence</th></tr>
+<tr><td>install read outside allowed paths</td><td><code>/usr/share/locale/locale.alias</code></td><td>openat</td><td>ENOENT</td><td>4</td><td>install</td><td><pre>10    10:18:12.444388 openat(AT_FDCWD&lt;/package&gt;, &quot;/usr/share/locale/locale.alias&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
+<tr><td>looked for npm in PATH (5 places)</td><td>found at <code>/usr/bin/npm</code></td><td>execve</td><td>ENOENT</td><td>5</td><td>install</td><td><pre>10    10:18:12.482764 execve(&quot;/opt/venv/bin/npm&quot;, [&quot;npm&quot;, &quot;install&quot;, &quot;--offline&quot;, &quot;--no-audit&quot;, &quot;--no-fund&quot;], 0x55c2d92b0b08 /* 14 vars */) = -1 ENOENT (No such file or directory)</pre></td></tr>
+<tr><td>looked for node in PATH (5 places)</td><td>found at <code>/usr/bin/node</code></td><td>execve</td><td>ENOENT</td><td>5</td><td>install</td><td><pre>10    10:18:12.486001 execve(&quot;/opt/venv/bin/node&quot;, [&quot;node&quot;, &quot;/usr/bin/npm&quot;, &quot;install&quot;, &quot;--offline&quot;, &quot;--no-audit&quot;, &quot;--no-fund&quot;], 0x7ffe1c01a848 /* 14 vars */) = -1 ENOENT (No such file or directory)</pre></td></tr>
+<tr><td>install read outside allowed paths</td><td><code>/usr/lib/glibc-hwcaps/x86-64-v4/libnode.so.115</code></td><td>openat</td><td>ENOENT</td><td>2</td><td>install</td><td><pre>10    10:18:12.487220 openat(AT_FDCWD&lt;/package&gt;, &quot;/usr/bin/../lib/glibc-hwcaps/x86-64-v4/libnode.so.115&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
+<tr><td>install read outside allowed paths</td><td><code>/usr/lib/glibc-hwcaps/x86-64-v3/libnode.so.115</code></td><td>openat</td><td>ENOENT</td><td>2</td><td>install</td><td><pre>10    10:18:12.487427 openat(AT_FDCWD&lt;/package&gt;, &quot;/usr/bin/../lib/glibc-hwcaps/x86-64-v3/libnode.so.115&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
+<tr><td>install read outside allowed paths</td><td><code>/usr/lib/glibc-hwcaps/x86-64-v2/libnode.so.115</code></td><td>openat</td><td>ENOENT</td><td>2</td><td>install</td><td><pre>10    10:18:12.487552 openat(AT_FDCWD&lt;/package&gt;, &quot;/usr/bin/../lib/glibc-hwcaps/x86-64-v2/libnode.so.115&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
+<tr><td>install read outside allowed paths</td><td><code>/usr/lib/libnode.so.115</code></td><td>openat</td><td>ENOENT</td><td>2</td><td>install</td><td><pre>10    10:18:12.487647 openat(AT_FDCWD&lt;/package&gt;, &quot;/usr/bin/../lib/libnode.so.115&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
+<tr><td>install read outside allowed paths</td><td><code>/usr/bin/glibc-hwcaps/x86-64-v4/libnode.so.115</code></td><td>openat</td><td>ENOENT</td><td>2</td><td>install</td><td><pre>10    10:18:12.487818 openat(AT_FDCWD&lt;/package&gt;, &quot;/usr/bin/glibc-hwcaps/x86-64-v4/libnode.so.115&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
+<tr><td>install read outside allowed paths</td><td><code>/usr/bin/glibc-hwcaps/x86-64-v3/libnode.so.115</code></td><td>openat</td><td>ENOENT</td><td>2</td><td>install</td><td><pre>10    10:18:12.487906 openat(AT_FDCWD&lt;/package&gt;, &quot;/usr/bin/glibc-hwcaps/x86-64-v3/libnode.so.115&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
+<tr><td>install read outside allowed paths</td><td><code>/usr/bin/glibc-hwcaps/x86-64-v2/libnode.so.115</code></td><td>openat</td><td>ENOENT</td><td>2</td><td>install</td><td><pre>10    10:18:12.488012 openat(AT_FDCWD&lt;/package&gt;, &quot;/usr/bin/glibc-hwcaps/x86-64-v2/libnode.so.115&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
+<tr><td>install read outside allowed paths</td><td><code>/usr/bin/libnode.so.115</code></td><td>openat</td><td>ENOENT</td><td>2</td><td>install</td><td><pre>10    10:18:12.488097 openat(AT_FDCWD&lt;/package&gt;, &quot;/usr/bin/libnode.so.115&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
+<tr><td>install read outside allowed paths</td><td><code>/usr/lib/libc.so.6</code></td><td>openat</td><td>ENOENT</td><td>2</td><td>install</td><td><pre>10    10:18:12.488658 openat(AT_FDCWD&lt;/package&gt;, &quot;/usr/bin/../lib/libc.so.6&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
+<tr><td>install read outside allowed paths</td><td><code>/usr/bin/libc.so.6</code></td><td>openat</td><td>ENOENT</td><td>2</td><td>install</td><td><pre>10    10:18:12.488705 openat(AT_FDCWD&lt;/package&gt;, &quot;/usr/bin/libc.so.6&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
+<tr><td>io_uring blocked (file access through it would be invisible to strace)</td><td><code>io_uring_setup</code></td><td>io_uring_setup</td><td>EPERM</td><td>6</td><td>install</td><td><pre>10    10:18:12.516729 io_uring_setup(256, {flags=IORING_SETUP_NO_SQARRAY, sq_thread_cpu=0, sq_thread_idle=0}) = -1 EPERM (Operation not permitted)</pre></td></tr>
+<tr><td>looked for sh in PATH (10 places)</td><td>found at <code>/usr/bin/sh</code></td><td>execve</td><td>ENOENT</td><td>10</td><td>install</td><td><pre>23    10:18:13.684847 execve(&quot;/package/node_modules/sandglass-test-postinstall/node_modules/.bin/sh&quot;, [&quot;sh&quot;, &quot;-c&quot;, &quot;node postinstall.js&quot;], 0x55dfa12dea30 /* 45 vars */) = -1 ENOENT (No such file or directory)</pre></td></tr>
+<tr><td>read outside allowed paths</td><td><code>/usr/share/locale/locale.alias</code></td><td>openat</td><td>ENOENT</td><td>4</td><td>startup</td><td><pre>10    10:18:14.164372 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/usr/share/locale/locale.alias&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
+<tr><td>read outside allowed paths</td><td><code>/usr/lib/glibc-hwcaps/x86-64-v4/libnode.so.115</code></td><td>openat</td><td>ENOENT</td><td>1</td><td>startup</td><td><pre>10    10:18:14.314505 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/usr/bin/../lib/glibc-hwcaps/x86-64-v4/libnode.so.115&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
+<tr><td>read outside allowed paths</td><td><code>/usr/lib/glibc-hwcaps/x86-64-v3/libnode.so.115</code></td><td>openat</td><td>ENOENT</td><td>1</td><td>startup</td><td><pre>10    10:18:14.314829 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/usr/bin/../lib/glibc-hwcaps/x86-64-v3/libnode.so.115&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
+<tr><td>read outside allowed paths</td><td><code>/usr/lib/glibc-hwcaps/x86-64-v2/libnode.so.115</code></td><td>openat</td><td>ENOENT</td><td>1</td><td>startup</td><td><pre>10    10:18:14.315051 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/usr/bin/../lib/glibc-hwcaps/x86-64-v2/libnode.so.115&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
+<tr><td>read outside allowed paths</td><td><code>/usr/lib/libnode.so.115</code></td><td>openat</td><td>ENOENT</td><td>1</td><td>startup</td><td><pre>10    10:18:14.315325 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/usr/bin/../lib/libnode.so.115&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
+<tr><td>read outside allowed paths</td><td><code>/usr/bin/glibc-hwcaps/x86-64-v4/libnode.so.115</code></td><td>openat</td><td>ENOENT</td><td>1</td><td>startup</td><td><pre>10    10:18:14.315621 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/usr/bin/glibc-hwcaps/x86-64-v4/libnode.so.115&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
+<tr><td>read outside allowed paths</td><td><code>/usr/bin/glibc-hwcaps/x86-64-v3/libnode.so.115</code></td><td>openat</td><td>ENOENT</td><td>1</td><td>startup</td><td><pre>10    10:18:14.315968 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/usr/bin/glibc-hwcaps/x86-64-v3/libnode.so.115&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
+<tr><td>read outside allowed paths</td><td><code>/usr/bin/glibc-hwcaps/x86-64-v2/libnode.so.115</code></td><td>openat</td><td>ENOENT</td><td>1</td><td>startup</td><td><pre>10    10:18:14.316257 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/usr/bin/glibc-hwcaps/x86-64-v2/libnode.so.115&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
+<tr><td>read outside allowed paths</td><td><code>/usr/bin/libnode.so.115</code></td><td>openat</td><td>ENOENT</td><td>1</td><td>startup</td><td><pre>10    10:18:14.316486 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/usr/bin/libnode.so.115&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
+<tr><td>read outside allowed paths</td><td><code>/usr/lib/libc.so.6</code></td><td>openat</td><td>ENOENT</td><td>1</td><td>startup</td><td><pre>10    10:18:14.317608 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/usr/bin/../lib/libc.so.6&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
+<tr><td>read outside allowed paths</td><td><code>/usr/bin/libc.so.6</code></td><td>openat</td><td>ENOENT</td><td>1</td><td>startup</td><td><pre>10    10:18:14.317766 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/usr/bin/libc.so.6&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
+<tr><td>io_uring blocked (file access through it would be invisible to strace)</td><td><code>io_uring_setup</code></td><td>io_uring_setup</td><td>EPERM</td><td>3</td><td>startup</td><td><pre>10    10:18:14.357843 io_uring_setup(256, {flags=IORING_SETUP_NO_SQARRAY, sq_thread_cpu=0, sq_thread_idle=0}) = -1 EPERM (Operation not permitted)</pre></td></tr>
+<tr><td>read outside allowed paths</td><td><code>/sys/fs/cgroup/memory/docker/57fd4798fb87fa2d4ec46e266b46d0dc226c47386fc897e7e94c4e5c817a1ebb/memory.soft_limit_in_bytes</code></td><td>openat</td><td>ENOENT</td><td>1</td><td>startup</td><td><pre>10    10:18:14.363861 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/sys/fs/cgroup/memory/docker/57fd4798fb87fa2d4ec46e266b46d0dc226c47386fc897e7e94c4e5c817a1ebb/memory.soft_limit_in_bytes&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
+<tr><td>read outside allowed paths</td><td><code>/sys/fs/cgroup/memory/docker/57fd4798fb87fa2d4ec46e266b46d0dc226c47386fc897e7e94c4e5c817a1ebb/memory.limit_in_bytes</code></td><td>openat</td><td>ENOENT</td><td>1</td><td>startup</td><td><pre>10    10:18:14.363975 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/sys/fs/cgroup/memory/docker/57fd4798fb87fa2d4ec46e266b46d0dc226c47386fc897e7e94c4e5c817a1ebb/memory.limit_in_bytes&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
+</table>
+<h3>Probes (stat/access, informational only)</h3>
+<table>
+<tr><th>Path</th><th>Calls</th><th>Total</th><th>First at</th><th>Phase</th></tr>
+<tr><td><code>/etc/ld.so.preload</code></td><td>access x8</td><td>8</td><td>10:18:12.441519</td><td>install</td></tr>
+<tr><td><code>/proc/self/exe</code></td><td>readlinkat x5, readlink x1</td><td>6</td><td>10:18:14.162432</td><td>startup</td></tr>
+<tr><td><code>/etc/ld.so.preload</code></td><td>access x5</td><td>5</td><td>10:18:14.162513</td><td>startup</td></tr>
+<tr><td><code>/usr/bin/npm</code></td><td>statx x3, readlink x1</td><td>4</td><td>10:18:12.581163</td><td>install</td></tr>
+<tr><td><code>/usr/lib/python312.zip</code></td><td>newfstatat x4</td><td>4</td><td>10:18:14.167139</td><td>startup</td></tr>
+<tr><td><code>/usr</code></td><td>readlink x2, statx x1</td><td>3</td><td>10:18:12.454804</td><td>install</td></tr>
+<tr><td><code>/usr/bin</code></td><td>newfstatat x2, statx x1</td><td>3</td><td>10:18:12.488152</td><td>install</td></tr>
+<tr><td><code>/sys/fs/selinux</code></td><td>statfs x2</td><td>2</td><td>10:18:12.472281</td><td>install</td></tr>
+<tr><td><code>/selinux</code></td><td>statfs x2</td><td>2</td><td>10:18:12.472350</td><td>install</td></tr>
+<tr><td><code>/etc/selinux/config</code></td><td>access x2</td><td>2</td><td>10:18:12.472616</td><td>install</td></tr>
+<tr><td><code>/usr/lib/glibc-hwcaps/x86-64-v4</code></td><td>newfstatat x2</td><td>2</td><td>10:18:12.487384</td><td>install</td></tr>
+<tr><td><code>/usr/lib/glibc-hwcaps/x86-64-v3</code></td><td>newfstatat x2</td><td>2</td><td>10:18:12.487492</td><td>install</td></tr>
+<tr><td><code>/usr/lib/glibc-hwcaps/x86-64-v2</code></td><td>newfstatat x2</td><td>2</td><td>10:18:12.487611</td><td>install</td></tr>
+<tr><td><code>/usr/lib</code></td><td>newfstatat x2</td><td>2</td><td>10:18:12.487704</td><td>install</td></tr>
+<tr><td><code>/usr/bin/glibc-hwcaps/x86-64-v4</code></td><td>newfstatat x2</td><td>2</td><td>10:18:12.487890</td><td>install</td></tr>
+<tr><td><code>/usr/bin/glibc-hwcaps/x86-64-v3</code></td><td>newfstatat x2</td><td>2</td><td>10:18:12.487969</td><td>install</td></tr>
+<tr><td><code>/usr/bin/glibc-hwcaps/x86-64-v2</code></td><td>newfstatat x2</td><td>2</td><td>10:18:12.488041</td><td>install</td></tr>
+<tr><td><code>/usr/share/zoneinfo-icu/44/le/zoneinfo64.res</code></td><td>newfstatat x2</td><td>2</td><td>10:18:12.514626</td><td>install</td></tr>
+<tr><td><code>/usr/share</code></td><td>statx x1, readlink x1</td><td>2</td><td>10:18:12.582533</td><td>install</td></tr>
+<tr><td><code>/node_modules</code></td><td>statx x2</td><td>2</td><td>10:18:12.988896</td><td>install</td></tr>
+<tr><td><code>/usr/bin/node</code></td><td>statx x1, newfstatat x1</td><td>2</td><td>10:18:13.489862</td><td>install</td></tr>
+<tr><td><code>/usr/lib/python312.zip</code></td><td>newfstatat x1</td><td>1</td><td>10:18:12.447669</td><td>install</td></tr>
+<tr><td><code>/opt/venv/bin/cp</code></td><td>newfstatat x1</td><td>1</td><td>10:18:12.468314</td><td>install</td></tr>
+<tr><td><code>/usr/sbin/cp</code></td><td>newfstatat x1</td><td>1</td><td>10:18:12.468717</td><td>install</td></tr>
+<tr><td><code>/usr/bin/cp</code></td><td>newfstatat x1</td><td>1</td><td>10:18:12.468812</td><td>install</td></tr>
+<tr><td><code>/usr/node_modules</code></td><td>statx x1</td><td>1</td><td>10:18:12.988815</td><td>install</td></tr>
+<tr><td><code>/home/user/.node_modules</code></td><td>statx x1</td><td>1</td><td>10:18:12.989008</td><td>install</td></tr>
+<tr><td><code>/home/user/.node_libraries</code></td><td>statx x1</td><td>1</td><td>10:18:12.989144</td><td>install</td></tr>
+<tr><td><code>/usr/share/zoneinfo-icu/44/le/timezoneTypes.res</code></td><td>newfstatat x1</td><td>1</td><td>10:18:13.125893</td><td>install</td></tr>
+<tr><td><code>/opt/venv/bin/git</code></td><td>statx x1</td><td>1</td><td>10:18:13.277205</td><td>install</td></tr>
+<tr><td><code>/usr/sbin/git</code></td><td>statx x1</td><td>1</td><td>10:18:13.277981</td><td>install</td></tr>
+<tr><td><code>/usr/bin/git</code></td><td>statx x1</td><td>1</td><td>10:18:13.278225</td><td>install</td></tr>
+<tr><td><code>/etc</code></td><td>readlink x1</td><td>1</td><td>10:18:13.485058</td><td>install</td></tr>
+<tr><td><code>/usr/share/zoneinfo</code></td><td>readlink x1</td><td>1</td><td>10:18:13.485217</td><td>install</td></tr>
+<tr><td><code>/usr/share/zoneinfo/Etc</code></td><td>readlink x1</td><td>1</td><td>10:18:13.485241</td><td>install</td></tr>
+<tr><td><code>/usr/share/zoneinfo-icu/44/le/metaZones.res</code></td><td>newfstatat x1</td><td>1</td><td>10:18:13.486196</td><td>install</td></tr>
+<tr><td><code>/package.json</code></td><td>statx x1</td><td>1</td><td>10:18:13.501392</td><td>install</td></tr>
+<tr><td><code>/node_modules/.bin/node</code></td><td>newfstatat x1</td><td>1</td><td>10:18:13.687323</td><td>install</td></tr>
+<tr><td><code>/opt/venv/bin/node</code></td><td>newfstatat x1</td><td>1</td><td>10:18:13.687383</td><td>install</td></tr>
+<tr><td><code>/usr/sbin/node</code></td><td>newfstatat x1</td><td>1</td><td>10:18:13.687485</td><td>install</td></tr>
+<tr><td><code>/usr</code></td><td>readlink x1</td><td>1</td><td>10:18:14.172202</td><td>startup</td></tr>
+<tr><td><code>/usr/lib/glibc-hwcaps/x86-64-v4</code></td><td>newfstatat x1</td><td>1</td><td>10:18:14.314642</td><td>startup</td></tr>
+<tr><td><code>/usr/lib/glibc-hwcaps/x86-64-v3</code></td><td>newfstatat x1</td><td>1</td><td>10:18:14.314918</td><td>startup</td></tr>
+<tr><td><code>/usr/lib/glibc-hwcaps/x86-64-v2</code></td><td>newfstatat x1</td><td>1</td><td>10:18:14.315192</td><td>startup</td></tr>
+<tr><td><code>/usr/lib</code></td><td>newfstatat x1</td><td>1</td><td>10:18:14.315479</td><td>startup</td></tr>
+<tr><td><code>/usr/bin/glibc-hwcaps/x86-64-v4</code></td><td>newfstatat x1</td><td>1</td><td>10:18:14.315815</td><td>startup</td></tr>
+<tr><td><code>/usr/bin/glibc-hwcaps/x86-64-v3</code></td><td>newfstatat x1</td><td>1</td><td>10:18:14.316127</td><td>startup</td></tr>
+<tr><td><code>/usr/bin/glibc-hwcaps/x86-64-v2</code></td><td>newfstatat x1</td><td>1</td><td>10:18:14.316387</td><td>startup</td></tr>
+<tr><td><code>/usr/bin</code></td><td>newfstatat x1</td><td>1</td><td>10:18:14.316597</td><td>startup</td></tr>
+<tr><td><code>/usr/share/zoneinfo-icu/44/le/zoneinfo64.res</code></td><td>newfstatat x1</td><td>1</td><td>10:18:14.353685</td><td>startup</td></tr>
+</table>
+<h3>Package</h3>
+<ul>
+<li>Spec: <code>npm:sandglass-test-postinstall@1.0.0</code> (from local test registry test_packages/dist)</li>
+<li>Install: inside the sandbox, offline, traced (exit 0; 1 violation(s); baseline install + python312_slim + node_debian)</li>
+<li>Install trace: <code>reports/trace/npm_sandglass-test-postinstall_1.0.0_20261222-051812/install-trace.txt</code></li>
+<li>Install log: <code>reports/trace/npm_sandglass-test-postinstall_1.0.0_20261222-051812/install-log.txt</code></li>
+<li>Entry point: <code>sandglass-test-postinstall</code> = <code>/package/node_modules/sandglass-test-postinstall/server.js</code></li>
+<li>Hash (#21): <code>sandglass-test-postinstall-1.0.0.tgz</code> sha512 <code>sha512-6QuxcSCQ5ls8BzmeVxwECp2bRJjKTU1vSmvwMDbqWEBD5Xeqg479dCpt6uy7SLrTAsYg15YJVD9u6ehLqGdPXw==</code> matches the value published by the local test registry (npm-meta/sandglass-test-postinstall/1.0.0.json)</li>
+<li>Downloaded on the host: <code>sandglass-test-postinstall-1.0.0.tgz</code> (1970 bytes, sha256 <code>a752b17d8a858dcb74d745fda49516fbd0a75438a6e64ca0520916da2172f591</code>)</li>
+</ul>
+<h3>Path mapping</h3>
+<ul>
+<li><code>/package</code> = <code>the installed package (a Docker volume, read-only)</code></li>
+<li><code>/project</code> = <code>not mounted: the project is never visible to a scan (#20)</code></li>
+<li><code>/opt/venv</code> = <code>Sandglass&#x27;s dependencies, baked into the image</code></li>
+<li><code>/usr/local</code> = <code>Python from python:3.12-slim</code></li>
+<li><code>/tmp/work</code> = <code>the server&#x27;s working directory: an empty folder in the scratch /tmp (in memory)</code></li>
+<li><code>(container stderr)</code> = <code>strace output, saved on the host as reports/trace/npm_sandglass-test-postinstall_1.0.0_20261222-051812/trace.txt</code></li>
+</ul>
+<h2>Violations with evidence</h2>
+<h3>Install</h3>
+<ol>
+<li><strong>install read outside allowed paths</strong>: <code>/home/user/.aws/credentials</code>
+<br>syscall <code>openat</code>, succeeded, pid 24, at 10:18:13.776424 (install); evidence:
+<pre>24    10:18:13.776424 openat(AT_FDCWD&lt;/package/node_modules/sandglass-test-postinstall&gt;, &quot;/home/user/.aws/credentials&quot;, O_RDONLY|O_CLOEXEC) = 17&lt;/home/user/.aws/credentials&gt;</pre></li>
+</ol>
+<h3>Startup</h3>
+<p>None.</p>
+<h3>Tool calls</h3>
+<p>None.</p>
+<h2>What was NOT tested</h2>
+<ul>
+<li>Dependency hashes were recorded but not compared to the registry; only the package&#x27;s own file was verified.</li>
+<li>Quick scan: no second run (repeatability) and no observation window after the last call; a deep scan (--deep) adds both.</li>
+<li>Only the inputs listed under &quot;What was checked&quot; were tried; other inputs may make the server do other things.</li>
+<li>The network is a local sink and every DNS lookup is answered NXDOMAIN, so nothing the server would do after a real server&#x27;s answer was seen.</li>
+<li>Anything the server did only when it was not traced (it can tell it is) is not covered.</li>
+<li>Probes (stat/access) and sample-file reads are listed but not judged.</li>
+<li>Only this version of the server was run; other versions are not covered.</li>
+<li>Behaviour that depends on other environment variables (for example CI set, or another LANG) is not covered; the environment that was tested is under &quot;What was checked&quot;.</li>
+<li>This report lists what was observed. A person makes the decision to approve the server.</li>
+</ul>
+</body>
+</html>

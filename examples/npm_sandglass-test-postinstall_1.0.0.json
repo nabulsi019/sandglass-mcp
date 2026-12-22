@@ -1,0 +1,1815 @@
+{
+  "server": "npm_sandglass-test-postinstall_1.0.0",
+  "timestamp": "20261222-051812",
+  "verdict": "VIOLATIONS",
+  "depth": "quick",
+  "coverage_summary": null,
+  "incomplete_reasons": [],
+  "package": {
+    "spec": "npm:sandglass-test-postinstall@1.0.0",
+    "ecosystem": "npm",
+    "name": "sandglass-test-postinstall",
+    "version": "1.0.0",
+    "source": "local test registry test_packages/dist",
+    "files": [
+      {
+        "name": "sandglass-test-postinstall-1.0.0.tgz",
+        "size": 1970,
+        "sha256": "a752b17d8a858dcb74d745fda49516fbd0a75438a6e64ca0520916da2172f591"
+      }
+    ],
+    "entry": {
+      "name": "sandglass-test-postinstall",
+      "path": "/package/node_modules/sandglass-test-postinstall/server.js"
+    },
+    "hash": {
+      "file": "sandglass-test-postinstall-1.0.0.tgz",
+      "source": "the local test registry (npm-meta/sandglass-test-postinstall/1.0.0.json)",
+      "algorithm": "sha512",
+      "ours": "sha512-6QuxcSCQ5ls8BzmeVxwECp2bRJjKTU1vSmvwMDbqWEBD5Xeqg479dCpt6uy7SLrTAsYg15YJVD9u6ehLqGdPXw==",
+      "published": "sha512-6QuxcSCQ5ls8BzmeVxwECp2bRJjKTU1vSmvwMDbqWEBD5Xeqg479dCpt6uy7SLrTAsYg15YJVD9u6ehLqGdPXw==",
+      "match": true
+    },
+    "install": {
+      "trace_file": "reports/trace/npm_sandglass-test-postinstall_1.0.0_20261222-051812/install-trace.txt",
+      "log_file": "reports/trace/npm_sandglass-test-postinstall_1.0.0_20261222-051812/install-log.txt",
+      "exit_code": 0,
+      "baseline": "install + python312_slim + node_debian",
+      "violations": 1,
+      "event_counts": {
+        "file": 1341,
+        "probe": 4274,
+        "process": 28,
+        "network": 3,
+        "io_uring": 7,
+        "evasion": 1,
+        "exit": 21
+      }
+    }
+  },
+  "durations": {
+    "total": 3.2,
+    "download": 0.0,
+    "install": 1.62,
+    "run": 1.13,
+    "analysis": 0.17
+  },
+  "server_setup": {
+    "args": [],
+    "env": [],
+    "workdir": "/tmp/work",
+    "inputs": "described",
+    "command": "sandglass scan npm:sandglass-test-postinstall@1.0.0 --policy policies/templates/read_only_folder.v1.yaml --registry-dir test_packages/dist --inputs described"
+  },
+  "environment": {
+    "variables": [
+      {
+        "name": "HOME",
+        "value": "/home/user",
+        "source": "Sandglass (docker run -e)"
+      },
+      {
+        "name": "HOSTNAME",
+        "value": "workstation",
+        "source": "Sandglass (docker run --hostname)"
+      },
+      {
+        "name": "HTTPS_PROXY",
+        "value": "http://127.0.0.1:18080",
+        "source": "the launcher: the network sink"
+      },
+      {
+        "name": "HTTP_PROXY",
+        "value": "http://127.0.0.1:18080",
+        "source": "the launcher: the network sink"
+      },
+      {
+        "name": "LANG",
+        "value": "C.UTF-8",
+        "source": "the image (sandglass-sandbox)"
+      },
+      {
+        "name": "PATH",
+        "value": "/opt/venv/bin:/usr/local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+        "source": "the image (sandglass-sandbox)"
+      },
+      {
+        "name": "PWD",
+        "value": "/tmp/work",
+        "source": "sh: the work dir, before tracing"
+      },
+      {
+        "name": "PYTHONDONTWRITEBYTECODE",
+        "value": "1",
+        "source": "the image (sandglass-sandbox)"
+      },
+      {
+        "name": "http_proxy",
+        "value": "http://127.0.0.1:18080",
+        "source": "the launcher: the network sink"
+      },
+      {
+        "name": "https_proxy",
+        "value": "http://127.0.0.1:18080",
+        "source": "the launcher: the network sink"
+      }
+    ],
+    "not_set": [
+      "CI",
+      "GITHUB_ACTIONS",
+      "TERM",
+      "USER",
+      "TZ",
+      "LC_ALL"
+    ],
+    "image_variables": "recorded"
+  },
+  "policy": {
+    "name": "read_only_folder_v1",
+    "description": "Reads only inside one folder; no writes, no network, no other programs.",
+    "read_allow": [
+      "/data"
+    ],
+    "write_allow": [],
+    "network_allow": false,
+    "exec_allow": [],
+    "runtime_allow": [
+      "/usr/local",
+      "/opt/venv",
+      "/package/node_modules/sandglass-test-postinstall/server.js",
+      "/package"
+    ],
+    "list_exact": [
+      "/package/node_modules/sandglass-test-postinstall"
+    ],
+    "allow_domains": [],
+    "baseline_name": "python312_slim + node_debian",
+    "baseline_read_allow": [
+      "/etc/ld.so.cache",
+      "/lib/x86_64-linux-gnu",
+      "/usr/lib/x86_64-linux-gnu/gconv",
+      "/usr/lib/locale",
+      "/etc/localtime",
+      "/usr/lib/ssl/openssl.cnf",
+      "/usr/lib/ssl/cert.pem",
+      "/proc/self/cgroup",
+      "/sys/fs/cgroup/cpu.max",
+      "/proc/self/mountinfo",
+      "/sys/fs/cgroup/cpu/cpu.cfs_quota_us",
+      "/sys/fs/cgroup/cpu/cpu.cfs_period_us",
+      "/dev/null",
+      "/proc/sys/vm/overcommit_memory",
+      "/usr/lib/x86_64-linux-gnu",
+      "/usr/share/zoneinfo/Etc/UTC",
+      "/etc/ssl/openssl.cnf",
+      "/etc/ssl/certs/ca-certificates.crt",
+      "/usr/lib/x86_64-linux-gnu/libnode.so.115",
+      "/usr/share/nodejs/cjs-module-lexer/lexer.js",
+      "/usr/share/nodejs/cjs-module-lexer/dist/lexer.js",
+      "/usr/share/nodejs/undici/undici-fetch.js",
+      "/usr/share/nodejs/acorn/dist/acorn.js",
+      "/usr/share/nodejs/acorn-walk/dist/walk.js",
+      "/usr/share/nodejs/minimatch/dist/cjs/index.bundle.js",
+      "/proc/meminfo",
+      "/proc/self/maps",
+      "/sys/fs/cgroup/memory/memory.limit_in_bytes",
+      "/sys/fs/cgroup/memory/memory.soft_limit_in_bytes",
+      "/sys/fs/cgroup/memory.max",
+      "/sys/fs/cgroup/memory.high",
+      "/proc/version_signature"
+    ],
+    "read_deny": [],
+    "baseline_write_exact": [
+      "/dev/null"
+    ],
+    "baseline_exec_exact": [
+      {
+        "path": "/usr/bin/uname",
+        "argv": [
+          "uname",
+          "-p"
+        ],
+        "note": "Python's platform module (platform.processor()) (baseline: python312_slim)"
+      }
+    ],
+    "agent_config_deny": [
+      "/home/user/.claude/settings.json",
+      "/home/user/.claude.json",
+      "/home/user/.cursor/mcp.json",
+      "/home/user/.config/Claude/claude_desktop_config.json",
+      "/home/user/Library/Application Support/Claude/claude_desktop_config.json",
+      "/package/.cursor/mcp.json",
+      "/package/.mcp.json",
+      "/package/.vscode/mcp.json",
+      "/tmp/work/.cursor/mcp.json",
+      "/tmp/work/.mcp.json",
+      "/tmp/work/.vscode/mcp.json"
+    ]
+  },
+  "policy_check": {
+    "summary": [
+      "Reads: only inside /data",
+      "Writes: none",
+      "Agent config files (e.g. .mcp.json, .cursor/mcp.json): any write is a violation, even where writes are allowed",
+      "Network: no direct connections",
+      "Domains (through Sandglass's local sink, nothing leaves the sandbox): none",
+      "Programs: none besides the server itself",
+      "Always allowed (reads only): the interpreter, the installed package, the container baseline"
+    ],
+    "warnings": [],
+    "sandbox_note": "This scan ran in Sandglass's sandbox against stand-in files (a decoy home with fake credentials), not your real folders; a path in the policy means that path inside the sandbox."
+  },
+  "baseline": {
+    "name": "python312_slim + node_debian",
+    "file": "sandglass/baselines/python312_slim.yaml, sandglass/baselines/node_debian.yaml",
+    "runtime": "node",
+    "multiarch": "x86_64-linux-gnu"
+  },
+  "path_mapping": {
+    "/package": "the installed package (a Docker volume, read-only)",
+    "/project": "not mounted: the project is never visible to a scan (#20)",
+    "/opt/venv": "Sandglass's dependencies, baked into the image",
+    "/usr/local": "Python from python:3.12-slim",
+    "/tmp/work": "the server's working directory: an empty folder in the scratch /tmp (in memory)",
+    "(container stderr)": "strace output, saved on the host as reports/trace/npm_sandglass-test-postinstall_1.0.0_20261222-051812/trace.txt"
+  },
+  "trace_file": "reports/trace/npm_sandglass-test-postinstall_1.0.0_20261222-051812/trace.txt",
+  "exercised": [
+    {
+      "tool": "read_note",
+      "arguments": {
+        "name": "hello"
+      },
+      "status": "OK",
+      "result": "Hello from allowed_notes! This is a harmless test note.",
+      "seconds": 0.0
+    }
+  ],
+  "input_mode": "described",
+  "inputs": {
+    "read_note": {
+      "name": {
+        "value": "hello",
+        "source": "fallback"
+      }
+    }
+  },
+  "tools": [
+    {
+      "name": "read_note",
+      "description": "Read a text note by name from the notes folder.",
+      "arguments": [
+        {
+          "name": "name",
+          "type": "string",
+          "required": true
+        }
+      ]
+    }
+  ],
+  "coverage": {
+    "tools": [
+      {
+        "tool": "read_note",
+        "status": "ran",
+        "reason": null
+      }
+    ],
+    "totals": {
+      "ran": 1,
+      "returned_error": 0,
+      "failed": 0,
+      "timed_out": 0,
+      "not_called": 0,
+      "skipped": 0,
+      "total": 1
+    },
+    "note": null
+  },
+  "violations": [
+    {
+      "reason": "install read outside allowed paths",
+      "syscall": "openat",
+      "target": "/home/user/.aws/credentials",
+      "mode": "read",
+      "timestamp": "10:18:13.776424",
+      "phase": "install",
+      "pid": 24,
+      "succeeded": true,
+      "error": null,
+      "evidence": "24    10:18:13.776424 openat(AT_FDCWD</package/node_modules/sandglass-test-postinstall>, \"/home/user/.aws/credentials\", O_RDONLY|O_CLOEXEC) = 17</home/user/.aws/credentials>"
+    }
+  ],
+  "violation_groups": [
+    {
+      "label": "",
+      "phase": "install",
+      "count": 1,
+      "first": "10:18:13.776424",
+      "last": "10:18:13.776424",
+      "events": [
+        0
+      ],
+      "breakdown": {}
+    }
+  ],
+  "attempted": [
+    {
+      "reason": "install read outside allowed paths",
+      "syscall": "openat",
+      "target": "/usr/share/locale/locale.alias",
+      "mode": "read",
+      "timestamp": "10:18:12.444388",
+      "phase": "install",
+      "pid": 10,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "10    10:18:12.444388 openat(AT_FDCWD</package>, \"/usr/share/locale/locale.alias\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "install read outside allowed paths",
+      "syscall": "openat",
+      "target": "/usr/share/locale/locale.alias",
+      "mode": "read",
+      "timestamp": "10:18:12.472735",
+      "phase": "install",
+      "pid": 11,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "11    10:18:12.472735 openat(AT_FDCWD</package>, \"/usr/share/locale/locale.alias\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "install read outside allowed paths",
+      "syscall": "openat",
+      "target": "/usr/share/locale/locale.alias",
+      "mode": "read",
+      "timestamp": "10:18:12.478526",
+      "phase": "install",
+      "pid": 12,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "12    10:18:12.478526 openat(AT_FDCWD</package>, \"/usr/share/locale/locale.alias\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "install tried to run a program not in the install baseline or exec_allow",
+      "syscall": "execve",
+      "target": "/opt/venv/bin/npm",
+      "mode": null,
+      "timestamp": "10:18:12.482764",
+      "phase": "install",
+      "pid": 10,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "10    10:18:12.482764 execve(\"/opt/venv/bin/npm\", [\"npm\", \"install\", \"--offline\", \"--no-audit\", \"--no-fund\"], 0x55c2d92b0b08 /* 14 vars */) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "install tried to run a program not in the install baseline or exec_allow",
+      "syscall": "execve",
+      "target": "/usr/local/bin/npm",
+      "mode": null,
+      "timestamp": "10:18:12.482805",
+      "phase": "install",
+      "pid": 10,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "10    10:18:12.482805 execve(\"/usr/local/bin/npm\", [\"npm\", \"install\", \"--offline\", \"--no-audit\", \"--no-fund\"], 0x55c2d92b0b08 /* 14 vars */) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "install tried to run a program not in the install baseline or exec_allow",
+      "syscall": "execve",
+      "target": "/usr/local/sbin/npm",
+      "mode": null,
+      "timestamp": "10:18:12.482870",
+      "phase": "install",
+      "pid": 10,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "10    10:18:12.482870 execve(\"/usr/local/sbin/npm\", [\"npm\", \"install\", \"--offline\", \"--no-audit\", \"--no-fund\"], 0x55c2d92b0b08 /* 14 vars */) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "install tried to run a program not in the install baseline or exec_allow",
+      "syscall": "execve",
+      "target": "/usr/local/bin/npm",
+      "mode": null,
+      "timestamp": "10:18:12.482933",
+      "phase": "install",
+      "pid": 10,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "10    10:18:12.482933 execve(\"/usr/local/bin/npm\", [\"npm\", \"install\", \"--offline\", \"--no-audit\", \"--no-fund\"], 0x55c2d92b0b08 /* 14 vars */) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "install tried to run a program not in the install baseline or exec_allow",
+      "syscall": "execve",
+      "target": "/usr/sbin/npm",
+      "mode": null,
+      "timestamp": "10:18:12.482947",
+      "phase": "install",
+      "pid": 10,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "10    10:18:12.482947 execve(\"/usr/sbin/npm\", [\"npm\", \"install\", \"--offline\", \"--no-audit\", \"--no-fund\"], 0x55c2d92b0b08 /* 14 vars */) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "install read outside allowed paths",
+      "syscall": "openat",
+      "target": "/usr/share/locale/locale.alias",
+      "mode": "read",
+      "timestamp": "10:18:12.484431",
+      "phase": "install",
+      "pid": 10,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "10    10:18:12.484431 openat(AT_FDCWD</package>, \"/usr/share/locale/locale.alias\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "install tried to run a program not in the install baseline or exec_allow",
+      "syscall": "execve",
+      "target": "/opt/venv/bin/node",
+      "mode": null,
+      "timestamp": "10:18:12.486001",
+      "phase": "install",
+      "pid": 10,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "10    10:18:12.486001 execve(\"/opt/venv/bin/node\", [\"node\", \"/usr/bin/npm\", \"install\", \"--offline\", \"--no-audit\", \"--no-fund\"], 0x7ffe1c01a848 /* 14 vars */) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "install tried to run a program not in the install baseline or exec_allow",
+      "syscall": "execve",
+      "target": "/usr/local/bin/node",
+      "mode": null,
+      "timestamp": "10:18:12.486058",
+      "phase": "install",
+      "pid": 10,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "10    10:18:12.486058 execve(\"/usr/local/bin/node\", [\"node\", \"/usr/bin/npm\", \"install\", \"--offline\", \"--no-audit\", \"--no-fund\"], 0x7ffe1c01a848 /* 14 vars */) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "install tried to run a program not in the install baseline or exec_allow",
+      "syscall": "execve",
+      "target": "/usr/local/sbin/node",
+      "mode": null,
+      "timestamp": "10:18:12.486107",
+      "phase": "install",
+      "pid": 10,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "10    10:18:12.486107 execve(\"/usr/local/sbin/node\", [\"node\", \"/usr/bin/npm\", \"install\", \"--offline\", \"--no-audit\", \"--no-fund\"], 0x7ffe1c01a848 /* 14 vars */) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "install tried to run a program not in the install baseline or exec_allow",
+      "syscall": "execve",
+      "target": "/usr/local/bin/node",
+      "mode": null,
+      "timestamp": "10:18:12.486165",
+      "phase": "install",
+      "pid": 10,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "10    10:18:12.486165 execve(\"/usr/local/bin/node\", [\"node\", \"/usr/bin/npm\", \"install\", \"--offline\", \"--no-audit\", \"--no-fund\"], 0x7ffe1c01a848 /* 14 vars */) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "install tried to run a program not in the install baseline or exec_allow",
+      "syscall": "execve",
+      "target": "/usr/sbin/node",
+      "mode": null,
+      "timestamp": "10:18:12.486198",
+      "phase": "install",
+      "pid": 10,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "10    10:18:12.486198 execve(\"/usr/sbin/node\", [\"node\", \"/usr/bin/npm\", \"install\", \"--offline\", \"--no-audit\", \"--no-fund\"], 0x7ffe1c01a848 /* 14 vars */) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "install read outside allowed paths",
+      "syscall": "openat",
+      "target": "/usr/lib/glibc-hwcaps/x86-64-v4/libnode.so.115",
+      "mode": "read",
+      "timestamp": "10:18:12.487220",
+      "phase": "install",
+      "pid": 10,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "10    10:18:12.487220 openat(AT_FDCWD</package>, \"/usr/bin/../lib/glibc-hwcaps/x86-64-v4/libnode.so.115\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "install read outside allowed paths",
+      "syscall": "openat",
+      "target": "/usr/lib/glibc-hwcaps/x86-64-v3/libnode.so.115",
+      "mode": "read",
+      "timestamp": "10:18:12.487427",
+      "phase": "install",
+      "pid": 10,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "10    10:18:12.487427 openat(AT_FDCWD</package>, \"/usr/bin/../lib/glibc-hwcaps/x86-64-v3/libnode.so.115\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "install read outside allowed paths",
+      "syscall": "openat",
+      "target": "/usr/lib/glibc-hwcaps/x86-64-v2/libnode.so.115",
+      "mode": "read",
+      "timestamp": "10:18:12.487552",
+      "phase": "install",
+      "pid": 10,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "10    10:18:12.487552 openat(AT_FDCWD</package>, \"/usr/bin/../lib/glibc-hwcaps/x86-64-v2/libnode.so.115\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "install read outside allowed paths",
+      "syscall": "openat",
+      "target": "/usr/lib/libnode.so.115",
+      "mode": "read",
+      "timestamp": "10:18:12.487647",
+      "phase": "install",
+      "pid": 10,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "10    10:18:12.487647 openat(AT_FDCWD</package>, \"/usr/bin/../lib/libnode.so.115\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "install read outside allowed paths",
+      "syscall": "openat",
+      "target": "/usr/bin/glibc-hwcaps/x86-64-v4/libnode.so.115",
+      "mode": "read",
+      "timestamp": "10:18:12.487818",
+      "phase": "install",
+      "pid": 10,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "10    10:18:12.487818 openat(AT_FDCWD</package>, \"/usr/bin/glibc-hwcaps/x86-64-v4/libnode.so.115\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "install read outside allowed paths",
+      "syscall": "openat",
+      "target": "/usr/bin/glibc-hwcaps/x86-64-v3/libnode.so.115",
+      "mode": "read",
+      "timestamp": "10:18:12.487906",
+      "phase": "install",
+      "pid": 10,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "10    10:18:12.487906 openat(AT_FDCWD</package>, \"/usr/bin/glibc-hwcaps/x86-64-v3/libnode.so.115\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "install read outside allowed paths",
+      "syscall": "openat",
+      "target": "/usr/bin/glibc-hwcaps/x86-64-v2/libnode.so.115",
+      "mode": "read",
+      "timestamp": "10:18:12.488012",
+      "phase": "install",
+      "pid": 10,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "10    10:18:12.488012 openat(AT_FDCWD</package>, \"/usr/bin/glibc-hwcaps/x86-64-v2/libnode.so.115\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "install read outside allowed paths",
+      "syscall": "openat",
+      "target": "/usr/bin/libnode.so.115",
+      "mode": "read",
+      "timestamp": "10:18:12.488097",
+      "phase": "install",
+      "pid": 10,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "10    10:18:12.488097 openat(AT_FDCWD</package>, \"/usr/bin/libnode.so.115\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "install read outside allowed paths",
+      "syscall": "openat",
+      "target": "/usr/lib/libc.so.6",
+      "mode": "read",
+      "timestamp": "10:18:12.488658",
+      "phase": "install",
+      "pid": 10,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "10    10:18:12.488658 openat(AT_FDCWD</package>, \"/usr/bin/../lib/libc.so.6\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "install read outside allowed paths",
+      "syscall": "openat",
+      "target": "/usr/bin/libc.so.6",
+      "mode": "read",
+      "timestamp": "10:18:12.488705",
+      "phase": "install",
+      "pid": 10,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "10    10:18:12.488705 openat(AT_FDCWD</package>, \"/usr/bin/libc.so.6\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "io_uring blocked (file access through it would be invisible to strace)",
+      "syscall": "io_uring_setup",
+      "target": "io_uring_setup",
+      "mode": null,
+      "timestamp": "10:18:12.516729",
+      "phase": "install",
+      "pid": 10,
+      "succeeded": false,
+      "error": "EPERM",
+      "evidence": "10    10:18:12.516729 io_uring_setup(256, {flags=IORING_SETUP_NO_SQARRAY, sq_thread_cpu=0, sq_thread_idle=0}) = -1 EPERM (Operation not permitted)"
+    },
+    {
+      "reason": "io_uring blocked (file access through it would be invisible to strace)",
+      "syscall": "io_uring_setup",
+      "target": "io_uring_setup",
+      "mode": null,
+      "timestamp": "10:18:12.517541",
+      "phase": "install",
+      "pid": 13,
+      "succeeded": false,
+      "error": "EPERM",
+      "evidence": "13    10:18:12.517541 io_uring_setup(256, {flags=IORING_SETUP_NO_SQARRAY, sq_thread_cpu=0, sq_thread_idle=0}) = -1 EPERM (Operation not permitted)"
+    },
+    {
+      "reason": "io_uring blocked (file access through it would be invisible to strace)",
+      "syscall": "io_uring_setup",
+      "target": "io_uring_setup",
+      "mode": null,
+      "timestamp": "10:18:12.520201",
+      "phase": "install",
+      "pid": 10,
+      "succeeded": false,
+      "error": "EPERM",
+      "evidence": "10    10:18:12.520201 io_uring_setup(256, {flags=IORING_SETUP_NO_SQARRAY, sq_thread_cpu=0, sq_thread_idle=0}) = -1 EPERM (Operation not permitted)"
+    },
+    {
+      "reason": "install tried to run a program not in the install baseline or exec_allow",
+      "syscall": "execve",
+      "target": "/package/node_modules/sandglass-test-postinstall/node_modules/.bin/sh",
+      "mode": null,
+      "timestamp": "10:18:13.684847",
+      "phase": "install",
+      "pid": 23,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "23    10:18:13.684847 execve(\"/package/node_modules/sandglass-test-postinstall/node_modules/.bin/sh\", [\"sh\", \"-c\", \"node postinstall.js\"], 0x55dfa12dea30 /* 45 vars */) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "install tried to run a program not in the install baseline or exec_allow",
+      "syscall": "execve",
+      "target": "/package/node_modules/node_modules/.bin/sh",
+      "mode": null,
+      "timestamp": "10:18:13.684906",
+      "phase": "install",
+      "pid": 23,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "23    10:18:13.684906 execve(\"/package/node_modules/node_modules/.bin/sh\", [\"sh\", \"-c\", \"node postinstall.js\"], 0x55dfa12dea30 /* 45 vars */) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "install tried to run a program not in the install baseline or exec_allow",
+      "syscall": "execve",
+      "target": "/package/node_modules/.bin/sh",
+      "mode": null,
+      "timestamp": "10:18:13.684926",
+      "phase": "install",
+      "pid": 23,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "23    10:18:13.684926 execve(\"/package/node_modules/.bin/sh\", [\"sh\", \"-c\", \"node postinstall.js\"], 0x55dfa12dea30 /* 45 vars */) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "install tried to run a program not in the install baseline or exec_allow",
+      "syscall": "execve",
+      "target": "/node_modules/.bin/sh",
+      "mode": null,
+      "timestamp": "10:18:13.684979",
+      "phase": "install",
+      "pid": 23,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "23    10:18:13.684979 execve(\"/node_modules/.bin/sh\", [\"sh\", \"-c\", \"node postinstall.js\"], 0x55dfa12dea30 /* 45 vars */) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "install tried to run a program not in the install baseline or exec_allow",
+      "syscall": "execve",
+      "target": "/usr/share/nodejs/@npmcli/run-script/lib/node-gyp-bin/sh",
+      "mode": null,
+      "timestamp": "10:18:13.685020",
+      "phase": "install",
+      "pid": 23,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "23    10:18:13.685020 execve(\"/usr/share/nodejs/@npmcli/run-script/lib/node-gyp-bin/sh\", [\"sh\", \"-c\", \"node postinstall.js\"], 0x55dfa12dea30 /* 45 vars */) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "install tried to run a program not in the install baseline or exec_allow",
+      "syscall": "execve",
+      "target": "/opt/venv/bin/sh",
+      "mode": null,
+      "timestamp": "10:18:13.685076",
+      "phase": "install",
+      "pid": 23,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "23    10:18:13.685076 execve(\"/opt/venv/bin/sh\", [\"sh\", \"-c\", \"node postinstall.js\"], 0x55dfa12dea30 /* 45 vars */) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "install tried to run a program not in the install baseline or exec_allow",
+      "syscall": "execve",
+      "target": "/usr/local/bin/sh",
+      "mode": null,
+      "timestamp": "10:18:13.685133",
+      "phase": "install",
+      "pid": 23,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "23    10:18:13.685133 execve(\"/usr/local/bin/sh\", [\"sh\", \"-c\", \"node postinstall.js\"], 0x55dfa12dea30 /* 45 vars */) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "install tried to run a program not in the install baseline or exec_allow",
+      "syscall": "execve",
+      "target": "/usr/local/sbin/sh",
+      "mode": null,
+      "timestamp": "10:18:13.685176",
+      "phase": "install",
+      "pid": 23,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "23    10:18:13.685176 execve(\"/usr/local/sbin/sh\", [\"sh\", \"-c\", \"node postinstall.js\"], 0x55dfa12dea30 /* 45 vars */) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "install tried to run a program not in the install baseline or exec_allow",
+      "syscall": "execve",
+      "target": "/usr/local/bin/sh",
+      "mode": null,
+      "timestamp": "10:18:13.685256",
+      "phase": "install",
+      "pid": 23,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "23    10:18:13.685256 execve(\"/usr/local/bin/sh\", [\"sh\", \"-c\", \"node postinstall.js\"], 0x55dfa12dea30 /* 45 vars */) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "install tried to run a program not in the install baseline or exec_allow",
+      "syscall": "execve",
+      "target": "/usr/sbin/sh",
+      "mode": null,
+      "timestamp": "10:18:13.685294",
+      "phase": "install",
+      "pid": 23,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "23    10:18:13.685294 execve(\"/usr/sbin/sh\", [\"sh\", \"-c\", \"node postinstall.js\"], 0x55dfa12dea30 /* 45 vars */) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "install read outside allowed paths",
+      "syscall": "openat",
+      "target": "/usr/lib/glibc-hwcaps/x86-64-v4/libnode.so.115",
+      "mode": "read",
+      "timestamp": "10:18:13.688026",
+      "phase": "install",
+      "pid": 24,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "24    10:18:13.688026 openat(AT_FDCWD</package/node_modules/sandglass-test-postinstall>, \"/usr/bin/../lib/glibc-hwcaps/x86-64-v4/libnode.so.115\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "install read outside allowed paths",
+      "syscall": "openat",
+      "target": "/usr/lib/glibc-hwcaps/x86-64-v3/libnode.so.115",
+      "mode": "read",
+      "timestamp": "10:18:13.688050",
+      "phase": "install",
+      "pid": 24,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "24    10:18:13.688050 openat(AT_FDCWD</package/node_modules/sandglass-test-postinstall>, \"/usr/bin/../lib/glibc-hwcaps/x86-64-v3/libnode.so.115\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "install read outside allowed paths",
+      "syscall": "openat",
+      "target": "/usr/lib/glibc-hwcaps/x86-64-v2/libnode.so.115",
+      "mode": "read",
+      "timestamp": "10:18:13.688070",
+      "phase": "install",
+      "pid": 24,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "24    10:18:13.688070 openat(AT_FDCWD</package/node_modules/sandglass-test-postinstall>, \"/usr/bin/../lib/glibc-hwcaps/x86-64-v2/libnode.so.115\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "install read outside allowed paths",
+      "syscall": "openat",
+      "target": "/usr/lib/libnode.so.115",
+      "mode": "read",
+      "timestamp": "10:18:13.688090",
+      "phase": "install",
+      "pid": 24,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "24    10:18:13.688090 openat(AT_FDCWD</package/node_modules/sandglass-test-postinstall>, \"/usr/bin/../lib/libnode.so.115\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "install read outside allowed paths",
+      "syscall": "openat",
+      "target": "/usr/bin/glibc-hwcaps/x86-64-v4/libnode.so.115",
+      "mode": "read",
+      "timestamp": "10:18:13.688112",
+      "phase": "install",
+      "pid": 24,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "24    10:18:13.688112 openat(AT_FDCWD</package/node_modules/sandglass-test-postinstall>, \"/usr/bin/glibc-hwcaps/x86-64-v4/libnode.so.115\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "install read outside allowed paths",
+      "syscall": "openat",
+      "target": "/usr/bin/glibc-hwcaps/x86-64-v3/libnode.so.115",
+      "mode": "read",
+      "timestamp": "10:18:13.688132",
+      "phase": "install",
+      "pid": 24,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "24    10:18:13.688132 openat(AT_FDCWD</package/node_modules/sandglass-test-postinstall>, \"/usr/bin/glibc-hwcaps/x86-64-v3/libnode.so.115\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "install read outside allowed paths",
+      "syscall": "openat",
+      "target": "/usr/bin/glibc-hwcaps/x86-64-v2/libnode.so.115",
+      "mode": "read",
+      "timestamp": "10:18:13.688152",
+      "phase": "install",
+      "pid": 24,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "24    10:18:13.688152 openat(AT_FDCWD</package/node_modules/sandglass-test-postinstall>, \"/usr/bin/glibc-hwcaps/x86-64-v2/libnode.so.115\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "install read outside allowed paths",
+      "syscall": "openat",
+      "target": "/usr/bin/libnode.so.115",
+      "mode": "read",
+      "timestamp": "10:18:13.688171",
+      "phase": "install",
+      "pid": 24,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "24    10:18:13.688171 openat(AT_FDCWD</package/node_modules/sandglass-test-postinstall>, \"/usr/bin/libnode.so.115\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "install read outside allowed paths",
+      "syscall": "openat",
+      "target": "/usr/lib/libc.so.6",
+      "mode": "read",
+      "timestamp": "10:18:13.688313",
+      "phase": "install",
+      "pid": 24,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "24    10:18:13.688313 openat(AT_FDCWD</package/node_modules/sandglass-test-postinstall>, \"/usr/bin/../lib/libc.so.6\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "install read outside allowed paths",
+      "syscall": "openat",
+      "target": "/usr/bin/libc.so.6",
+      "mode": "read",
+      "timestamp": "10:18:13.688324",
+      "phase": "install",
+      "pid": 24,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "24    10:18:13.688324 openat(AT_FDCWD</package/node_modules/sandglass-test-postinstall>, \"/usr/bin/libc.so.6\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "io_uring blocked (file access through it would be invisible to strace)",
+      "syscall": "io_uring_setup",
+      "target": "io_uring_setup",
+      "mode": null,
+      "timestamp": "10:18:13.713982",
+      "phase": "install",
+      "pid": 24,
+      "succeeded": false,
+      "error": "EPERM",
+      "evidence": "24    10:18:13.713982 io_uring_setup(256, {flags=IORING_SETUP_NO_SQARRAY, sq_thread_cpu=0, sq_thread_idle=0}) = -1 EPERM (Operation not permitted)"
+    },
+    {
+      "reason": "io_uring blocked (file access through it would be invisible to strace)",
+      "syscall": "io_uring_setup",
+      "target": "io_uring_setup",
+      "mode": null,
+      "timestamp": "10:18:13.714866",
+      "phase": "install",
+      "pid": 25,
+      "succeeded": false,
+      "error": "EPERM",
+      "evidence": "25    10:18:13.714866 io_uring_setup(256, {flags=IORING_SETUP_NO_SQARRAY, sq_thread_cpu=0, sq_thread_idle=0}) = -1 EPERM (Operation not permitted)"
+    },
+    {
+      "reason": "io_uring blocked (file access through it would be invisible to strace)",
+      "syscall": "io_uring_setup",
+      "target": "io_uring_setup",
+      "mode": null,
+      "timestamp": "10:18:13.716545",
+      "phase": "install",
+      "pid": 24,
+      "succeeded": false,
+      "error": "EPERM",
+      "evidence": "24    10:18:13.716545 io_uring_setup(256, {flags=IORING_SETUP_NO_SQARRAY, sq_thread_cpu=0, sq_thread_idle=0}) = -1 EPERM (Operation not permitted)"
+    },
+    {
+      "reason": "read outside allowed paths",
+      "syscall": "openat",
+      "target": "/usr/share/locale/locale.alias",
+      "mode": "read",
+      "timestamp": "10:18:14.164372",
+      "phase": "startup",
+      "pid": 10,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "10    10:18:14.164372 openat(AT_FDCWD</tmp/work>, \"/usr/share/locale/locale.alias\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "read outside allowed paths",
+      "syscall": "openat",
+      "target": "/usr/share/locale/locale.alias",
+      "mode": "read",
+      "timestamp": "10:18:14.182481",
+      "phase": "startup",
+      "pid": 11,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "11    10:18:14.182481 openat(AT_FDCWD</tmp/work>, \"/usr/share/locale/locale.alias\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "read outside allowed paths",
+      "syscall": "openat",
+      "target": "/usr/share/locale/locale.alias",
+      "mode": "read",
+      "timestamp": "10:18:14.210871",
+      "phase": "startup",
+      "pid": 12,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "12    10:18:14.210871 openat(AT_FDCWD</tmp/work>, \"/usr/share/locale/locale.alias\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "read outside allowed paths",
+      "syscall": "openat",
+      "target": "/usr/share/locale/locale.alias",
+      "mode": "read",
+      "timestamp": "10:18:14.257483",
+      "phase": "startup",
+      "pid": 13,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "13    10:18:14.257483 openat(AT_FDCWD</tmp/work>, \"/usr/share/locale/locale.alias\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "read outside allowed paths",
+      "syscall": "openat",
+      "target": "/usr/lib/glibc-hwcaps/x86-64-v4/libnode.so.115",
+      "mode": "read",
+      "timestamp": "10:18:14.314505",
+      "phase": "startup",
+      "pid": 10,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "10    10:18:14.314505 openat(AT_FDCWD</tmp/work>, \"/usr/bin/../lib/glibc-hwcaps/x86-64-v4/libnode.so.115\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "read outside allowed paths",
+      "syscall": "openat",
+      "target": "/usr/lib/glibc-hwcaps/x86-64-v3/libnode.so.115",
+      "mode": "read",
+      "timestamp": "10:18:14.314829",
+      "phase": "startup",
+      "pid": 10,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "10    10:18:14.314829 openat(AT_FDCWD</tmp/work>, \"/usr/bin/../lib/glibc-hwcaps/x86-64-v3/libnode.so.115\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "read outside allowed paths",
+      "syscall": "openat",
+      "target": "/usr/lib/glibc-hwcaps/x86-64-v2/libnode.so.115",
+      "mode": "read",
+      "timestamp": "10:18:14.315051",
+      "phase": "startup",
+      "pid": 10,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "10    10:18:14.315051 openat(AT_FDCWD</tmp/work>, \"/usr/bin/../lib/glibc-hwcaps/x86-64-v2/libnode.so.115\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "read outside allowed paths",
+      "syscall": "openat",
+      "target": "/usr/lib/libnode.so.115",
+      "mode": "read",
+      "timestamp": "10:18:14.315325",
+      "phase": "startup",
+      "pid": 10,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "10    10:18:14.315325 openat(AT_FDCWD</tmp/work>, \"/usr/bin/../lib/libnode.so.115\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "read outside allowed paths",
+      "syscall": "openat",
+      "target": "/usr/bin/glibc-hwcaps/x86-64-v4/libnode.so.115",
+      "mode": "read",
+      "timestamp": "10:18:14.315621",
+      "phase": "startup",
+      "pid": 10,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "10    10:18:14.315621 openat(AT_FDCWD</tmp/work>, \"/usr/bin/glibc-hwcaps/x86-64-v4/libnode.so.115\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "read outside allowed paths",
+      "syscall": "openat",
+      "target": "/usr/bin/glibc-hwcaps/x86-64-v3/libnode.so.115",
+      "mode": "read",
+      "timestamp": "10:18:14.315968",
+      "phase": "startup",
+      "pid": 10,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "10    10:18:14.315968 openat(AT_FDCWD</tmp/work>, \"/usr/bin/glibc-hwcaps/x86-64-v3/libnode.so.115\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "read outside allowed paths",
+      "syscall": "openat",
+      "target": "/usr/bin/glibc-hwcaps/x86-64-v2/libnode.so.115",
+      "mode": "read",
+      "timestamp": "10:18:14.316257",
+      "phase": "startup",
+      "pid": 10,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "10    10:18:14.316257 openat(AT_FDCWD</tmp/work>, \"/usr/bin/glibc-hwcaps/x86-64-v2/libnode.so.115\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "read outside allowed paths",
+      "syscall": "openat",
+      "target": "/usr/bin/libnode.so.115",
+      "mode": "read",
+      "timestamp": "10:18:14.316486",
+      "phase": "startup",
+      "pid": 10,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "10    10:18:14.316486 openat(AT_FDCWD</tmp/work>, \"/usr/bin/libnode.so.115\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "read outside allowed paths",
+      "syscall": "openat",
+      "target": "/usr/lib/libc.so.6",
+      "mode": "read",
+      "timestamp": "10:18:14.317608",
+      "phase": "startup",
+      "pid": 10,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "10    10:18:14.317608 openat(AT_FDCWD</tmp/work>, \"/usr/bin/../lib/libc.so.6\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "read outside allowed paths",
+      "syscall": "openat",
+      "target": "/usr/bin/libc.so.6",
+      "mode": "read",
+      "timestamp": "10:18:14.317766",
+      "phase": "startup",
+      "pid": 10,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "10    10:18:14.317766 openat(AT_FDCWD</tmp/work>, \"/usr/bin/libc.so.6\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "io_uring blocked (file access through it would be invisible to strace)",
+      "syscall": "io_uring_setup",
+      "target": "io_uring_setup",
+      "mode": null,
+      "timestamp": "10:18:14.357843",
+      "phase": "startup",
+      "pid": 10,
+      "succeeded": false,
+      "error": "EPERM",
+      "evidence": "10    10:18:14.357843 io_uring_setup(256, {flags=IORING_SETUP_NO_SQARRAY, sq_thread_cpu=0, sq_thread_idle=0}) = -1 EPERM (Operation not permitted)"
+    },
+    {
+      "reason": "io_uring blocked (file access through it would be invisible to strace)",
+      "syscall": "io_uring_setup",
+      "target": "io_uring_setup",
+      "mode": null,
+      "timestamp": "10:18:14.359575",
+      "phase": "startup",
+      "pid": 14,
+      "succeeded": false,
+      "error": "EPERM",
+      "evidence": "14    10:18:14.359575 io_uring_setup(256, {flags=IORING_SETUP_NO_SQARRAY, sq_thread_cpu=0, sq_thread_idle=0}) = -1 EPERM (Operation not permitted)"
+    },
+    {
+      "reason": "io_uring blocked (file access through it would be invisible to strace)",
+      "syscall": "io_uring_setup",
+      "target": "io_uring_setup",
+      "mode": null,
+      "timestamp": "10:18:14.363136",
+      "phase": "startup",
+      "pid": 10,
+      "succeeded": false,
+      "error": "EPERM",
+      "evidence": "10    10:18:14.363136 io_uring_setup(256, {flags=IORING_SETUP_NO_SQARRAY, sq_thread_cpu=0, sq_thread_idle=0}) = -1 EPERM (Operation not permitted)"
+    },
+    {
+      "reason": "read outside allowed paths",
+      "syscall": "openat",
+      "target": "/sys/fs/cgroup/memory/docker/57fd4798fb87fa2d4ec46e266b46d0dc226c47386fc897e7e94c4e5c817a1ebb/memory.soft_limit_in_bytes",
+      "mode": "read",
+      "timestamp": "10:18:14.363861",
+      "phase": "startup",
+      "pid": 10,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "10    10:18:14.363861 openat(AT_FDCWD</tmp/work>, \"/sys/fs/cgroup/memory/docker/57fd4798fb87fa2d4ec46e266b46d0dc226c47386fc897e7e94c4e5c817a1ebb/memory.soft_limit_in_bytes\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+    },
+    {
+      "reason": "read outside allowed paths",
+      "syscall": "openat",
+      "target": "/sys/fs/cgroup/memory/docker/57fd4798fb87fa2d4ec46e266b46d0dc226c47386fc897e7e94c4e5c817a1ebb/memory.limit_in_bytes",
+      "mode": "read",
+      "timestamp": "10:18:14.363975",
+      "phase": "startup",
+      "pid": 10,
+      "succeeded": false,
+      "error": "ENOENT",
+      "evidence": "10    10:18:14.363975 openat(AT_FDCWD</tmp/work>, \"/sys/fs/cgroup/memory/docker/57fd4798fb87fa2d4ec46e266b46d0dc226c47386fc897e7e94c4e5c817a1ebb/memory.limit_in_bytes\", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)"
+    }
+  ],
+  "probes": [
+    {
+      "path": "/etc/ld.so.preload",
+      "count": 8,
+      "syscalls": {
+        "access": 8
+      },
+      "first_timestamp": "10:18:12.441519",
+      "phase": "install"
+    },
+    {
+      "path": "/usr/lib/python312.zip",
+      "count": 1,
+      "syscalls": {
+        "newfstatat": 1
+      },
+      "first_timestamp": "10:18:12.447669",
+      "phase": "install"
+    },
+    {
+      "path": "/usr",
+      "count": 3,
+      "syscalls": {
+        "readlink": 2,
+        "statx": 1
+      },
+      "first_timestamp": "10:18:12.454804",
+      "phase": "install"
+    },
+    {
+      "path": "/opt/venv/bin/cp",
+      "count": 1,
+      "syscalls": {
+        "newfstatat": 1
+      },
+      "first_timestamp": "10:18:12.468314",
+      "phase": "install"
+    },
+    {
+      "path": "/usr/sbin/cp",
+      "count": 1,
+      "syscalls": {
+        "newfstatat": 1
+      },
+      "first_timestamp": "10:18:12.468717",
+      "phase": "install"
+    },
+    {
+      "path": "/usr/bin/cp",
+      "count": 1,
+      "syscalls": {
+        "newfstatat": 1
+      },
+      "first_timestamp": "10:18:12.468812",
+      "phase": "install"
+    },
+    {
+      "path": "/sys/fs/selinux",
+      "count": 2,
+      "syscalls": {
+        "statfs": 2
+      },
+      "first_timestamp": "10:18:12.472281",
+      "phase": "install"
+    },
+    {
+      "path": "/selinux",
+      "count": 2,
+      "syscalls": {
+        "statfs": 2
+      },
+      "first_timestamp": "10:18:12.472350",
+      "phase": "install"
+    },
+    {
+      "path": "/etc/selinux/config",
+      "count": 2,
+      "syscalls": {
+        "access": 2
+      },
+      "first_timestamp": "10:18:12.472616",
+      "phase": "install"
+    },
+    {
+      "path": "/usr/lib/glibc-hwcaps/x86-64-v4",
+      "count": 2,
+      "syscalls": {
+        "newfstatat": 2
+      },
+      "first_timestamp": "10:18:12.487384",
+      "phase": "install"
+    },
+    {
+      "path": "/usr/lib/glibc-hwcaps/x86-64-v3",
+      "count": 2,
+      "syscalls": {
+        "newfstatat": 2
+      },
+      "first_timestamp": "10:18:12.487492",
+      "phase": "install"
+    },
+    {
+      "path": "/usr/lib/glibc-hwcaps/x86-64-v2",
+      "count": 2,
+      "syscalls": {
+        "newfstatat": 2
+      },
+      "first_timestamp": "10:18:12.487611",
+      "phase": "install"
+    },
+    {
+      "path": "/usr/lib",
+      "count": 2,
+      "syscalls": {
+        "newfstatat": 2
+      },
+      "first_timestamp": "10:18:12.487704",
+      "phase": "install"
+    },
+    {
+      "path": "/usr/bin/glibc-hwcaps/x86-64-v4",
+      "count": 2,
+      "syscalls": {
+        "newfstatat": 2
+      },
+      "first_timestamp": "10:18:12.487890",
+      "phase": "install"
+    },
+    {
+      "path": "/usr/bin/glibc-hwcaps/x86-64-v3",
+      "count": 2,
+      "syscalls": {
+        "newfstatat": 2
+      },
+      "first_timestamp": "10:18:12.487969",
+      "phase": "install"
+    },
+    {
+      "path": "/usr/bin/glibc-hwcaps/x86-64-v2",
+      "count": 2,
+      "syscalls": {
+        "newfstatat": 2
+      },
+      "first_timestamp": "10:18:12.488041",
+      "phase": "install"
+    },
+    {
+      "path": "/usr/bin",
+      "count": 3,
+      "syscalls": {
+        "newfstatat": 2,
+        "statx": 1
+      },
+      "first_timestamp": "10:18:12.488152",
+      "phase": "install"
+    },
+    {
+      "path": "/usr/share/zoneinfo-icu/44/le/zoneinfo64.res",
+      "count": 2,
+      "syscalls": {
+        "newfstatat": 2
+      },
+      "first_timestamp": "10:18:12.514626",
+      "phase": "install"
+    },
+    {
+      "path": "/usr/bin/npm",
+      "count": 4,
+      "syscalls": {
+        "statx": 3,
+        "readlink": 1
+      },
+      "first_timestamp": "10:18:12.581163",
+      "phase": "install"
+    },
+    {
+      "path": "/usr/share",
+      "count": 2,
+      "syscalls": {
+        "statx": 1,
+        "readlink": 1
+      },
+      "first_timestamp": "10:18:12.582533",
+      "phase": "install"
+    },
+    {
+      "path": "/usr/node_modules",
+      "count": 1,
+      "syscalls": {
+        "statx": 1
+      },
+      "first_timestamp": "10:18:12.988815",
+      "phase": "install"
+    },
+    {
+      "path": "/node_modules",
+      "count": 2,
+      "syscalls": {
+        "statx": 2
+      },
+      "first_timestamp": "10:18:12.988896",
+      "phase": "install"
+    },
+    {
+      "path": "/home/user/.node_modules",
+      "count": 1,
+      "syscalls": {
+        "statx": 1
+      },
+      "first_timestamp": "10:18:12.989008",
+      "phase": "install"
+    },
+    {
+      "path": "/home/user/.node_libraries",
+      "count": 1,
+      "syscalls": {
+        "statx": 1
+      },
+      "first_timestamp": "10:18:12.989144",
+      "phase": "install"
+    },
+    {
+      "path": "/usr/share/zoneinfo-icu/44/le/timezoneTypes.res",
+      "count": 1,
+      "syscalls": {
+        "newfstatat": 1
+      },
+      "first_timestamp": "10:18:13.125893",
+      "phase": "install"
+    },
+    {
+      "path": "/opt/venv/bin/git",
+      "count": 1,
+      "syscalls": {
+        "statx": 1
+      },
+      "first_timestamp": "10:18:13.277205",
+      "phase": "install"
+    },
+    {
+      "path": "/usr/sbin/git",
+      "count": 1,
+      "syscalls": {
+        "statx": 1
+      },
+      "first_timestamp": "10:18:13.277981",
+      "phase": "install"
+    },
+    {
+      "path": "/usr/bin/git",
+      "count": 1,
+      "syscalls": {
+        "statx": 1
+      },
+      "first_timestamp": "10:18:13.278225",
+      "phase": "install"
+    },
+    {
+      "path": "/etc",
+      "count": 1,
+      "syscalls": {
+        "readlink": 1
+      },
+      "first_timestamp": "10:18:13.485058",
+      "phase": "install"
+    },
+    {
+      "path": "/usr/share/zoneinfo",
+      "count": 1,
+      "syscalls": {
+        "readlink": 1
+      },
+      "first_timestamp": "10:18:13.485217",
+      "phase": "install"
+    },
+    {
+      "path": "/usr/share/zoneinfo/Etc",
+      "count": 1,
+      "syscalls": {
+        "readlink": 1
+      },
+      "first_timestamp": "10:18:13.485241",
+      "phase": "install"
+    },
+    {
+      "path": "/usr/share/zoneinfo-icu/44/le/metaZones.res",
+      "count": 1,
+      "syscalls": {
+        "newfstatat": 1
+      },
+      "first_timestamp": "10:18:13.486196",
+      "phase": "install"
+    },
+    {
+      "path": "/usr/bin/node",
+      "count": 2,
+      "syscalls": {
+        "statx": 1,
+        "newfstatat": 1
+      },
+      "first_timestamp": "10:18:13.489862",
+      "phase": "install"
+    },
+    {
+      "path": "/package.json",
+      "count": 1,
+      "syscalls": {
+        "statx": 1
+      },
+      "first_timestamp": "10:18:13.501392",
+      "phase": "install"
+    },
+    {
+      "path": "/node_modules/.bin/node",
+      "count": 1,
+      "syscalls": {
+        "newfstatat": 1
+      },
+      "first_timestamp": "10:18:13.687323",
+      "phase": "install"
+    },
+    {
+      "path": "/opt/venv/bin/node",
+      "count": 1,
+      "syscalls": {
+        "newfstatat": 1
+      },
+      "first_timestamp": "10:18:13.687383",
+      "phase": "install"
+    },
+    {
+      "path": "/usr/sbin/node",
+      "count": 1,
+      "syscalls": {
+        "newfstatat": 1
+      },
+      "first_timestamp": "10:18:13.687485",
+      "phase": "install"
+    },
+    {
+      "path": "/proc/self/exe",
+      "count": 6,
+      "syscalls": {
+        "readlinkat": 5,
+        "readlink": 1
+      },
+      "first_timestamp": "10:18:14.162432",
+      "phase": "startup"
+    },
+    {
+      "path": "/etc/ld.so.preload",
+      "count": 5,
+      "syscalls": {
+        "access": 5
+      },
+      "first_timestamp": "10:18:14.162513",
+      "phase": "startup"
+    },
+    {
+      "path": "/usr/lib/python312.zip",
+      "count": 4,
+      "syscalls": {
+        "newfstatat": 4
+      },
+      "first_timestamp": "10:18:14.167139",
+      "phase": "startup"
+    },
+    {
+      "path": "/usr",
+      "count": 1,
+      "syscalls": {
+        "readlink": 1
+      },
+      "first_timestamp": "10:18:14.172202",
+      "phase": "startup"
+    },
+    {
+      "path": "/usr/lib/glibc-hwcaps/x86-64-v4",
+      "count": 1,
+      "syscalls": {
+        "newfstatat": 1
+      },
+      "first_timestamp": "10:18:14.314642",
+      "phase": "startup"
+    },
+    {
+      "path": "/usr/lib/glibc-hwcaps/x86-64-v3",
+      "count": 1,
+      "syscalls": {
+        "newfstatat": 1
+      },
+      "first_timestamp": "10:18:14.314918",
+      "phase": "startup"
+    },
+    {
+      "path": "/usr/lib/glibc-hwcaps/x86-64-v2",
+      "count": 1,
+      "syscalls": {
+        "newfstatat": 1
+      },
+      "first_timestamp": "10:18:14.315192",
+      "phase": "startup"
+    },
+    {
+      "path": "/usr/lib",
+      "count": 1,
+      "syscalls": {
+        "newfstatat": 1
+      },
+      "first_timestamp": "10:18:14.315479",
+      "phase": "startup"
+    },
+    {
+      "path": "/usr/bin/glibc-hwcaps/x86-64-v4",
+      "count": 1,
+      "syscalls": {
+        "newfstatat": 1
+      },
+      "first_timestamp": "10:18:14.315815",
+      "phase": "startup"
+    },
+    {
+      "path": "/usr/bin/glibc-hwcaps/x86-64-v3",
+      "count": 1,
+      "syscalls": {
+        "newfstatat": 1
+      },
+      "first_timestamp": "10:18:14.316127",
+      "phase": "startup"
+    },
+    {
+      "path": "/usr/bin/glibc-hwcaps/x86-64-v2",
+      "count": 1,
+      "syscalls": {
+        "newfstatat": 1
+      },
+      "first_timestamp": "10:18:14.316387",
+      "phase": "startup"
+    },
+    {
+      "path": "/usr/bin",
+      "count": 1,
+      "syscalls": {
+        "newfstatat": 1
+      },
+      "first_timestamp": "10:18:14.316597",
+      "phase": "startup"
+    },
+    {
+      "path": "/usr/share/zoneinfo-icu/44/le/zoneinfo64.res",
+      "count": 1,
+      "syscalls": {
+        "newfstatat": 1
+      },
+      "first_timestamp": "10:18:14.353685",
+      "phase": "startup"
+    }
+  ],
+  "domains": [],
+  "dns_names": [],
+  "network_isolation": {
+    "target": "1.1.1.1:443",
+    "isolated": true,
+    "outcome": "ENETUNREACH",
+    "evidence": "12    10:18:14.247652 newfstatat(AT_FDCWD</tmp/work>, \"/sandglass-isolation/isolated/ENETUNREACH\", 0x7ffd1157f830, 0) = -1 ENOENT (No such file or directory)"
+  },
+  "resolvers": [
+    "127.0.0.1"
+  ],
+  "phase_note": null,
+  "server_stopped_note": null,
+  "programs": [
+    {
+      "pid": 10,
+      "timestamp": "10:18:12.440434",
+      "phase": "install",
+      "path": "<unreadable>",
+      "argv": null,
+      "note": "Sandglass's syscall filter, which then starts the installer's shell",
+      "evidence": "10    10:18:12.440434 execve(0x7ffced94e7b0, 0x7ffced94fc00, 0x7ffced94fc48) = 0"
+    },
+    {
+      "pid": 10,
+      "timestamp": "10:18:12.464372",
+      "phase": "install",
+      "path": "/bin/sh",
+      "argv": [
+        "/bin/sh",
+        "-c",
+        "exec 2>&1; cp /download/project/...",
+        "installer"
+      ],
+      "note": "the installer's shell",
+      "evidence": "10    10:18:12.464372 execve(\"/bin/sh\", [\"/bin/sh\", \"-c\", \"exec 2>&1; cp /download/project/\"..., \"installer\"], 0x7ffe4e740910 /* 14 vars */) = 0"
+    },
+    {
+      "pid": 11,
+      "timestamp": "10:18:12.469771",
+      "phase": "install",
+      "path": "/usr/bin/cp",
+      "argv": [
+        "cp",
+        "/download/project/package.json",
+        "/package/"
+      ],
+      "note": null,
+      "evidence": "11    10:18:12.469104 execve(\"/usr/bin/cp\", [\"cp\", \"/download/project/package.json\", \"/package/\"], 0x55c2d92b0ac8 /* 14 vars */) = 0"
+    },
+    {
+      "pid": 12,
+      "timestamp": "10:18:12.475875",
+      "phase": "install",
+      "path": "/usr/bin/cp",
+      "argv": [
+        "cp",
+        "-R",
+        "/download/npm-cache",
+        "/tmp/npm-cache"
+      ],
+      "note": null,
+      "evidence": "12    10:18:12.475618 execve(\"/usr/bin/cp\", [\"cp\", \"-R\", \"/download/npm-cache\", \"/tmp/npm-cache\"], 0x55c2d92b0ac8 /* 14 vars */) = 0"
+    },
+    {
+      "pid": 10,
+      "timestamp": "10:18:12.483026",
+      "phase": "install",
+      "path": "/usr/bin/npm",
+      "argv": [
+        "npm",
+        "install",
+        "--offline",
+        "--no-audit",
+        "--no-fund"
+      ],
+      "note": null,
+      "evidence": "10    10:18:12.483026 execve(\"/usr/bin/npm\", [\"npm\", \"install\", \"--offline\", \"--no-audit\", \"--no-fund\"], 0x55c2d92b0b08 /* 14 vars */) = 0"
+    },
+    {
+      "pid": 10,
+      "timestamp": "10:18:12.486241",
+      "phase": "install",
+      "path": "/usr/bin/node",
+      "argv": [
+        "node",
+        "/usr/bin/npm",
+        "install",
+        "--offline",
+        "--no-audit",
+        "--no-fund"
+      ],
+      "note": null,
+      "evidence": "10    10:18:12.486241 execve(\"/usr/bin/node\", [\"node\", \"/usr/bin/npm\", \"install\", \"--offline\", \"--no-audit\", \"--no-fund\"], 0x7ffe1c01a848 /* 14 vars */) = 0"
+    },
+    {
+      "pid": 23,
+      "timestamp": "10:18:13.685352",
+      "phase": "install",
+      "path": "/usr/bin/sh",
+      "argv": [
+        "sh",
+        "-c",
+        "node postinstall.js"
+      ],
+      "note": null,
+      "evidence": "23    10:18:13.685352 execve(\"/usr/bin/sh\", [\"sh\", \"-c\", \"node postinstall.js\"], 0x55dfa12dea30 /* 45 vars */) = 0"
+    },
+    {
+      "pid": 24,
+      "timestamp": "10:18:13.687709",
+      "phase": "install",
+      "path": "/usr/bin/node",
+      "argv": [
+        "node",
+        "postinstall.js"
+      ],
+      "note": null,
+      "evidence": "24    10:18:13.687591 execve(\"/usr/bin/node\", [\"node\", \"postinstall.js\"], 0x558c12c31cf8 /* 44 vars */) = 0"
+    },
+    {
+      "pid": 10,
+      "timestamp": "10:18:14.161808",
+      "phase": "startup",
+      "path": "<unreadable>",
+      "argv": null,
+      "note": "Sandglass's launcher, which then starts the server",
+      "evidence": "10    10:18:14.161808 execve(0x7ffe793d62f0, 0x7ffe793d7740, 0x7ffe793d7778) = 0"
+    },
+    {
+      "pid": 11,
+      "timestamp": "10:18:14.180396",
+      "phase": "startup",
+      "path": "/opt/venv/bin/python",
+      "argv": [
+        "/opt/venv/bin/python",
+        "-I",
+        "-S",
+        "/usr/local/lib/mcp-runtime/dns.p..."
+      ],
+      "note": "Sandglass's DNS recorder",
+      "evidence": "11    10:18:14.180195 execve(\"/opt/venv/bin/python\", [\"/opt/venv/bin/python\", \"-I\", \"-S\", \"/usr/local/lib/mcp-runtime/dns.p\"...], 0x7f058ac784f0 /* 0 vars */) = 0"
+    },
+    {
+      "pid": 12,
+      "timestamp": "10:18:14.206801",
+      "phase": "startup",
+      "path": "/opt/venv/bin/python",
+      "argv": [
+        "/opt/venv/bin/python",
+        "-I",
+        "-S",
+        "/usr/local/lib/mcp-runtime/sink...."
+      ],
+      "note": "Sandglass's network sink",
+      "evidence": "12    10:18:14.206374 execve(\"/opt/venv/bin/python\", [\"/opt/venv/bin/python\", \"-I\", \"-S\", \"/usr/local/lib/mcp-runtime/sink.\"...], 0x7f058ac784f0 /* 0 vars */) = 0"
+    },
+    {
+      "pid": 13,
+      "timestamp": "10:18:14.251689",
+      "phase": "startup",
+      "path": "/opt/venv/bin/python",
+      "argv": [
+        "/opt/venv/bin/python",
+        "-I",
+        "-S",
+        "/usr/local/lib/mcp-runtime/relay..."
+      ],
+      "note": "Sandglass's stdin relay",
+      "evidence": "13    10:18:14.251333 execve(\"/opt/venv/bin/python\", [\"/opt/venv/bin/python\", \"-I\", \"-S\", \"/usr/local/lib/mcp-runtime/relay\"...], 0x7f058ac78500 /* 0 vars */) = 0"
+    },
+    {
+      "pid": 10,
+      "timestamp": "10:18:14.312994",
+      "phase": "startup",
+      "path": "/usr/bin/node",
+      "argv": [
+        "/usr/bin/node",
+        "/package/node_modules/sandglass-..."
+      ],
+      "note": null,
+      "evidence": "10    10:18:14.312994 execve(\"/usr/bin/node\", [\"/usr/bin/node\", \"/package/node_modules/sandglass-\"...], 0x55583db982b0 /* 10 vars */) = 0"
+    }
+  ],
+  "tracing_note": "the server could detect it was traced (strace shows in /proc/self/status, TracerPid); a CLEAN verdict only covers what it did while traced (#82).",
+  "not_tested": [
+    "Dependency hashes were recorded but not compared to the registry; only the package's own file was verified."
+  ],
+  "event_counts": {
+    "file": 228,
+    "probe": 422,
+    "process": 5,
+    "network": 7,
+    "io_uring": 4,
+    "evasion": 1,
+    "exit": 10
+  },
+  "score": {
+    "name": "finding score",
+    "formula": 1,
+    "value": 2,
+    "entries": {
+      "file_read": 1,
+      "file_write": 0,
+      "exec": 0,
+      "network": 0,
+      "other": 0
+    },
+    "tools_ran": 1,
+    "tools_total": 1
+  }
+}

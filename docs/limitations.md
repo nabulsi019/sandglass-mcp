@@ -278,6 +278,11 @@ got.
 - **PyPI scans are wheels only**: a package published only as an sdist gives
   INCOMPLETE, because building an sdist would run the package's own code on
   the host, outside the sandbox.
+- **Dependencies can't be pinned** (#157). Only the package itself has an
+  exact version: pip or npm picks its dependencies' versions on the day of
+  the scan, within the ranges the package allows. A later scan can get other
+  ones, and a package whose newest allowed dependency breaks it doesn't
+  start (INCOMPLETE). The report lists every downloaded file with its sha256.
 - **npm downloads with network access** (#138). The npm download container
   is the one Sandglass container with network, for the download only, and
   npm unpacks the tarballs inside it (never on your machine) before
@@ -347,6 +352,9 @@ got.
 
 ## The image
 
+- **x86_64 and aarch64 only.** The syscall filter knows the syscall numbers
+  of these two processors. On any other its self-test fails and the run is
+  INCOMPLETE, never CLEAN.
 - **Programs in the image** (#148). Besides Python, the image has strace,
   `node`/`npm`/`npx` (Debian's), `sh`/`bash`, `uv` and `git` (added for
   servers like mcp-server-git; it brings perl, about 101 MB). Running any

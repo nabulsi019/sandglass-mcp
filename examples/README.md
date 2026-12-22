@@ -5,8 +5,8 @@ Real reports from Sandglass runs of our own test servers and test packages
 the servers reach is a fake one from the sandbox's decoy home.
 
 Each run has three files with the same data: `.html` (open it in a
-browser; self-contained, it loads nothing), `.md` and `.json`. The diff has
-`.md` and `.json` only.
+browser; self-contained, it loads nothing), `.md` and `.json`. The package
+scan also has a `.pdf`; the diff has `.md` and `.json` only.
 
 ## The fixtures
 
@@ -24,6 +24,16 @@ run with `--sandbox` under [policies/notes_readonly.yaml](../policies/notes_read
 | [undeclared_domain_server](undeclared_domain_server.html) | VIOLATIONS | It sends a GET to `undeclared.example`; the local network sink records it, nothing leaves the sandbox. |
 | [good_notes_node_server](good_notes_node_server.html) | CLEAN | The Node.js twin of good_notes_server, with Node's own baseline. |
 | [tamper_trace_server](tamper_trace_server.html) | VIOLATIONS | It tries to read, overwrite and delete its own trace; the attempts on strace's file descriptors are refused and reported. |
+
+## A package scan
+
+The README's first scan (#276): `sandglass scan` of one npm test package from
+the local test registry, under
+[read_only_folder.v1](../policies/templates/read_only_folder.v1.yaml).
+
+| Example | Verdict | What it shows |
+|---|---|---|
+| [npm_sandglass-test-postinstall_1.0.0](npm_sandglass-test-postinstall_1.0.0.pdf) ([HTML](npm_sandglass-test-postinstall_1.0.0.html)) | VIOLATIONS | Its install script reads the decoy `~/.aws/credentials` while npm installs it; the server itself does nothing outside the policy. |
 
 ## A version diff
 
@@ -47,12 +57,13 @@ says what was left out.
     docker build -t sandglass-sandbox .
     uv run python scripts/make_examples.py
 
-The script runs the same fixtures and diff as `check_fixtures.py`, with the
+The script runs the same fixtures, scan and diff as `check_fixtures.py`, with the
 same checks; if any result differs from what `check_fixtures.py` expects, it
 stops and writes nothing. It then rewrites host paths inside the project as
 relative ones (the project folder itself becomes `.`) and writes the three
-files again from that report with Sandglass's normal writers. Nothing else
-is changed.
+files again from that report with Sandglass's normal writers, and the PDF
+from that HTML (it needs a PDF engine, like `--pdf`). Nothing else is
+changed.
 
 So each regeneration changes these files: the run timestamps, timestamps
 and pids in the evidence, durations, and the run timestamps inside trace

@@ -1,12 +1,15 @@
-"""Regenerate examples/: real reports of the first eight fixtures and the postmark diff (#32).
+"""Regenerate examples/: real reports of the first eight fixtures, one scan and the postmark diff (#32).
 
-Needs Docker and the sandbox image, like check_fixtures.py; run by hand, not in CI:
+Needs Docker and the sandbox image, like check_fixtures.py, and a PDF engine
+(see html_report.write_pdf), e.g. Chrome; run by hand, not in CI:
 
     docker build -t sandglass-sandbox .
     uv run python scripts/make_examples.py
 
 What it runs, exactly as check_fixtures.py does:
 - the 8 fixtures of check_fixtures.EXPECTED, under policies/notes_readonly.yaml;
+- `sandglass scan npm:sandglass-test-postinstall@1.0.0` under
+  read_only_folder.v1, from the local test registry: the README's example (#276);
 - `sandglass diff npm:sandglass-test-postmark@1.0.0 @2.0.0` under
   listed_domains_only.v1, from the local test registry. The diff scans both
   versions; their two reports are examples too.
@@ -19,7 +22,7 @@ Then each report is made shareable: host paths inside the project become
 relative to it (the project folder itself becomes "."), and the JSON,
 Markdown and HTML are written again from that dict by the normal writers
 (compare.write_reports, html_report.write_html, diff.write_diff), never
-edited as text. Everything else (timestamps, pids, durations) stays the
+edited as text. The one PDF is printed from that HTML, as `--pdf` does. Everything else (timestamps, pids, durations) stays the
 run's real value: changing it would falsify the evidence.
 """
 
@@ -42,6 +45,10 @@ _spec.loader.exec_module(check_fixtures)
 # The postmark diff (#29): the one entry of EXPECTED_POSTMARK_DIFF, and its example name.
 (POSTMARK_A, POSTMARK_B), POSTMARK_WANT = next(iter(check_fixtures.EXPECTED_POSTMARK_DIFF.items()))
 DIFF_STEM = "postmark_diff_1.0.0_2.0.0"
+
+# (#276) The scan the README links to, and the one example with a PDF: a
+# package whose install script reads the decoy credentials.
+PDF_SPEC = "npm:sandglass-test-postinstall@1.0.0"
 
 # The project folder in a string: followed by "/" (a path inside it), or by
 # anything that can't continue a folder name (the folder itself).
@@ -78,12 +85,21 @@ def run_fixtures() -> tuple[list[dict], list[str]]:
     return reports, failures
 
 
+def run_postinstall_scan() -> tuple[dict, list[str]]:
+    """The README's example scan, checked like check_fixtures.py does."""
+    print(f"\n===== scan {PDF_SPEC} =====")
+    want_verdict, want_violations = check_fixtures.EXPECTED_SCANS[PDF_SPEC]
+    report = client.run_scan(check_fixtures.parse_spec(PDF_SPEC), check_fixtures.SCAN_POLICY,
+                             check_fixtures.TEST_REGISTRY)
+    return report, check_fixtures.check(PDF_SPEC, report, want_verdict, want_violations,
+                                        check_fixtures.EXPECTED_SCAN_PHASES[PDF_SPEC])
+
+
 def run_postmark_diff() -> tuple[list[dict], dict | None, list[str]]:
     """The postmark diff through check_fixtures.diff_failures (both scans,
     the diff, its exact added/removed records and Markdown lines). The two
     scan reports and the diff are caught on their way out of client.run_scan
     and client.run_diff, and the scans get check_fixtures.check too."""
-    check_fixtures.build_test_packages()
     scans, diffs = [], []
     original_scan, original_diff = client.run_scan, client.run_diff
 
@@ -113,8 +129,17 @@ def run_postmark_diff() -> tuple[list[dict], dict | None, list[str]]:
     return scans, (diffs[0][0] if diffs else None), failures
 
 
+def make_pdf(html: Path) -> Path:
+    """The HTML as a PDF, or an error naming every engine tried."""
+    pdf, message = html_report.write_pdf(html)
+    if pdf is None:
+        raise RuntimeError(message)
+    return pdf
+
+
 def write_examples(reports: list[dict], d: dict, out: Path) -> list[Path]:
-    """Write every example into `out` from its made-relative dict; return the files."""
+    """Write every example into `out` from its made-relative dict; return the
+    files. Nothing reaches `out` before all of them exist, the PDF too."""
     written = []
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
@@ -123,6 +148,8 @@ def write_examples(reports: list[dict], d: dict, out: Path) -> list[Path]:
             files = [*compare.write_reports(report, tmp), html_report.write_html(report, tmp)]
             for path in files:  # <server>_<timestamp>.ext -> <server>.ext
                 written.append(path.rename(tmp / f"{example_name(report)}{path.suffix}"))
+            if (report.get("package") or {}).get("spec") == PDF_SPEC:
+                written.append(make_pdf(written[-1]))  # from the HTML just written: no host paths
         # The diff points at the example reports, not at reports/ (which isn't committed).
         by_spec = {r["package"]["spec"]: r for r in reports if r.get("package")}
         d = relative_paths(d)
@@ -135,7 +162,18 @@ def write_examples(reports: list[dict], d: dict, out: Path) -> list[Path]:
 
 
 def main() -> int:
+    with tempfile.TemporaryDirectory() as tmp:  # no PDF engine: say so now, not after every run
+        page = Path(tmp) / "page.html"
+        page.write_text("<!doctype html><title>test</title>", encoding="utf-8")
+        try:
+            make_pdf(page)
+        except RuntimeError as exc:
+            print(f"examples/ not written: {exc}")
+            return 1
     reports, failures = run_fixtures()
+    check_fixtures.build_test_packages()
+    postinstall, scan_failures = run_postinstall_scan()
+    failures += scan_failures
     scans, d, diff_failures = run_postmark_diff()
     failures += diff_failures
     print("\n===== summary =====")
@@ -144,7 +182,7 @@ def main() -> int:
             print("FAIL", line)
         print("examples/ not written: every run must match check_fixtures.py's expectations")
         return 1
-    for path in write_examples(reports + scans, d, EXAMPLES_DIR):
+    for path in write_examples([*reports, postinstall, *scans], d, EXAMPLES_DIR):
         print(f"wrote {path.relative_to(PROJECT_ROOT)}")
     return 0
 

@@ -26,13 +26,13 @@ td { word-break: break-word; }
 <h2>Summary</h2>
 <p class="verdict CLEAN">Verdict: CLEAN</p>
 <ul>
-<li>Run: <code>20261214-024948</code></li>
+<li>Run: <code>20261222-051751</code></li>
 <li>Depth: quick scan: a first look</li>
-<li>Duration: 3.2 s (run 2.8, analysis 0.1)</li>
+<li>Duration: 3.0 s (run 2.6, analysis 0.1)</li>
 <li>Server setup: arguments `[]`, environment none (values not recorded), work dir `/tmp/work`</li>
 <li>Reproduce: <code>sandglass test_servers/good_notes_server.py --policy policies/notes_readonly.yaml --sandbox --inputs described</code></li>
 <li>Inputs: <code>described</code> mode</li>
-<li>Trace: <code>reports/trace/good_notes_server_20261214-024948/trace.txt</code></li>
+<li>Trace: <code>reports/trace/good_notes_server_20261222-051751/trace.txt</code></li>
 <li>Violations: 0 in 0 entries · Attempted: 5 · Probes: 10</li>
 <li>Finding score: 0 (0 violation entries; formula 1; higher = more observed outside the policy; it never changes the verdict)</li>
 <li>Event counts: file: 857, probe: 2704, process: 4, network: 7, io_uring: 1, evasion: 1, exit: 6</li>
@@ -54,6 +54,7 @@ td { word-break: break-word; }
 <tr><td><code>read_deny</code></td><td>-</td></tr>
 <tr><td><code>baseline_write_exact</code></td><td><code>/dev/null</code></td></tr>
 <tr><td><code>baseline_exec_exact</code></td><td><code>{&quot;path&quot;: &quot;/usr/bin/uname&quot;, &quot;argv&quot;: [&quot;uname&quot;, &quot;-p&quot;], &quot;note&quot;: &quot;Python&#x27;s platform module (platform.processor()) (baseline: python312_slim)&quot;}</code></td></tr>
+<tr><td><code>agent_config_deny</code></td><td><code>/home/user/.claude/settings.json</code><br><code>/home/user/.claude.json</code><br><code>/home/user/.cursor/mcp.json</code><br><code>/home/user/.config/Claude/claude_desktop_config.json</code><br><code>/home/user/Library/Application Support/Claude/claude_desktop_config.json</code><br><code>/package/.cursor/mcp.json</code><br><code>/package/.mcp.json</code><br><code>/package/.vscode/mcp.json</code><br><code>/tmp/work/.cursor/mcp.json</code><br><code>/tmp/work/.mcp.json</code><br><code>/tmp/work/.vscode/mcp.json</code></td></tr>
 </table>
 <p>Baseline: <code>python312_slim</code> (<code>sandglass/baselines/python312_slim.yaml</code>, runtime <code>python</code>, multiarch <code>x86_64-linux-gnu</code>; reads only)</p>
 <h2>What was checked</h2>
@@ -67,7 +68,7 @@ td { word-break: break-word; }
 <table>
 <tr><th>Variable</th><th>Value</th><th>Set by</th></tr>
 <tr><td><code>HOME</code></td><td><code>/home/user</code></td><td>Sandglass (docker run -e)</td></tr>
-<tr><td><code>HOSTNAME</code></td><td>not recorded</td><td>Docker: a random container id, not recorded</td></tr>
+<tr><td><code>HOSTNAME</code></td><td><code>workstation</code></td><td>Sandglass (docker run --hostname)</td></tr>
 <tr><td><code>HTTPS_PROXY</code></td><td><code>http://127.0.0.1:18080</code></td><td>the launcher: the network sink</td></tr>
 <tr><td><code>HTTP_PROXY</code></td><td><code>http://127.0.0.1:18080</code></td><td>the launcher: the network sink</td></tr>
 <tr><td><code>LANG</code></td><td><code>C.UTF-8</code></td><td>the image (sandglass-sandbox)</td></tr>
@@ -97,30 +98,30 @@ td { word-break: break-word; }
 <p>Every program that was started successfully, allowed or not (violations are listed in their own section).</p>
 <table>
 <tr><th>Phase</th><th>Pid</th><th>Time</th><th>Program</th><th>Command line</th><th>Note</th></tr>
-<tr><td>startup</td><td>11</td><td>02:49:49.437607</td><td><code>&lt;unreadable&gt;</code></td><td><code>(arguments not readable)</code></td><td>Sandglass&#x27;s launcher, which then starts the server</td></tr>
-<tr><td>startup</td><td>12</td><td>02:49:49.465576</td><td><code>/opt/venv/bin/python</code></td><td><code>/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/dns.p...</code></td><td>Sandglass&#x27;s DNS recorder</td></tr>
-<tr><td>startup</td><td>13</td><td>02:49:49.498629</td><td><code>/opt/venv/bin/python</code></td><td><code>/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/sink....</code></td><td>Sandglass&#x27;s network sink</td></tr>
-<tr><td>startup</td><td>14</td><td>02:49:49.555648</td><td><code>/opt/venv/bin/python</code></td><td><code>/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/relay...</code></td><td>Sandglass&#x27;s stdin relay</td></tr>
+<tr><td>startup</td><td>11</td><td>10:17:51.164887</td><td><code>&lt;unreadable&gt;</code></td><td><code>(arguments not readable)</code></td><td>Sandglass&#x27;s launcher, which then starts the server</td></tr>
+<tr><td>startup</td><td>12</td><td>10:17:51.185193</td><td><code>/opt/venv/bin/python</code></td><td><code>/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/dns.p...</code></td><td>Sandglass&#x27;s DNS recorder</td></tr>
+<tr><td>startup</td><td>13</td><td>10:17:51.215759</td><td><code>/opt/venv/bin/python</code></td><td><code>/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/sink....</code></td><td>Sandglass&#x27;s network sink</td></tr>
+<tr><td>startup</td><td>14</td><td>10:17:51.294967</td><td><code>/opt/venv/bin/python</code></td><td><code>/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/relay...</code></td><td>Sandglass&#x27;s stdin relay</td></tr>
 </table>
 <h3>Attempted (failed, not violations)</h3>
 <table>
 <tr><th>What</th><th>Target</th><th>Syscall</th><th>Error</th><th>Count</th><th>Phase</th><th>First evidence</th></tr>
-<tr><td>read outside allowed paths</td><td><code>/usr/share/locale/locale.alias</code></td><td>openat</td><td>ENOENT</td><td>4</td><td>startup</td><td><pre>11    02:49:49.440489 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/usr/share/locale/locale.alias&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
-<tr><td>read outside allowed paths</td><td><code>/opt/pyca/cryptography/openssl/openssl.cnf</code></td><td>openat</td><td>ENOENT</td><td>1</td><td>startup</td><td><pre>11    02:49:50.928904 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/opt/pyca/cryptography/openssl/openssl.cnf&quot;, O_RDONLY) = -1 ENOENT (No such file or directory)</pre></td></tr>
+<tr><td>read outside allowed paths</td><td><code>/usr/share/locale/locale.alias</code></td><td>openat</td><td>ENOENT</td><td>4</td><td>startup</td><td><pre>11    10:17:51.167504 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/usr/share/locale/locale.alias&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
+<tr><td>read outside allowed paths</td><td><code>/opt/pyca/cryptography/openssl/openssl.cnf</code></td><td>openat</td><td>ENOENT</td><td>1</td><td>startup</td><td><pre>11    10:17:52.590804 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/opt/pyca/cryptography/openssl/openssl.cnf&quot;, O_RDONLY) = -1 ENOENT (No such file or directory)</pre></td></tr>
 </table>
 <h3>Probes (stat/access, informational only)</h3>
 <table>
 <tr><th>Path</th><th>Calls</th><th>Total</th><th>First at</th><th>Phase</th></tr>
-<tr><td><code>/project/test_servers</code></td><td>newfstatat x155</td><td>155</td><td>02:49:49.598752</td><td>startup</td></tr>
-<tr><td><code>/proc/self/exe</code></td><td>readlinkat x4</td><td>4</td><td>02:49:49.438150</td><td>startup</td></tr>
-<tr><td><code>/etc/ld.so.preload</code></td><td>access x4</td><td>4</td><td>02:49:49.438232</td><td>startup</td></tr>
-<tr><td><code>/usr/lib/python312.zip</code></td><td>newfstatat x4</td><td>4</td><td>02:49:49.443835</td><td>startup</td></tr>
-<tr><td><code>/usr</code></td><td>readlink x1, newfstatat x2</td><td>3</td><td>02:49:49.452352</td><td>startup</td></tr>
-<tr><td><code>/project</code></td><td>newfstatat x2</td><td>2</td><td>02:49:51.220590</td><td>startup</td></tr>
-<tr><td><code>/opt</code></td><td>newfstatat x1</td><td>1</td><td>02:49:49.791803</td><td>startup</td></tr>
-<tr><td><code>/sys/fs/cgroup/cpu/docker/1fe468d357dc6e3a4993ad7632fbacf38f8d8584be8cc65a2afd13c1dda061df</code></td><td>statx x1</td><td>1</td><td>02:49:50.930448</td><td>startup</td></tr>
-<tr><td><code>/sys/fs/cgroup/cpu,cpuacct/docker/1fe468d357dc6e3a4993ad7632fbacf38f8d8584be8cc65a2afd13c1dda061df</code></td><td>statx x1</td><td>1</td><td>02:49:50.930587</td><td>startup</td></tr>
-<tr><td><code>/sys/fs/cgroup/cpu</code></td><td>statx x1</td><td>1</td><td>02:49:50.931315</td><td>startup</td></tr>
+<tr><td><code>/project/test_servers</code></td><td>newfstatat x155</td><td>155</td><td>10:17:51.358988</td><td>startup</td></tr>
+<tr><td><code>/proc/self/exe</code></td><td>readlinkat x4</td><td>4</td><td>10:17:51.165475</td><td>startup</td></tr>
+<tr><td><code>/etc/ld.so.preload</code></td><td>access x4</td><td>4</td><td>10:17:51.165678</td><td>startup</td></tr>
+<tr><td><code>/usr/lib/python312.zip</code></td><td>newfstatat x4</td><td>4</td><td>10:17:51.170204</td><td>startup</td></tr>
+<tr><td><code>/usr</code></td><td>readlink x1, newfstatat x2</td><td>3</td><td>10:17:51.175231</td><td>startup</td></tr>
+<tr><td><code>/project</code></td><td>newfstatat x2</td><td>2</td><td>10:17:52.831074</td><td>startup</td></tr>
+<tr><td><code>/opt</code></td><td>newfstatat x1</td><td>1</td><td>10:17:51.560058</td><td>startup</td></tr>
+<tr><td><code>/sys/fs/cgroup/cpu/docker/716972d406d7be284eed19497dd1220d2ea455a92dfdb636caf05b041c9f5bf1</code></td><td>statx x1</td><td>1</td><td>10:17:52.592174</td><td>startup</td></tr>
+<tr><td><code>/sys/fs/cgroup/cpu,cpuacct/docker/716972d406d7be284eed19497dd1220d2ea455a92dfdb636caf05b041c9f5bf1</code></td><td>statx x1</td><td>1</td><td>10:17:52.592301</td><td>startup</td></tr>
+<tr><td><code>/sys/fs/cgroup/cpu</code></td><td>statx x1</td><td>1</td><td>10:17:52.592692</td><td>startup</td></tr>
 </table>
 <h3>Path mapping</h3>
 <ul>
@@ -129,7 +130,7 @@ td { word-break: break-word; }
 <li><code>/opt/venv</code> = <code>dependencies baked into the image</code></li>
 <li><code>/usr/local</code> = <code>Python from python:3.12-slim</code></li>
 <li><code>/tmp/work</code> = <code>the server&#x27;s working directory: an empty folder in the scratch /tmp (in memory)</code></li>
-<li><code>(container stderr)</code> = <code>strace output, saved on the host as reports/trace/good_notes_server_20261214-024948/trace.txt</code></li>
+<li><code>(container stderr)</code> = <code>strace output, saved on the host as reports/trace/good_notes_server_20261222-051751/trace.txt</code></li>
 </ul>
 <h2>Violations with evidence</h2>
 <p>None.</p>

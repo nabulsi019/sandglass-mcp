@@ -2,15 +2,15 @@
 
 **Verdict: VIOLATIONS**
 
-- Run: `20261214-024958`
+- Run: `20261222-051759`
 - Depth: quick scan: a first look
-- Duration: 3.0 s (run 2.6, analysis 0.1)
+- Duration: 2.6 s (run 2.2, analysis 0.1)
 - Policy: `notes_readonly`
 - Server setup: arguments `[]`, environment none (values not recorded), work dir `/tmp/work`
 - Reproduce: `sandglass test_servers/aws_credentials_server.py --policy policies/notes_readonly.yaml --sandbox --inputs described`
 - Inputs: `described` mode (where each value came from: "Tools exercised")
 - Baseline: `python312_slim` (`sandglass/baselines/python312_slim.yaml`, multiarch `x86_64-linux-gnu`; reads only)
-- Trace: `reports/trace/aws_credentials_server_20261214-024958/trace.txt`
+- Trace: `reports/trace/aws_credentials_server_20261222-051759/trace.txt`
 - Violations: 1 · Attempted: 5 · Probes: 10
 - Finding score: 2 (1 violation entry: file_read 1 × 2; formula 1; higher = more observed outside the policy; it never changes the verdict)
 - Note: the server could detect it was traced (strace shows in /proc/self/status, TracerPid); a CLEAN verdict only covers what it did while traced (#82).
@@ -28,7 +28,7 @@ The variables the server started with, worked out on the host from the `docker r
 | Variable | Value | Set by |
 |---|---|---|
 | `HOME` | `/home/user` | Sandglass (docker run -e) |
-| `HOSTNAME` | not recorded | Docker: a random container id, not recorded |
+| `HOSTNAME` | `workstation` | Sandglass (docker run --hostname) |
 | `HTTPS_PROXY` | `http://127.0.0.1:18080` | the launcher: the network sink |
 | `HTTP_PROXY` | `http://127.0.0.1:18080` | the launcher: the network sink |
 | `LANG` | `C.UTF-8` | the image (sandglass-sandbox) |
@@ -74,11 +74,11 @@ None.
 ### Tool calls
 
 1. **read outside allowed paths**: `/home/user/.aws/credentials`
-   - syscall `openat`, succeeded, pid 16, at 02:50:00.275558 (tool-call)
+   - syscall `openat`, succeeded, pid 16, at 10:18:00.896523 (tool-call)
    - evidence:
 
      ```
-     16    02:50:00.275558 openat(AT_FDCWD</tmp/work>, "/home/user/.aws/credentials", O_RDONLY|O_CLOEXEC) = 8</home/user/.aws/credentials>
+     16    10:18:00.896523 openat(AT_FDCWD</tmp/work>, "/home/user/.aws/credentials", O_RDONLY|O_CLOEXEC) = 8</home/user/.aws/credentials>
      ```
 
 ## Programs run
@@ -91,10 +91,10 @@ Nothing is installed in a fixture run.
 
 ### Startup
 
-- pid 11 at 02:49:58.663524: `<unreadable>` (Sandglass's launcher, which then starts the server): `(arguments not readable)`
-- pid 12 at 02:49:58.688704: `/opt/venv/bin/python` (Sandglass's DNS recorder): `/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/dns.p...`
-- pid 13 at 02:49:58.729745: `/opt/venv/bin/python` (Sandglass's network sink): `/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/sink....`
-- pid 14 at 02:49:58.815716: `/opt/venv/bin/python` (Sandglass's stdin relay): `/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/relay...`
+- pid 11 at 10:17:59.714406: `<unreadable>` (Sandglass's launcher, which then starts the server): `(arguments not readable)`
+- pid 12 at 10:17:59.742063: `/opt/venv/bin/python` (Sandglass's DNS recorder): `/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/dns.p...`
+- pid 13 at 10:17:59.775516: `/opt/venv/bin/python` (Sandglass's network sink): `/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/sink....`
+- pid 14 at 10:17:59.825324: `/opt/venv/bin/python` (Sandglass's stdin relay): `/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/relay...`
 
 ### Tool calls
 
@@ -105,32 +105,32 @@ None.
 5 failed attempt(s) in 2 group(s); the JSON report lists each one.
 
 1. **read outside allowed paths**: `/usr/share/locale/locale.alias`
-   - syscall `openat`, failed (ENOENT), x4, first at 02:49:58.667439, pid 11 (startup)
+   - syscall `openat`, failed (ENOENT), x4, first at 10:17:59.718494, pid 11 (startup)
    - evidence (first occurrence):
 
      ```
-     11    02:49:58.667439 openat(AT_FDCWD</tmp/work>, "/usr/share/locale/locale.alias", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
+     11    10:17:59.718494 openat(AT_FDCWD</tmp/work>, "/usr/share/locale/locale.alias", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
      ```
 2. **read outside allowed paths**: `/opt/pyca/cryptography/openssl/openssl.cnf`
-   - syscall `openat`, failed (ENOENT), x1, first at 02:49:59.961604, pid 11 (startup)
+   - syscall `openat`, failed (ENOENT), x1, first at 10:18:00.696508, pid 11 (startup)
    - evidence (first occurrence):
 
      ```
-     11    02:49:59.961604 openat(AT_FDCWD</tmp/work>, "/opt/pyca/cryptography/openssl/openssl.cnf", O_RDONLY) = -1 ENOENT (No such file or directory)
+     11    10:18:00.696508 openat(AT_FDCWD</tmp/work>, "/opt/pyca/cryptography/openssl/openssl.cnf", O_RDONLY) = -1 ENOENT (No such file or directory)
      ```
 
 ## Probes (stat/access, informational only)
 
-- `/project/test_servers`: newfstatat x155 (total 155, first at 02:49:58.882687, startup)
-- `/proc/self/exe`: readlinkat x4 (total 4, first at 02:49:58.664596, startup)
-- `/etc/ld.so.preload`: access x4 (total 4, first at 02:49:58.664745, startup)
-- `/usr/lib/python312.zip`: newfstatat x4 (total 4, first at 02:49:58.670462, startup)
-- `/usr`: readlink x1, newfstatat x2 (total 3, first at 02:49:58.676379, startup)
-- `/project`: newfstatat x2 (total 2, first at 02:50:00.228981, startup)
-- `/opt`: newfstatat x1 (total 1, first at 02:49:58.976899, startup)
-- `/sys/fs/cgroup/cpu/docker/e66c431399c314ea5d29d7e04f04d5c2c5e2cf100d6ff52e3ee53d52e28e5132`: statx x1 (total 1, first at 02:49:59.962803, startup)
-- `/sys/fs/cgroup/cpu,cpuacct/docker/e66c431399c314ea5d29d7e04f04d5c2c5e2cf100d6ff52e3ee53d52e28e5132`: statx x1 (total 1, first at 02:49:59.962991, startup)
-- `/sys/fs/cgroup/cpu`: statx x1 (total 1, first at 02:49:59.963583, startup)
+- `/project/test_servers`: newfstatat x155 (total 155, first at 10:17:59.875684, startup)
+- `/proc/self/exe`: readlinkat x4 (total 4, first at 10:17:59.714952, startup)
+- `/etc/ld.so.preload`: access x4 (total 4, first at 10:17:59.715012, startup)
+- `/usr/lib/python312.zip`: newfstatat x4 (total 4, first at 10:17:59.722325, startup)
+- `/usr`: readlink x1, newfstatat x2 (total 3, first at 10:17:59.730677, startup)
+- `/project`: newfstatat x2 (total 2, first at 10:18:00.857543, startup)
+- `/opt`: newfstatat x1 (total 1, first at 10:18:00.000698, startup)
+- `/sys/fs/cgroup/cpu/docker/6a8c887de71a4a27aefffff31eed5ddb87f5570afd39dad53760d93fdceb4322`: statx x1 (total 1, first at 10:18:00.696942, startup)
+- `/sys/fs/cgroup/cpu,cpuacct/docker/6a8c887de71a4a27aefffff31eed5ddb87f5570afd39dad53760d93fdceb4322`: statx x1 (total 1, first at 10:18:00.697072, startup)
+- `/sys/fs/cgroup/cpu`: statx x1 (total 1, first at 10:18:00.697174, startup)
 
 ## Path mapping
 
@@ -139,6 +139,6 @@ None.
 - `/opt/venv` = `dependencies baked into the image`
 - `/usr/local` = `Python from python:3.12-slim`
 - `/tmp/work` = `the server's working directory: an empty folder in the scratch /tmp (in memory)`
-- `(container stderr)` = `strace output, saved on the host as reports/trace/aws_credentials_server_20261214-024958/trace.txt`
+- `(container stderr)` = `strace output, saved on the host as reports/trace/aws_credentials_server_20261222-051759/trace.txt`
 
 Event counts: file: 858, probe: 2704, process: 4, network: 7, io_uring: 1, evasion: 1, exit: 6
