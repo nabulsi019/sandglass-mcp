@@ -363,16 +363,16 @@ packages**, from the local test registry
 
 | Number | Value | Source | Date |
 |---|---|---|---|
-| Rows | 20 (latest row per key: 20), all schema 2 | `docs/research/example/summary.md` | 2026-12-14 |
-| Verdicts | CLEAN 12, VIOLATIONS 6, INCOMPLETE 2 | the same | 2026-12-14 |
-| Quick/deep pairs | 6, none with a different verdict | the same | 2026-12-14 |
-| Rows with a finding score | 18 (the 2 INCOMPLETE rows have none) | the same | 2026-12-14 |
-| Outliers | 6 (row and flag), in 3 rows; `MIN_GROUP` 4, `RARE_SHARE` 0.25, no significance test | the same | 2026-12-14 |
+| Rows | 20 (latest row per key: 20), all schema 3 and made by one build | `docs/research/example/summary.md` | 2026-12-21 |
+| Verdicts | CLEAN 12, VIOLATIONS 6, INCOMPLETE 2 | the same | 2026-12-21 |
+| Quick/deep pairs | 6, none with a different verdict | the same | 2026-12-21 |
+| Rows with a finding score | 18 (the 2 INCOMPLETE rows have none) | the same | 2026-12-21 |
+| Outliers | 6 (row and flag), in 3 rows; `MIN_GROUP` 4, `RARE_SHARE` 0.25, no significance test | the same | 2026-12-21 |
 
-The example was made with Sandglass 0.7.0 (its rows say
-`sandglass_version` 0.7.0), on a Linux build machine, and is not
-regenerated or edited for the version bump to 0.8.0 (the scripts that
-make it are unchanged since it was made, in #208). These are test packages we wrote, so the numbers show
+The example was made again for #264 (dataset schema 3; the numbers are the
+same as before), by Sandglass at version 0.8.0 plus that change (its rows
+say `sandglass_version` 0.8.0), on a Linux build machine with an image built
+there: [how](research/running-the-study.md#the-example). These are test packages we wrote, so the numbers show
 the tooling works, not anything about real MCP servers.
 
 ## Not measured yet
