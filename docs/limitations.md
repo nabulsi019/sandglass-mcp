@@ -151,6 +151,13 @@ got.
   that check would run the server's own patterns in Sandglass's process.
   A malformed result counts as a normal one; what the server did is judged
   either way.
+- **The model comparison compares unlike things** (#275,
+  [runbook](research/model-comparison-runbook.md)). A proposed-inputs run has the
+  sample files and a normal quick scan doesn't; a policy is scored against one
+  run, which may never trigger what a proposed input does; and an entry seen
+  with only one source may be chance (the repeated normal scans show how much a
+  server varies, for `described` only). A README or tool list can steer the
+  model that reads it: the prompts say it is data, and nothing enforces that.
 - **`--inputs-file` can still hang on a hostile schema.** The normal scan's
   limits above don't cover the check of proposed inputs: a schema with
   deeply doubled `allOf`s can keep `sandglass scan --inputs-file` busy

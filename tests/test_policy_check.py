@@ -4,6 +4,8 @@ No Docker: validate() loads a policy the way a scan does, with stand-ins
 for the values only Docker knows.
 """
 
+import json
+
 import pytest
 
 from sandglass import PROJECT_ROOT, batch, client, compare, html_report, policy_check
@@ -287,6 +289,7 @@ def test_a_double_slash_root_is_read_anywhere(tmp_path):
     ("a: !!int ''", "not valid YAML: a value can't be read"),
     ("a: !!bool x", "not valid YAML: a value can't be read"),
     ("a: [", "not valid YAML: "),
+    ("name: 2024-13-45", "not valid YAML: a value can't be read"),
     (b"a: \xff", "codec can't decode"),
 ])
 def test_an_unreadable_file_is_invalid_in_every_command_never_a_traceback(tmp_path, capsys, monkeypatch,
@@ -307,6 +310,44 @@ def test_an_unreadable_file_is_invalid_in_every_command_never_a_traceback(tmp_pa
         assert exc.value.code == 2
         shown = capsys.readouterr()
         assert error in shown.out + shown.err
+
+
+# (#275) A policy written by a model can hold anything: str.format's other
+# syntax once ended in a traceback, and "{venv:9999999999}" used up the memory.
+@pytest.mark.parametrize("entry", ["{venv.x}", "{venv[x]}", "{venv[0]}", "{venv.__class__}", "{venv!r}", "{venv:d}",
+                                   "{venv:9999999999}", "{venv:{venv}}", "{}", "{0}", "/a{", "/a}", "{nope}"])
+@pytest.mark.parametrize("key", ["read_allow", "read_deny", "write_allow", "exec_allow", "runtime_allow"])
+def test_only_the_plain_placeholders_are_filled_in(tmp_path, capsys, key, entry):
+    lists = {"read_allow": [], "read_deny": [], "write_allow": [], "exec_allow": [], "runtime_allow": [], key: [entry]}
+    path = tmp_path / "policy.yaml"
+    path.write_text(json.dumps({
+        "name": "x", "description": "x", "network": {"allow": False},
+        "filesystem": {k: lists[k] for k in ("read_allow", "read_deny", "write_allow")},
+        "process": {"exec_allow": lists["exec_allow"]}, "runtime_allow": lists["runtime_allow"]}), encoding="utf-8")
+    checked = policy_check.validate(path)
+    assert not checked["valid"]
+    assert checked["errors"][0].startswith(f"Unknown or malformed placeholder in {entry!r}: ")
+    with pytest.raises(SystemExit) as exc:
+        client.validate_policy_main([str(path)])
+    assert exc.value.code == 2
+
+
+def test_every_plain_placeholder_and_a_doubled_brace_still_work(tmp_path):
+    path = tmp_path / "policy.yaml"
+    text = (TEMPLATES / "no_network.v1.yaml").read_text(encoding="utf-8")
+    path.write_text(text.replace("    - /tmp ", '    - "{venv}/x/{multiarch}/{{y}}" '), encoding="utf-8")
+    checked = policy_check.validate(path)
+    assert checked["valid"] and any("/opt/venv/x/" in line and "/{y}" in line for line in checked["summary"])
+
+
+def test_a_policy_nested_to_any_depth_is_valid_or_an_error_never_a_traceback(tmp_path):
+    # Around the depth where the YAML reader gives up, one read may work and the next one fail.
+    path = tmp_path / "deep.yaml"
+    text = (TEMPLATES / "no_network.v1.yaml").read_text(encoding="utf-8")
+    for depth in (*range(20, 1000, 20), 20_000):
+        path.write_text(text + "\nextra: " + "[" * depth + "]" * depth + "\n", encoding="utf-8")
+        checked = policy_check.validate(path)
+        assert checked["valid"] or "nested too deeply" in checked["errors"][0]
 
 
 @pytest.mark.parametrize("entry", ["/", "//", "/."])

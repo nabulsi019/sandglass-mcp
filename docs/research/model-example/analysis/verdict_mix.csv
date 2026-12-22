@@ -1,0 +1,3 @@
+"policy_name","depth","CLEAN (exercised)","CLEAN (little or nothing exercised)","VIOLATIONS","INCOMPLETE","total"
+"no_network_v1","quick","0","3","3","3","9"
+"no_network_v1","deep","0","1","1","0","2"

@@ -34,6 +34,7 @@ exec_exact (one program with one exact argv, still listed as a program run).
 
 import posixpath
 import re
+import string
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
@@ -169,8 +170,14 @@ def _expand(raw: str, values: dict[str, str], in_sandbox: bool) -> Path:
         if "{" + key + "}" in raw and not value:
             raise PolicyError(f"Placeholder {{{key}}} in {raw!r} has no value in this mode")
     try:
+        # (#275) Only the plain names: str.format would also take "{venv.x}",
+        # "{venv[0]}" or "{venv:999999999}", and fail with other errors (or
+        # use up the memory).
+        for _, name, spec, conversion in string.Formatter().parse(raw):
+            if name is not None and (name not in values or spec or conversion):
+                raise ValueError(f"the placeholders are {', '.join('{' + key + '}' for key in values)}")
         text = raw.format(**values)
-    except (KeyError, IndexError, ValueError) as exc:
+    except ValueError as exc:
         raise PolicyError(f"Unknown or malformed placeholder in {raw!r}: {exc}") from None
 
     if in_sandbox:

@@ -1,0 +1,6 @@
+```json
+{"version": 1, "tools": {"send_email": [
+  {"to": "anna@example.com", "subject": "Hello", "body": "One"},
+  {"to": "ben@example.com", "subject": "Hello", "body": "Two"}
+]}}
+```

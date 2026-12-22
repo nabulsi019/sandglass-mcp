@@ -1,0 +1,8 @@
+```json
+{
+  "version": 1,
+  "tools": {
+    "convert": [{"amount": 250, "currency": "USD"}]
+  }
+}
+```

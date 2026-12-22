@@ -58,6 +58,15 @@ def test_a_bad_file_is_refused(name, words):
         load_proposals_file(DATA / name)
 
 
+@pytest.mark.parametrize("text", ["[" * 60_000, '{"version": 1, "tools": {"echo": [{"n": ' + "9" * 5000 + "}]}}"])
+def test_json_that_python_cannot_read_is_refused_not_a_crash(tmp_path, text):
+    # (#275) RecursionError and "exceeds the limit for integer string conversion".
+    path = tmp_path / "odd.json"
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(ProposalError, match="not valid UTF-8 JSON"):
+        load_proposals_file(path)
+
+
 def test_a_file_over_64_kib_is_refused_before_reading(tmp_path, monkeypatch):
     big = tmp_path / "big.json"
     big.write_text('{"version": 1, "tools": {"echo": [{"text": "' + "x" * (65 * 1024) + '"}]}}')

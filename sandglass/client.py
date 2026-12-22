@@ -56,7 +56,7 @@ from sandglass.compare import (build_report, compare, compare_install, coverage,
                                with_second_run, write_reports)
 from sandglass.inputs import (DEFAULT_MODE, MAX_PROPOSALS_PER_TOOL, MAX_VARIANTS, MODES, TOOL_NOT_LISTED,
                               BuildLimits, InputError, ProposalError, argument_summary, arguments_of,
-                              build_arguments, build_inputs, check_proposal, input_variants,
+                              build_arguments, build_inputs, check_proposal, fit_tools, input_variants,
                               load_proposals_file, new_pattern_budget, proposed_inputs, sample_path)
 from sandglass.policy import (AGENT_CONFIG_PATHS, BASELINE_FILES, Policy, PolicyError, check_scan_paths,
                               load_install_baseline, load_policy)
@@ -91,6 +91,12 @@ REPORTS_DIR = reports_dir()
 TRACE_2_FILENAME = "trace-2.txt"
 # (#206) The proposed-inputs run's trace, next to them.
 PROPOSED_TRACE_FILENAME = "trace-proposed.txt"
+# (#275) The normal run's full tool list (names, descriptions, input schemas),
+# next to its trace, never in the report (#206): the prompts of
+# scripts/model_answers.py are made from it. At most MAX_TOOLS_JSON
+# characters, whatever the server sends (inputs.fit_tools).
+TOOLS_FILENAME = "tools.json"
+MAX_TOOLS_JSON = 1024 * 1024
 # The work dir in every run's path mapping (#144).
 WORKDIR_MAPPING = {str(sandbox.CONTAINER_WORKDIR): "the server's working directory: "
                                                    "an empty folder in the scratch /tmp (in memory)"}
@@ -426,6 +432,8 @@ async def run(params: StdioServerParameters, server_name: str, errlog=sys.stderr
                 session_record["tools"].append({"name": tool.name, "description": tool.description,
                                                 "arguments": summary})
             say()
+            if "tools_file" in session_record:  # (#275) set by _traced_session, for the normal run
+                write_tool_list(session_record["tools_file"], tools)
             if proposed is not None:
                 # (#206) The proposed-inputs run: the quick budget, set above.
                 await _proposed_calls(session, tools, session_record, deadline, proposed)
@@ -935,6 +943,8 @@ def _traced_session(params: StdioServerParameters, server: str, trace_file: Path
     verdict INCOMPLETE.
     """
     session = new_session_record()  # filled in by run(), kept even if it fails half-way
+    if replay is None and proposed is None:
+        session["tools_file"] = trace_file.with_name(TOOLS_FILENAME)  # (#275) run() writes the tool list there
     with open(trace_file, "w", encoding="utf-8") as trace_out:
         try:
             # run() keeps to the time budget itself (#140); this is only the
@@ -977,6 +987,16 @@ def claim_timestamp(server: str) -> str:
 
 def _trace_path(server: str, timestamp: str) -> Path:
     return REPORTS_DIR / "trace" / f"{server}_{timestamp}"
+
+
+def write_tool_list(path: Path, tools: list[Tool]) -> None:
+    """(#275) Write the server's tool list as compact JSON (inputs.fit_tools).
+    Nothing depends on it: if it can't be written, the scan goes on."""
+    try:
+        tools = [{"name": t.name, "description": t.description, "input_schema": t.input_schema} for t in tools]
+        path.write_text(json.dumps(fit_tools(tools, MAX_TOOLS_JSON), separators=(",", ":")) + "\n", encoding="utf-8")
+    except Exception as exc:
+        say(f"Tool list not written: {describe_error(exc)}")
 
 
 def _trace_dir(server: str, timestamp: str) -> Path:

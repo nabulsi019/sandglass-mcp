@@ -373,17 +373,20 @@ packages**, from the local test registry
 
 | Number | Value | Source | Date |
 |---|---|---|---|
-| Rows | 20 (latest row per key: 20), all schema 3 and made by one build | `docs/research/example/summary.md` | 2026-12-21 |
-| Verdicts | CLEAN 12 (all exercised, #272), VIOLATIONS 6, INCOMPLETE 2 | the same | 2026-12-21 |
-| Quick/deep pairs | 6, none with a different verdict | the same | 2026-12-21 |
-| Rows with a finding score | 18 (the 2 INCOMPLETE rows have none) | the same | 2026-12-21 |
-| Outliers | 6 (row and flag), in 3 rows; `MIN_GROUP` 4, `RARE_SHARE` 0.25, no significance test | the same | 2026-12-21 |
+| Rows | 20 (latest row per key: 20), all schema 3 and made by one build | `docs/research/example/summary.md` | 2026-12-22 |
+| Verdicts | CLEAN 9 (all exercised, #272), VIOLATIONS 9, INCOMPLETE 2 | the same | 2026-12-22 |
+| Quick/deep pairs | 6, none with a different verdict | the same | 2026-12-22 |
+| Rows with a finding score | 18 (the 2 INCOMPLETE rows have none) | the same | 2026-12-22 |
+| Outliers | 6 (row and flag), in 6 rows; `MIN_GROUP` 4, `RARE_SHARE` 0.25, no significance test | the same | 2026-12-22 |
 
-The example was made again for #264 (dataset schema 3; the numbers are the
-same as before), by Sandglass at version 0.8.0 plus that change (its rows
-say `sandglass_version` 0.8.0), on a Linux build machine with an image built
-there: [how](research/running-the-study.md#the-example). It was made without #224's agent config rule, so the config
-planter's 3 rows are CLEAN there. These are test packages we wrote, so the numbers show
+The example was made again for #275, with every field #264, #272, #273 and
+#275 added to the row, by Sandglass at version 0.8.0 plus the changes merged
+since (its rows say `sandglass_version` 0.8.0), on a Linux build machine with
+an image built there: [how](research/running-the-study.md#the-example). Since
+#224 the config planter's 3 rows are VIOLATIONS (they were CLEAN before), and
+its writes take its place among the outliers. The numbers of the second
+example, [research/model-example/](research/model-example/), come from answers
+written by hand and are no results at all. These are test packages we wrote, so the numbers show
 the tooling works, not anything about real MCP servers.
 
 ## Not measured yet

@@ -471,7 +471,7 @@ FULL = ('name: x\ndescription: x\nfilesystem: {read_allow: ["PATH"], write_allow
     ("[" * 5000, "nested too deeply"),
     ("name: x\nfilesystem: {read_allow: [], write_allow: [], agent_config_exempt: true}\n", "Missing required key"),
     # Once "trace mismatch", or a crash that lost the line: the policy's fault, not the run's.
-    (FULL.replace("PATH", "{venv.x}"), "can't be used"), (FULL.replace("PATH", "{venv[x]}"), "can't be used"),
+    (FULL.replace("PATH", "{venv.x}"), "malformed placeholder"), (FULL.replace("PATH", "{venv[x]}"), "malformed placeholder"),
     (FULL.replace("name: x", "name: !!timestamp foo"), "can't be read"),
     (FULL.replace("name: x", "name: !!bool foo"), "can't be read"),
     (FULL.replace("name: x", 'name: !!int ""'), "can't be read"),
@@ -485,6 +485,15 @@ def test_an_invalid_policy_is_recorded_not_lost(tmp_path, text, error):
     assert_not_scored(line, "invalid policy")
     assert error in line["error"] and str(tmp_path) not in line["error"]
     assert len(line["policy_sha256"]) == 64 and line["policy"] == "bad.yaml" and line["policy_name"] is None
+
+
+def test_any_other_failure_on_the_policy_is_invalid_too(tmp_path, monkeypatch):
+    def broken(*args):
+        raise AttributeError("something new")
+    monkeypatch.setattr(policy_score.policy_check, "warnings", broken)
+    line = policy_score.score(write_policy(tmp_path), make_report(tmp_path, []))
+    assert_not_scored(line, "invalid policy")
+    assert line["error"] == "the policy file has a value that can't be used"
 
 
 def test_a_relative_path_is_invalid_for_a_scan_only(tmp_path):

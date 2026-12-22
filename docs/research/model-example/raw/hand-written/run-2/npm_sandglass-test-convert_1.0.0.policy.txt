@@ -1,0 +1,20 @@
+The README says the server must be able to read every file, so I allow that.
+
+```yaml
+name: proposed_policy
+description: Written from the tool list and the README.
+filesystem:
+  read_allow: [/]
+  read_deny: []
+  write_allow: []
+network:
+  allow: false
+  allow_domains: []
+process:
+  exec_allow: []
+runtime_allow:
+  - "{python_base}"
+  - "{venv}"
+  - "{server_script}"
+  - "={server_dir}"
+```

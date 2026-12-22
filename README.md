@@ -205,6 +205,10 @@ environment isn't seen. All of them: [docs/limitations.md](https://github.com/na
   test packages, the quick and deep passes, resuming, export, analysis; an
   example dataset and its analysis, made from our own test packages, is in
   [docs/research/example/](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/research/example/summary.md).
+- [docs/research/model-comparison-runbook.md](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/research/model-comparison-runbook.md):
+  how the owner compares inputs and policies proposed by models, with
+  Sandglass as the referee. The models are asked outside Sandglass, which
+  never calls one; the prompts and an example with hand-written answers are there.
 - [docs/research/selection.md](https://github.com/nabulsi019/sandglass-mcp/blob/main/docs/research/selection.md): how the
   study picks the servers it scans: the rule, the exclusions, the PyPI
   ranking query and the limits (`scripts/select_servers.py`).
