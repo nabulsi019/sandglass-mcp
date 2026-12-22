@@ -31,11 +31,12 @@ score never read anything from here.
 """
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from itertools import chain, islice
 
 from mcp.types import INVALID_PARAMS
 
-RULES = 1  # bump this when a rule, a phrase or the threshold changes
+RULES = 2  # bump this when a rule, a phrase, a limit or the threshold changes. 2: the limits below (#300)
 
 # One class per call, ordered by how far the call got. A tool's class is the
 # best class of its calls; a tool that was never called is "not_called".
@@ -47,6 +48,14 @@ LITTLE = "little or nothing exercised"
 
 TEXT_CHARS = 500   # how much of an error's text the rules read
 SHORTEST_SENT = 3  # shorter names and values are not removed from the text
+
+# (#300) The server chooses how long its answer is and, through its schema's
+# defaults, how many strings Sandglass sent and how long they are. Without
+# these limits one answer could take hours.
+READ_CHARS = 20_000     # how much of an answer is looked at, before anything is removed from it
+MOST_LOOKED_AT = 1_000  # how many of the sent strings are looked for in it
+MOST_REMOVED = 100      # how many different ones are removed ...
+REMOVED_CHARS = 20_000  # ... and how long they may be together
 
 # Every phrase below matches whole words only: "catalog in" is not "log in",
 # and "unexpected" is not "expected".
@@ -82,13 +91,13 @@ REJECTED = re.compile(
 SAYS_ERROR = re.compile(r"\W*error\b(?![\"']\s*:\s*(?:null|none|false)\b)", re.IGNORECASE)
 
 
-def _sent_strings(value) -> list[str]:
-    """Every string inside the arguments Sandglass sent."""
+def _sent_strings(value) -> Iterator[str]:
+    """Every string inside the arguments Sandglass sent, one by one."""
     if isinstance(value, str):
-        return [value]
-    if isinstance(value, dict):
-        value = list(value.values())
-    return [text for item in value for text in _sent_strings(item)] if isinstance(value, list) else []
+        yield value
+    elif isinstance(value, (dict, list)):
+        for item in value.values() if isinstance(value, dict) else value:
+            yield from _sent_strings(item)
 
 
 def error_text(call: dict) -> str:
@@ -96,13 +105,20 @@ def error_text(call: dict) -> str:
 
     The tool's name and the argument values are removed first (whole words),
     so a tool called "get_api_key", or an input the error repeats, decides
-    nothing. Only then is the text cut to TEXT_CHARS.
+    nothing. Only then is the text cut to TEXT_CHARS. The four limits (#300)
+    keep this short whatever the server sent: a string past them stays in.
     """
-    text = " ".join(str(call["result"]).split())
-    for sent in [call["tool"], *_sent_strings(call.get("arguments"))]:
+    text = " ".join(str(call["result"])[:READ_CHARS].split())
+    removed, chars_left = set(), REMOVED_CHARS
+    for sent in islice(chain([call["tool"]], _sent_strings(call.get("arguments"))), MOST_LOOKED_AT):
         sent = " ".join(sent.split())
-        if len(sent) >= SHORTEST_SENT:
-            text = re.sub(rf"(?<!\w){re.escape(sent)}(?!\w)", " ", text)
+        if not SHORTEST_SENT <= len(sent) <= chars_left or sent in removed or sent not in text:
+            continue
+        text = re.sub(rf"(?<!\w){re.escape(sent)}(?!\w)", " ", text)
+        removed.add(sent)
+        chars_left -= len(sent)
+        if len(removed) == MOST_REMOVED:
+            break
     return text[:TEXT_CHARS]
 
 
@@ -165,13 +181,14 @@ def exercise(session: dict, status_of: Callable[[dict], str]) -> dict:
             error_answers.setdefault(call["tool"], []).append(says_error(call))
         by_call.append({"tool": call["tool"], "variant": call.get("variant"), "class": name, "rule": rule})
 
+    # Per name first: a server can list one name thousands of times.
+    best = {name: min(called, key=CALL_CLASSES.index) for name, called in classes.items()}
+    says = {name: all(answers) for name, answers in error_answers.items()}
     tools = dict.fromkeys(TOOL_CLASSES, 0)
     tools_say_error = 0
     for tool in session.get("tools", []):
-        called = classes.get(tool["name"])
-        tools[min(called, key=CALL_CLASSES.index) if called else "not_called"] += 1
-        answers = error_answers.get(tool["name"])
-        tools_say_error += bool(answers) and all(answers)
+        tools[best.get(tool["name"], "not_called")] += 1
+        tools_say_error += says.get(tool["name"], False)
     return {
         "rules": RULES,
         "level": level(tools["ran"], sum(tools.values())),

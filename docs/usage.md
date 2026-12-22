@@ -173,7 +173,10 @@ first match wins:
 
 Rules 4 to 7 match whole words in the first 500 characters of the error,
 after removing what Sandglass itself sent (the tool's name and the argument
-values). A tool's class is that of its call that got furthest (`ran`,
+values). So that no answer can take long to judge (#300), only its first
+20,000 characters are read, and at most 100 different values, 20,000
+characters together, of the first 1,000 sent are removed; before that limit
+(`rules` 1) everything was. A tool's class is that of its call that got furthest (`ran`,
 `needed_setup`, `returned_error`, `rejected_input`, `no_usable_answer`), or
 `not_called`. A deep scan counts run 1's calls.
 
@@ -182,7 +185,7 @@ of the listed tools ran; otherwise `little or nothing exercised`. Half is a
 choice, fixed before any study.
 
 ```json
-"exercise": {"rules": 1, "level": "little or nothing exercised",
+"exercise": {"rules": 2, "level": "little or nothing exercised",
              "calls": {"ran": 1, "needed_setup": 1, "returned_error": 1, "rejected_input": 1, "no_usable_answer": 0},
              "tools": {"ran": 1, "needed_setup": 1, "returned_error": 1, "rejected_input": 1, "no_usable_answer": 0,
                        "not_called": 0},

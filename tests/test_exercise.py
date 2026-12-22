@@ -3,6 +3,9 @@ text can move. No Docker: hand-written calls, and build_report on a
 hand-written trace."""
 
 import copy
+import random
+import re
+import time
 from pathlib import Path
 
 import pytest
@@ -93,6 +96,75 @@ def test_what_sandglass_sent_decides_nothing():
     # Removed BEFORE the cut: a long input the error repeats can't push the reason out.
     long = "x" * 10_000
     assert error_class(f"{long}: no such file", arguments={"path": long}) == "rejected_input"
+
+
+HOSTILE_CALLS = {  # what a server can make of one call: (the values it had Sandglass send, its answer)
+    "many values": ([f"v{i:06d}" for i in range(4_000)], "v v0 " * 200_000),
+    "long values": (["-" * 9_000 + f"{i}x" for i in range(100)] + ["-" * 9_000 + "x"] * 100, "-" * 19_998 + "xw"),
+    "long values that fail at the end": (["-" * (9_000 + i) + "x" for i in range(100)], "-" * 19_998 + "xw"),
+    "values that don't occur": ([f"value{i}" for i in range(60_000)], "a " * 10_000_000),
+    "growing values": (["a" * i for i in range(3, 1_000)], "a" * 20_000),
+}
+
+
+@pytest.mark.parametrize("name", HOSTILE_CALLS)
+def test_no_answer_takes_long_to_judge(name):
+    # (#300) Without the limits: 10 s to hours for one call. A wide margin, for slow machines.
+    values, answer = HOSTILE_CALLS[name]
+    c = call("ERROR", answer, arguments={"a": values})
+    started = time.monotonic()
+    name_of_class, _ = exercise.classify(c, "returned an error")
+    assert time.monotonic() - started < 3 and name_of_class in exercise.CALL_CLASSES
+
+
+def test_the_limits_and_the_rules_number_go_together():
+    # Another limit can give an answer another class: that is a new RULES number, made on purpose.
+    assert (exercise.RULES, exercise.TEXT_CHARS, exercise.SHORTEST_SENT, exercise.READ_CHARS, exercise.MOST_LOOKED_AT,
+            exercise.MOST_REMOVED, exercise.REMOVED_CHARS) == (2, 500, 3, 20_000, 1_000, 100, 20_000)
+
+
+def test_the_four_limits():
+    late = " " * exercise.READ_CHARS + "invalid"
+    assert error_class(late) == "returned_error" and error_class(late[1000:]) == "rejected_input"
+    # Values past a limit stay in the text, so their words count.
+    before = [f"w{i:03d}" for i in range(exercise.MOST_REMOVED)]
+    text = " ".join(before) + " invalid"
+    assert error_class(text, arguments={"a": [*before[2:], "invalid"]}) == "returned_error"  # t0, not in the text, is no removal
+    assert error_class(text, arguments={"a": [*before, "invalid"]}) == "rejected_input"
+    many = ["absent"] * 1_000
+    assert error_class("invalid", arguments={"a": [*many[2:], "invalid"]}) == "returned_error"
+    assert error_class("invalid", arguments={"a": [*many, "invalid"]}) == "rejected_input"
+    # Together at most REMOVED_CHARS: these occur, but only inside a longer word, so they use it up.
+    text = "invalid " + "-" * 9_500 + "xw"
+    used_up = ["-" * 9_000 + "x", "-" * 9_001 + "x"]
+    rest = exercise.REMOVED_CHARS - sum(map(len, used_up))
+    assert error_class(text, arguments={"a": [used_up[0]] * 3 + ["invalid"]}) == "returned_error"  # counted once
+    assert error_class(text, arguments={"a": [*used_up, "-" * (rest - 8) + "x", "invalid"]}) == "returned_error"
+    assert error_class(text, arguments={"a": [*used_up, "-" * (rest - 7) + "x", "invalid"]}) == "rejected_input"
+
+
+def test_the_limits_change_nothing_for_ordinary_calls():
+    """Random short answers and values, against the rules-1 way: every value removed from the whole text."""
+    def rules_1(c: dict) -> str:
+        text = " ".join(str(c["result"]).split())
+        for sent in [c["tool"], *c["arguments"]["a"]]:
+            sent = " ".join(sent.split())
+            if len(sent) >= exercise.SHORTEST_SENT:
+                text = re.sub(rf"(?<!\w){re.escape(sent)}(?!\w)", " ", text)
+        return text[:exercise.TEXT_CHARS]
+    pick = random.Random(300)
+    words = ["invalid", "not", "found", "hello", "a.b", "a", "x" * 1000, "no such", "API key", "-", "é", "hello  b", "\n"]
+    for _ in range(3_000):
+        c = call("ERROR", " ".join(pick.choices(words, k=pick.randint(0, 15))), tool=pick.choice(words),
+                 arguments={"a": pick.choices(words, k=pick.randint(0, 20))})
+        assert exercise.error_text(c) == rules_1(c)
+
+
+def test_a_name_listed_thousands_of_times():
+    calls = [call("OK", "x", "same") for _ in range(20_000)]
+    started = time.monotonic()
+    x = record(calls, ["same"] * 20_000)
+    assert x["tools"]["ran"] == 20_000 and time.monotonic() - started < 5
 
 
 def test_exactly_500_characters_are_judged():
