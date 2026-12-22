@@ -260,8 +260,8 @@ What happens (`sandglass/scan.py`):
      INCOMPLETE, `refused dependency: npm wanted to 'connect to
      <host:port>'` (or `'run git ...'`). Afterwards your machine checks the
      lockfile: every package in it must come from the registry's host and
-     have an integrity (hash), unless it is bundled inside another package's
-     tarball (`refused dependency in the npm lockfile`).
+     have an integrity of exactly one hash, unless it is bundled inside
+     another package's tarball (`refused dependency in the npm lockfile`).
 
      npm leaves out optional dependencies for another platform (a prebuilt
      macOS binary, for example). The report lists them as not downloaded
