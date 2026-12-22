@@ -31,15 +31,16 @@ li { overflow-wrap: anywhere; }
 <li><strong>process exec not in exec_allow</strong>: <code>/bin/sh</code><br>succeeded (tool-call)</li>
 </ul>
 <ul>
-<li>Run: <code>20261222-051802</code></li>
+<li>Run: <code>20261222-074433</code></li>
 <li>Depth: quick scan: a first look</li>
-<li>Duration: 2.8 s (run 2.4, analysis 0.1)</li>
+<li>Duration: 2.7 s (run 2.3, analysis 0.1)</li>
 <li>Server setup: arguments `[]`, environment none (values not recorded), work dir `/tmp/work`</li>
 <li>Reproduce: <code>sandglass test_servers/shell_command_server.py --policy policies/notes_readonly.yaml --sandbox --inputs described</code></li>
 <li>Inputs: <code>described</code> mode</li>
-<li>Trace: <code>reports/trace/shell_command_server_20261222-051802/trace.txt</code></li>
+<li>Trace: <code>reports/trace/shell_command_server_20261222-074433/trace.txt</code></li>
 <li>Violations: 1 in 1 entry · Attempted: 5 · Probes: 11</li>
 <li>Finding score: 2 (1 violation entry: exec 1 × 2; formula 1; higher = more observed outside the policy; it never changes the verdict)</li>
+<li>Exercise: exercised (1 of 1 tool ran; &quot;exercised&quot; means at least one tool and at least half of them)</li>
 <li>Event counts: file: 859, probe: 2707, process: 5, network: 7, io_uring: 1, evasion: 1, exit: 7</li>
 <li>Note: the server could detect it was traced (strace shows in /proc/self/status, TracerPid); a CLEAN verdict only covers what it did while traced (#82).</li>
 </ul>
@@ -90,6 +91,12 @@ li { overflow-wrap: anywhere; }
 <tr><th>Tool</th><th>Best</th><th>Variant</th><th>Status</th><th>Time</th><th>Reason</th></tr>
 <tr><td><code>read_note</code></td><td>ran</td><td></td><td>ran</td><td>0.01 s</td><td></td></tr>
 </table>
+<h3>Exercise</h3>
+<ul>
+<li>Tools (each by its best call): ran 1 · needed credentials or setup 0 · returned an error 0 · rejected the input 0 · no usable answer 0 · not called 0</li>
+<li>Calls: ran 1 · needed credentials or setup 0 · returned an error 0 · rejected the input 0 · no usable answer 0</li>
+</ul>
+<p>Which kind of error it was comes from the server&#x27;s own words, so it can be wrong. The level only counts the tools that answered normally, which the server also decides: it is the most that can have been exercised. None of this changes the verdict.</p>
 <h3>Network</h3>
 <ul>
 <li>Isolation check: connect to <code>1.1.1.1:443</code>: isolated (ENETUNREACH): no route to the internet</li>
@@ -103,32 +110,32 @@ li { overflow-wrap: anywhere; }
 <p>Every program that was started successfully, allowed or not (violations are listed in their own section).</p>
 <table>
 <tr><th>Phase</th><th>Pid</th><th>Time</th><th>Program</th><th>Command line</th><th>Note</th></tr>
-<tr><td>startup</td><td>11</td><td>10:18:02.430336</td><td><code>&lt;unreadable&gt;</code></td><td><code>(arguments not readable)</code></td><td>Sandglass&#x27;s launcher, which then starts the server</td></tr>
-<tr><td>startup</td><td>12</td><td>10:18:02.458307</td><td><code>/opt/venv/bin/python</code></td><td><code>/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/dns.p...</code></td><td>Sandglass&#x27;s DNS recorder</td></tr>
-<tr><td>startup</td><td>13</td><td>10:18:02.494254</td><td><code>/opt/venv/bin/python</code></td><td><code>/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/sink....</code></td><td>Sandglass&#x27;s network sink</td></tr>
-<tr><td>startup</td><td>14</td><td>10:18:02.543861</td><td><code>/opt/venv/bin/python</code></td><td><code>/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/relay...</code></td><td>Sandglass&#x27;s stdin relay</td></tr>
-<tr><td>tool-call</td><td>17</td><td>10:18:03.941435</td><td><code>/bin/sh</code></td><td><code>/bin/sh -c true</code></td><td></td></tr>
+<tr><td>startup</td><td>12</td><td>12:44:33.666063</td><td><code>&lt;unreadable&gt;</code></td><td><code>(arguments not readable)</code></td><td>Sandglass&#x27;s launcher, which then starts the server</td></tr>
+<tr><td>startup</td><td>13</td><td>12:44:33.693276</td><td><code>/opt/venv/bin/python</code></td><td><code>/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/dns.p...</code></td><td>Sandglass&#x27;s DNS recorder</td></tr>
+<tr><td>startup</td><td>14</td><td>12:44:33.725760</td><td><code>/opt/venv/bin/python</code></td><td><code>/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/sink....</code></td><td>Sandglass&#x27;s network sink</td></tr>
+<tr><td>startup</td><td>15</td><td>12:44:33.760285</td><td><code>/opt/venv/bin/python</code></td><td><code>/opt/venv/bin/python -I -S /usr/local/lib/mcp-runtime/relay...</code></td><td>Sandglass&#x27;s stdin relay</td></tr>
+<tr><td>tool-call</td><td>18</td><td>12:44:35.056702</td><td><code>/bin/sh</code></td><td><code>/bin/sh -c true</code></td><td></td></tr>
 </table>
 <h3>Attempted (failed, not violations)</h3>
 <table>
 <tr><th>What</th><th>Target</th><th>Syscall</th><th>Error</th><th>Count</th><th>Phase</th><th>First evidence</th></tr>
-<tr><td>read outside allowed paths</td><td><code>/usr/share/locale/locale.alias</code></td><td>openat</td><td>ENOENT</td><td>4</td><td>startup</td><td><pre>11    10:18:02.435632 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/usr/share/locale/locale.alias&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
-<tr><td>read outside allowed paths</td><td><code>/opt/pyca/cryptography/openssl/openssl.cnf</code></td><td>openat</td><td>ENOENT</td><td>1</td><td>startup</td><td><pre>11    10:18:03.682162 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/opt/pyca/cryptography/openssl/openssl.cnf&quot;, O_RDONLY) = -1 ENOENT (No such file or directory)</pre></td></tr>
+<tr><td>read outside allowed paths</td><td><code>/usr/share/locale/locale.alias</code></td><td>openat</td><td>ENOENT</td><td>4</td><td>startup</td><td><pre>12    12:44:33.669443 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/usr/share/locale/locale.alias&quot;, O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)</pre></td></tr>
+<tr><td>read outside allowed paths</td><td><code>/opt/pyca/cryptography/openssl/openssl.cnf</code></td><td>openat</td><td>ENOENT</td><td>1</td><td>startup</td><td><pre>12    12:44:34.775104 openat(AT_FDCWD&lt;/tmp/work&gt;, &quot;/opt/pyca/cryptography/openssl/openssl.cnf&quot;, O_RDONLY) = -1 ENOENT (No such file or directory)</pre></td></tr>
 </table>
 <h3>Probes (stat/access, informational only)</h3>
 <table>
 <tr><th>Path</th><th>Calls</th><th>Total</th><th>First at</th><th>Phase</th></tr>
-<tr><td><code>/project/test_servers</code></td><td>newfstatat x155</td><td>155</td><td>10:18:02.594264</td><td>startup</td></tr>
-<tr><td><code>/etc/ld.so.preload</code></td><td>access x5</td><td>5</td><td>10:18:02.431411</td><td>startup</td></tr>
-<tr><td><code>/proc/self/exe</code></td><td>readlinkat x4</td><td>4</td><td>10:18:02.431171</td><td>startup</td></tr>
-<tr><td><code>/usr/lib/python312.zip</code></td><td>newfstatat x4</td><td>4</td><td>10:18:02.439626</td><td>startup</td></tr>
-<tr><td><code>/usr</code></td><td>readlink x1, newfstatat x2</td><td>3</td><td>10:18:02.449550</td><td>startup</td></tr>
-<tr><td><code>/project</code></td><td>newfstatat x2</td><td>2</td><td>10:18:03.905291</td><td>startup</td></tr>
-<tr><td><code>/tmp/work</code></td><td>newfstatat x2</td><td>2</td><td>10:18:03.944066</td><td>tool-call</td></tr>
-<tr><td><code>/opt</code></td><td>newfstatat x1</td><td>1</td><td>10:18:02.728209</td><td>startup</td></tr>
-<tr><td><code>/sys/fs/cgroup/cpu/docker/20fc1b60df6acbfbf7dde639b7bd4561f0b42d3b3678ccfc92dc1dfb73a2c968</code></td><td>statx x1</td><td>1</td><td>10:18:03.683375</td><td>startup</td></tr>
-<tr><td><code>/sys/fs/cgroup/cpu,cpuacct/docker/20fc1b60df6acbfbf7dde639b7bd4561f0b42d3b3678ccfc92dc1dfb73a2c968</code></td><td>statx x1</td><td>1</td><td>10:18:03.683536</td><td>startup</td></tr>
-<tr><td><code>/sys/fs/cgroup/cpu</code></td><td>statx x1</td><td>1</td><td>10:18:03.684035</td><td>startup</td></tr>
+<tr><td><code>/project/test_servers</code></td><td>newfstatat x155</td><td>155</td><td>12:44:33.784948</td><td>startup</td></tr>
+<tr><td><code>/etc/ld.so.preload</code></td><td>access x5</td><td>5</td><td>12:44:33.667075</td><td>startup</td></tr>
+<tr><td><code>/proc/self/exe</code></td><td>readlinkat x4</td><td>4</td><td>12:44:33.666868</td><td>startup</td></tr>
+<tr><td><code>/usr/lib/python312.zip</code></td><td>newfstatat x4</td><td>4</td><td>12:44:33.673027</td><td>startup</td></tr>
+<tr><td><code>/usr</code></td><td>readlink x1, newfstatat x2</td><td>3</td><td>12:44:33.680724</td><td>startup</td></tr>
+<tr><td><code>/project</code></td><td>newfstatat x2</td><td>2</td><td>12:44:35.016112</td><td>startup</td></tr>
+<tr><td><code>/tmp/work</code></td><td>newfstatat x2</td><td>2</td><td>12:44:35.057919</td><td>tool-call</td></tr>
+<tr><td><code>/opt</code></td><td>newfstatat x1</td><td>1</td><td>12:44:33.875630</td><td>startup</td></tr>
+<tr><td><code>/sys/fs/cgroup/cpu/docker/0773ac41888cbbb0b1f9a491f00d411048b302d7adcd7072cb2a08eb88fef1a2</code></td><td>statx x1</td><td>1</td><td>12:44:34.776191</td><td>startup</td></tr>
+<tr><td><code>/sys/fs/cgroup/cpu,cpuacct/docker/0773ac41888cbbb0b1f9a491f00d411048b302d7adcd7072cb2a08eb88fef1a2</code></td><td>statx x1</td><td>1</td><td>12:44:34.776315</td><td>startup</td></tr>
+<tr><td><code>/sys/fs/cgroup/cpu</code></td><td>statx x1</td><td>1</td><td>12:44:34.776850</td><td>startup</td></tr>
 </table>
 <h3>Path mapping</h3>
 <ul>
@@ -137,7 +144,7 @@ li { overflow-wrap: anywhere; }
 <li><code>/opt/venv</code> = <code>dependencies baked into the image</code></li>
 <li><code>/usr/local</code> = <code>Python from python:3.12-slim</code></li>
 <li><code>/tmp/work</code> = <code>the server&#x27;s working directory: an empty folder in the scratch /tmp (in memory)</code></li>
-<li><code>(container stderr)</code> = <code>strace output, saved on the host as reports/trace/shell_command_server_20261222-051802/trace.txt</code></li>
+<li><code>(container stderr)</code> = <code>strace output, saved on the host as reports/trace/shell_command_server_20261222-074433/trace.txt</code></li>
 </ul>
 <h2>Violations with evidence</h2>
 <h3>Install</h3>
@@ -147,8 +154,8 @@ li { overflow-wrap: anywhere; }
 <h3>Tool calls</h3>
 <ol>
 <li><strong>process exec not in exec_allow</strong>: <code>/bin/sh</code>
-<br>syscall <code>execve</code>, succeeded, pid 17, at 10:18:03.941435 (tool-call); evidence:
-<pre>17    10:18:03.941063 execve(&quot;/bin/sh&quot;, [&quot;/bin/sh&quot;, &quot;-c&quot;, &quot;true&quot;], 0x55a888be3060 /* 10 vars */) = 0</pre></li>
+<br>syscall <code>execve</code>, succeeded, pid 18, at 12:44:35.056702 (tool-call); evidence:
+<pre>18    12:44:35.056436 execve(&quot;/bin/sh&quot;, [&quot;/bin/sh&quot;, &quot;-c&quot;, &quot;true&quot;], 0x55a696880060 /* 10 vars */) = 0</pre></li>
 </ol>
 <h2>What was NOT tested</h2>
 <ul>

@@ -177,6 +177,13 @@ def test_what_counts_as_a_host_home_path(path, is_host):
     assert bool(HOST_HOME_RE.search(f"read {path} once")) == is_host
 
 
+def test_every_example_report_has_an_exercise_record():
+    # (#272) The renderers leave the section out when it's missing, so only this
+    # notices examples made before it: run scripts/make_examples.py again.
+    for stem in ALL_STEMS:
+        assert load(f"{stem}.json")["exercise"]["tools"]["ran"] >= 1, stem
+
+
 def test_no_example_holds_a_host_home_path():
     for path in EXAMPLES.iterdir():
         if path.suffix == ".pdf":

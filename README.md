@@ -163,7 +163,7 @@ packages: [examples/](https://github.com/nabulsi019/sandglass-mcp/blob/main/exam
 | INCOMPLETE | `3` | the run can't be trusted or didn't finish; never CLEAN |
 
 `2` is a usage error. **CLEAN never means safe**: it covers only what ran, with the inputs Sandglass
-gave, while traced. The report says how many tools really ran and what wasn't tested. A person decides.
+gave, while traced. The report says how much was exercised and what wasn't tested. A person decides.
 
 ## Known limitations
 

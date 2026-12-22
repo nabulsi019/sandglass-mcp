@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from sandglass import PROJECT_ROOT, batch, client, exercise, sandbox
+from sandglass import PROJECT_ROOT, batch, client, sandbox
 from sandglass.batch import BatchError, BatchRow, BatchStopped, parse_list, row_from_report
 from sandglass.scan import parse_spec
 
@@ -118,9 +118,9 @@ def test_a_broken_policy_is_refused_before_any_scan(tmp_path, monkeypatch, capsy
 def test_row_from_the_postmark_example():
     row = row_from_report(POSTMARK, "npm:sandglass-test-postmark@2.0.0", POLICY, "abc", HOST, IMAGE)
     assert tuple(row) == batch.ROW_FIELDS
-    # (#209) The finding score, worked out from this older report (1 domain entry x 3).
+    # (#209) The finding score (1 domain entry x 3).
     assert row["schema"] == 3 and row["score"] == 3 and row["score_formula"] == 1
-    assert row["exercise"] is None  # (#272) not recorded in this older report, never 0
+    assert row["exercise"]["tools_ran"] == 1  # (#272) its one tool ran
     assert (row["package"], row["ecosystem"], row["name"], row["version"]) == (
         "npm:sandglass-test-postmark@2.0.0", "npm", "sandglass-test-postmark", "2.0.0")
     assert row["verdict"] == "VIOLATIONS" and row["violations_total"] == 1 and row["violation_entries"] == 1
@@ -140,12 +140,11 @@ def test_row_from_the_postmark_example():
     # (#264) The image and version that made it, and a first scan has no retries.
     assert (row["image_digest"], row["image_kind"], row["retries"]) == (IMAGE["digest"], "local", 0)
     assert row["sandglass_version"] == batch.__version__
-    # An older report, from before #193, has no environment record.
-    newer = {**POSTMARK, "exercise": exercise.exercise(  # (#272) a report with an exercise record
-        {"tools": [{"name": "send"}], "calls": [{"tool": "send", "status": "OK", "result": "sent"}]}, lambda call: "ran")}
-    assert row_from_report(newer, "x", POLICY, "abc", HOST, IMAGE)["exercise"]["tools_ran"] == 1
-    older = {k: v for k, v in POSTMARK.items() if k != "environment"}
-    assert row_from_report(older, "npm:x@1.0", POLICY, "abc", HOST, IMAGE)["environment"]["variables"] is None
+    # An older report has no environment record (before #193) and no exercise
+    # record (before #272): None, never an empty list or 0.
+    older = {k: v for k, v in POSTMARK.items() if k not in ("environment", "exercise")}
+    old_row = row_from_report(older, "npm:x@1.0", POLICY, "abc", HOST, IMAGE)
+    assert old_row["environment"]["variables"] is None and old_row["exercise"] is None
 
 
 def test_row_from_a_deep_report():
