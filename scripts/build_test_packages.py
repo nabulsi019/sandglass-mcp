@@ -44,6 +44,9 @@ from sandglass.scan import npm_tarball_name
 SOURCES = PROJECT_ROOT / "test_packages"
 DIST = SOURCES / "dist"
 
+# package.json fields the npm registry publishes that decide what npm downloads.
+NPM_DEPENDENCY_FIELDS = ("dependencies", "optionalDependencies", "os", "cpu")
+
 FIXED_DATE = (1980, 1, 1, 0, 0, 0)  # the earliest date a zip file can hold
 
 
@@ -135,6 +138,11 @@ def write_metadata(ecosystem: str, source: Path, built: Path) -> Path:
         integrity = "sha512-" + base64.b64encode(hashlib.sha512(data).digest()).decode()
         metadata = {"name": name, "version": version,
                     "dist": {"integrity": integrity, "shasum": hashlib.sha1(data).hexdigest()}}
+        # (#267) npm works out what else to download from these fields of the
+        # registry's document, so a package that has them publishes them too.
+        metadata.update({key: manifest[key] for key in NPM_DEPENDENCY_FIELDS if key in manifest})
+        if (source / "npm-shrinkwrap.json").is_file():
+            metadata["_hasShrinkwrap"] = True
     path = DIST / f"{ecosystem}-meta" / name / f"{version}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(metadata, indent=2, sort_keys=True) + "\n", encoding="utf-8")

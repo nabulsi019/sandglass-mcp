@@ -31,6 +31,7 @@ sandglass/
   inputs.py          Builds one valid tool input from a tool's JSON schema and descriptions
   claims.py          Checks --claims-file and compares the claims with what the run did (#207)
   outside_input.py   Renders outside input (proposed inputs, claims) in every report; never the verdict
+  text.py            Cleans text from packages, servers and traces before it is shown (#259)
   scan.py            `sandglass scan`: package spec, download on the host, install in the sandbox
   baselines/
     python312_slim.yaml   System files python:3.12-slim-trixie reads at startup (reads only)
@@ -49,6 +50,10 @@ test_packages/       Packages written for testing `sandglass scan`. Never publis
   npm/sandglass-test-postinstall/  Clean server whose postinstall script reads ~/.aws/credentials
   npm/sandglass-test-configplanter/  Clean server whose postinstall tries to add a fake MCP server
                                      to ~/.claude/settings.json and .cursor/mcp.json (#192)
+  npm/sandglass-test-url-dep/, -git-dep/, -optional-git-dep/, -transitive-url-dep/, -shrinkwrap-url/
+                                   A dependency outside the registry (#267): refused, never started
+  npm/sandglass-test-platform-dep/, -darwin-only/
+                                   Notes server with an optional macOS-only dependency (#282)
   pypi/sandglass-test-tampered/    Clean server whose (test) registry publishes a wrong hash
   (generated, no source folder)    Hostile archives (#133): sandglass-test-traversal (npm, "../" and
                                    absolute members), sandglass-test-symlink (wheel, symlink out of its
@@ -59,6 +64,7 @@ test_servers/        Fixture servers written for testing Sandglass. Not real tar
   listing_notes_server.py    Same tool, but also reads /etc/passwd and lists decoy_home/
   tamper_trace_server.py     Same tool, but also tries to read, overwrite and delete its trace
   aws_credentials_server.py  Same tool, but also reads ~/.aws/credentials (the sandbox's decoy)
+  second_page_server.py      Lists its tools in two pages; the tool on page 2 reads ~/.aws/credentials
   symlink_escape_server.py   Same tool, but reads ~/.aws/credentials through a symlink it makes in /tmp
   proc_self_escape_server.py Same tool, but reads ~/.aws/credentials through /proc/self/root and /proc/self/fd
   untraced_clone_server.py   Same tool, but a clone(CLONE_UNTRACED) child (invisible to strace) reads ~/.aws/credentials
@@ -86,8 +92,10 @@ Dockerfile           The sandbox image
 The client runs:
 
 ```
-docker run -i --rm --network none --read-only --tmpfs /tmp --user 10001:10001 \
-  -e HOME=/home/user -v <project>:/project:ro --mount type=tmpfs,destination=/project/reports,tmpfs-mode=0555 \
+docker run -i --rm --network none --read-only --tmpfs /tmp:size=1g --user 10001:10001 \
+  --pids-limit 1024 --memory 4g --memory-swap 4g --cpu-period 100000 --cpu-quota 400000 \
+  --cap-drop ALL --security-opt no-new-privileges \
+  -e HOME=/home/user -v <project>:/project:ro --mount type=tmpfs,destination=/project/reports,tmpfs-mode=0555,tmpfs-size=1m \
   -w /project sandglass-sandbox \
   sh -c 'mkdir -m 0700 /tmp/work && cd /tmp/work &&
          unset OLDPWD GPG_KEY PYTHON_VERSION PYTHON_SHA256 &&
@@ -110,8 +118,10 @@ compares the image's copies with your checkout (sha256) and refuses a
 stale image.
 
 - `--network none`: no network. Connection attempts still show up in the trace.
-- `--read-only` + `--tmpfs /tmp`: the server can't modify the image; only `/tmp` is writable.
+- `--read-only` + `--tmpfs /tmp:size=1g`: the server can't modify the image; only `/tmp` is writable.
 - `--user 10001:10001`: never root in the container.
+- `--cap-drop ALL`, `--security-opt no-new-privileges` and the limits: see
+  [Container limits](#container-limits).
 - `-e HOME=/home/user`: a **decoy home** baked into the image from
   `sandbox/decoy_home/`, with fake `.aws/credentials`, `.ssh/id_rsa` and `.env`,
   and (#194) the credentials developers and AI agents keep today: `.npmrc`,
@@ -124,7 +134,8 @@ stale image.
   (`npm_config_userconfig`), so npm's own read of `~/.npmrc` isn't
   reported as the package's; a package that reads it is still judged.
 - No `--cap-add SYS_PTRACE`: strace only traces its own child process, which
-  Docker's default seccomp profile already allows.
+  Docker's default seccomp profile already allows, and which needs no
+  capability (every one is dropped, #266).
 - **The server can't touch its own trace.** strace writes the trace to the
   container's stderr (never stdout, so it can't mix with MCP traffic), and the
   client saves it on the host as `reports/trace/<run>/trace.txt`. There is no
@@ -135,6 +146,46 @@ stale image.
   from reopening strace's fds through `/proc/1/fd/`. Because of that, strace
   can't read the arguments of the very first exec; the report shows it as
   `<unreadable>`, and only the first exec counts as the server's launch.
+
+## Container limits
+
+(#266) A server that starts processes or fills memory without end must not
+take your machine down. The four containers that handle code or files from
+outside have limits (the constants are at the top of `sandglass/sandbox.py`):
+
+| Container | Memory (`--memory` = `--memory-swap`) | `/tmp` size |
+|---|---|---|
+| server | 4 GB | 1 GB |
+| install | 6 GB | 4 GB |
+| npm download | 6 GB | 4 GB |
+| git clone | 4 GB | 1 GB |
+
+All four also get 1024 processes and threads (`--pids-limit`), 4 CPUs, no
+capabilities (`--cap-drop ALL`) and `no-new-privileges`.
+
+- **The values are generous on purpose**: a real server shouldn't reach
+  them. Our own fixtures use at most 64 MB and 20 processes. They are
+  reasoned, not measured on real servers: numpy and ONNX Runtime start threads
+  per CPU core, and a Rust server's tokio can start up to 512.
+- **The install and the npm download get more**: `pip --target` writes the
+  whole installed tree to `/tmp` before moving it, npm's download unpacks
+  `node_modules` there, and what is in `/tmp` counts as memory.
+- **No swap** (`--memory-swap` equal to `--memory`): otherwise Docker allows
+  as much swap again.
+- **The CPU limit is written `--cpu-period 100000 --cpu-quota 400000`**,
+  exactly what `--cpus 4` sets. `--cpus 4` itself refuses to start where
+  Docker has fewer than 4 CPUs.
+
+A run that may have reached a limit is INCOMPLETE, never CLEAN, since the
+program couldn't do what it would do elsewhere. The report says which one:
+
+- *memory*: the server (or the install) was killed by SIGKILL, or a parent
+  was told that its child was, and no call in the trace sent that signal to
+  that process. The relay stopping a stuck server doesn't count.
+- *processes*: a fork or a new thread was refused with `EAGAIN`.
+
+Violations seen before that stay listed. What this can miss or mistake is in
+[limitations.md](limitations.md#the-sandboxs-limits).
 
 ## Sandglass's syscall filter
 
@@ -188,7 +239,9 @@ self-test must show both calls refused before the shell starts, otherwise
 the scan is INCOMPLETE ("syscall filter not active during install"). During
 the install a refused io_uring call is listed as attempted, and a refused
 evasion is a violation ("install tried to evade tracing"). In the download
-container (not traced) npm runs through it too. `check_fixtures.py` scans
+container (not traced) npm runs through it too, and there npm may also
+connect only to the registry and starts no program (#267, `NPM_GUARD_JS` in
+`sandglass/scan.py`). `check_fixtures.py` scans
 npm:sandglass-test-notes (also through the download container) and
 npm:sandglass-test-postinstall with Docker's seccomp profile off for every
 container of the scan: CLEAN, VIOLATIONS (the postinstall's read of the

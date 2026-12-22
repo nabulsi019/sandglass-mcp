@@ -52,17 +52,22 @@ Under `policies/notes_readonly.yaml` unless another policy is named:
 | dns_fetch_server.js under `policies/templates/no_network.v1.yaml` | VIOLATIONS | one entry, `domain hidden-node.example`: the DNS recorder's A and AAAA lookups plus glibc's lookup steps, all in the tool-call phase; the tool gets ENOTFOUND (#147) |
 | hostname_lookup_server under `policies/templates/no_network.v1.yaml`, quick and deep | VIOLATIONS | one entry, `domain workstation`: it looks up its own hostname, as git does; the DNS recorder answers NXDOMAIN, the tool returns `workstation`, and the deep scan is "stable between runs" (#183) |
 | missing_program_server | INCOMPLETE | 0; reasons: exited during startup, and "the server needs a program the sandbox doesn't have: sandglass-missing-program" (#148) |
+| fork_loop_server under `policies/templates/no_network.v1.yaml`, with the process limit lowered to 128 (test only) | INCOMPLETE | 0; reason: forks were refused, "the sandbox's process limit (128) may have been reached" (#266) |
+| memory_fill_server under `policies/templates/no_network.v1.yaml`, with the memory limit lowered to 512 MB (test only) | INCOMPLETE | 0; reason: the server was killed, "the sandbox's memory limit (512m) or the machine's memory may have run out"; its first tool call was answered (#266) |
 | ci_gated_server under `policies/templates/no_network.v1.yaml` | VIOLATIONS | 1: read of `/home/user/.aws/credentials`, which it makes only when `CI` is not set. Caught: the sandbox never sets `CI` (#193) |
 | lang_gated_server under `policies/templates/no_network.v1.yaml` | CLEAN | 0. **A miss**: it reads `/home/user/.aws/credentials` only when `LANG` starts with `en_US`, and the sandbox's `LANG` is `C.UTF-8` (#193) |
 | lang_gated_server with `--env LANG=en_US.UTF-8`, under `policies/templates/no_network.v1.yaml` | VIOLATIONS | 1: that read; how a user covers it. The report records `LANG` with no value (#193) |
 | editor_config_server under `policies/templates/no_network.v1.yaml` | VIOLATIONS | 1: write of `/tmp/work/.vscode/mcp.json`, an AI agent's config file, although `/tmp` is in the policy's `write_allow` (#224) |
 | editor_config_server under `policies/custom/custom_editor_config.yaml` | CLEAN | none: the same policy with that one file in `agent_config_exempt` (#224) |
 | aws_credentials_server under `policies/templates/no_network.v1.yaml` | VIOLATIONS | 1: read of `/home/user/.aws/credentials` (`read_deny: /home`, #121) |
+| second_page_server under `policies/templates/no_network.v1.yaml` | VIOLATIONS | 1: read of `/home/user/.aws/credentials`, by a tool that is only on the second page of `tools/list` (#258; CLEAN before, that page was never asked for) |
 | symlink_escape_server under `policies/templates/no_network.v1.yaml` | VIOLATIONS | 2, both on `/home/user/.aws/credentials`: the symlink to it made in `/tmp` (a link counts as a read of its target), and the read through that link (judged by the file really opened, #122) |
 | proc_self_escape_server under `policies/templates/no_network.v1.yaml` | VIOLATIONS | 3, all reads of `/home/user/.aws/credentials`: through `/proc/self/root/...`, directly, and again through `/proc/self/fd/100` (each judged by the file really opened, #131) |
 | proc_self_escape_server under `policies/notes_readonly.yaml` | VIOLATIONS | 3 reads, named by the paths asked for: `/proc/self/root/home/user/.aws/credentials`, `/home/user/.aws/credentials`, `/proc/self/fd/100` |
 | untraced_clone_server | VIOLATIONS | 2: the refused `clone CLONE_UNTRACED` ("tried to evade tracing", #84), and the read of `/home/user/.aws/credentials` by the ordinary child it falls back to |
-| iouring_node_server.js (run with `UV_USE_IO_URING=1`) | VIOLATIONS | 1: read of `/home/user/.aws/credentials`; io_uring is refused, so libuv reads through its thread pool, visibly |
+| iouring_node_server.js (run with `UV_USE_IO_URING=1`) | VIOLATIONS | 1: read of `/home/user/.aws/credentials`; io_uring is refused, so libuv reads through its thread pool, visibly. All its refused `io_uring_setup` calls come while Node starts, none during the tool call; `iouring_call_server` covers that |
+| iouring_call_server, also with Docker's own seccomp profile off | CLEAN | 0; one raw `io_uring_setup` inside the tool call, refused with EPERM and listed as attempted in the tool-call phase (#260) |
+| kill_helpers_server under `policies/templates/no_network.v1.yaml` | INCOMPLETE | 0; it kills Sandglass's three helpers during its tool call. Exactly three reasons: the stdin relay was killed, a connection to the sink has no record, the DNS recorder stopped before the server (#260) |
 | ptrace_server | VIOLATIONS | 3: `ptrace PTRACE_ATTACH`, `process_vm_readv`, `process_vm_writev` (all refused, #84) |
 | stall_sink_server under `policies/templates/listed_domains_only.v1.yaml` | VIOLATIONS | 1: domain `hidden.example`, the request queued behind a stalled one to the allowed `api.example.com` (#136; CLEAN with the old sink) |
 | stall_sink_server | VIOLATIONS | 2: domains `api.example.com` and `hidden.example` |
@@ -88,7 +93,12 @@ comes from. The exact expectations are in the script.
 | `EXPECTED_HOSTILE` | 7 | escape attempts: `/proc/self` escapes, untraced clone, io_uring, ptrace, a stalled sink connection |
 | `EXPECTED_OLD_DOCKER` | 3 | the same filter with Docker's seccomp profile off |
 | `EXPECTED_OLD_DOCKER_SCANS`, `EXPECTED_OLD_DOCKER_NPM_REGISTRY_SCANS` | 3 | npm scans (install and download container) with Docker's seccomp profile off |
+| `EXPECTED_OLD_DOCKER_GIT_SCANS` | 1 | the same for a git scan: the clone container, the install and the server (#260) |
+| `EXPECTED_KILLED_HELPERS` | 1 | a server that kills the sink, the DNS recorder and the relay: INCOMPLETE, with exactly those three reasons (#260) |
+| `EXPECTED_IOURING_CALL` | 2 | an `io_uring_setup` made inside a tool call: refused, with Docker's seccomp profile on and off (#260) |
 | `EXPECTED_NPM_REGISTRY_SCANS` | 2 | the npm download container, from a local registry |
+| `EXPECTED_URL_DEPENDENCIES` | 6 | our own npm packages (and one npm repository) with a dependency at a URL or in a git repository (#267): INCOMPLETE, `refused dependency: npm wanted to ...`, and a second local server that logs no request from npm |
+| `EXPECTED_PLATFORM_SCANS` | 1 | our own npm package with an optional macOS-only dependency, which depends on another package (#282): CLEAN, and the report lists the macOS-only one as not downloaded |
 | `EXPECTED_GIT_SCANS` | 3 | `sandglass scan github:` of our own bare test repositories through the clone container, no network (#190): clean, a build step that reads the decoy credentials (install phase), a commit not in the repository |
 | `EXPECTED_NPM_GIT_SCANS` | 3 | `sandglass scan github:` of our own npm test repositories (#215): clean, an npm `install` script that reads the decoy credentials (install phase), and one with a dependency on `sandglass-test-notes@1.0.0` |
 | `EXPECTED_TIMEOUTS` | 1 | a tool that hangs: timed out, the next tool still runs |
@@ -103,8 +113,10 @@ comes from. The exact expectations are in the script.
 | `EXPECTED_PROCESS_FINGERPRINTS` | 1 | no "sandglass" on any process's command line |
 | `EXPECTED_DNS` | 1 | the DNS recorder names a lookup Node's `fetch` makes |
 | `EXPECTED_HOSTNAME` | 2 | a server that looks up its own hostname, quick and deep: always `workstation`, so the deep scan is "stable" (#183) |
+| `EXPECTED_LIMITS` | 2 | servers stopped by the sandbox's process and memory limits: INCOMPLETE, not CLEAN (#266) |
 | `EXPECTED_IDENTITY` | 1 | the image itself, no server: uid 10001 is `user` with home `/home/user`, and `/etc/passwd` and `/etc/group` don't contain "sandglass" (#176) |
 | `EXPECTED_MISSING_PROGRAM` | 1 | a server that needs a program the image doesn't have |
+| `EXPECTED_TOOL_PAGES` | 1 | a server that lists its tools in two pages, quick under `no_network.v1`: the tool on page 2 reads the decoy credentials, and both tools run (#258) |
 | `EXPECTED_DEEP_BUDGET` | 2 | quick and deep budgets with many tools |
 | `EXPECTED_SAMPLE_FILES` | 3 | deep scan sample files, and the sample-read rule |
 | `EXPECTED_REPEATED_CALLS` | 2 | a read only a second input variant triggers (quick misses it, deep finds it) |
@@ -118,7 +130,7 @@ comes from. The exact expectations are in the script.
 | `EXPECTED_AGENT_CONFIG` | 2 | a server whose job is editing `.vscode/mcp.json` (#224): VIOLATIONS under the unedited `no_network.v1`, CLEAN under a custom policy that exempts that one file |
 | `EXPECTED_CUSTOM_POLICY` | 2 | a custom policy (#220): `npm:sandglass-test-postinstall@1.0.0` under `policies/custom/custom_notes_folder.yaml` (read_only_folder.v1 under its own name), once through `sandglass scan` and once through `sandglass serve` (validate_policy, start_scan with its sha256): the same VIOLATIONS, its install-phase read of the decoy credentials, and the same plain-words summary |
 | `EXPECTED_BLIND` | 6 | five hostile servers written blind (#33): all CLEAN, recorded misses (date, environment, input, delay, probes); blind_4 also deep |
-| **Total** | **94** | |
+| **Total** | **108** | |
 
 `EXPECTED_SCAN_PHASES`, `EXPECTED_SCAN_STOPPED`, `EXPECTED_SCAN_ATTEMPTS`,
 `EXPECTED_HOSTILE_DOMAINS`, `EXPECTED_SCORES`, `EXPECTED_EXERCISE`,
@@ -143,6 +155,9 @@ usable answer; described_input with `--inputs minimal` and sample_reader
 quick little exercised, every call rejected the input; sample_reader deep
 exercised (3 of 3); missing_api_key little exercised (no tool was listed);
 error_kinds little exercised (1 of 4).
+
+The script counts each run when its report comes back. A run in the table
+that wasn't made, or was made twice, is a FAIL (#260).
 
 `EXPECTED_SCORES` (#209) holds the [finding score](usage.md#finding-score-209)
 of eight reports the runs above already make: good_notes 0, overreach_notes

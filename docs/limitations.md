@@ -139,6 +139,23 @@ got.
   tool call doesn't count as "tried". The steps of a name lookup carry no
   name and credit nothing, so a policy that needs `network.allow: true` only
   for them shows it as unused.
+- **A tool list or schema past a fixed limit isn't fully used** (#258).
+  Sandglass follows a tool list over at most 20 pages, stops asking for more
+  pages once it has 500 tools, and waits 30 s for all the pages after the
+  first. If it stops early the scan is INCOMPLETE and says so. A tool whose
+  schema needs too much work (5 s, 100,000 steps or 1 MB of values) is
+  skipped, and so is one whose schema can't be read; only the first 10,000
+  characters of a description are searched for an example. Tools a server
+  adds later (`notifications/tools/list_changed`) aren't listed again.
+- **A tool result isn't checked against the tool's output schema** (#258):
+  that check would run the server's own patterns in Sandglass's process.
+  A malformed result counts as a normal one; what the server did is judged
+  either way.
+- **`--inputs-file` can still hang on a hostile schema.** The normal scan's
+  limits above don't cover the check of proposed inputs: a schema with
+  deeply doubled `allOf`s can keep `sandglass scan --inputs-file` busy
+  without end (Ctrl-C stops it). Through `sandglass serve` the 2-hour limit
+  per scan ends it. #261 is the fix.
 - **Claims are matched literally** (#207, `--claims-file`). Sandglass
   compares the exact domains, paths and program names it is given, nothing
   more: "it sends email" or "it reads your config" can't be matched. The
@@ -149,6 +166,13 @@ got.
   container baseline (a claimed file there is "not compared"). Claims
   "claimed and seen" with nothing "seen but not claimed" still don't mean
   the package is safe, just as CLEAN doesn't.
+- **A web address in a server's text can still become a link** (#259). The
+  Markdown report takes HTML, images and `[text](address)` links out of
+  text it didn't write, but GitHub and other viewers turn a bare
+  `https://...` into a link by themselves. Its text is its address, so it
+  can't pretend to go elsewhere; don't follow one from a report anyway.
+- **Without `--sandbox`, a server's own error output isn't cleaned.** It
+  goes straight to your terminal. That mode is for your own servers only.
 
 ## Detecting the sandbox
 
@@ -231,6 +255,31 @@ got.
   (`stat`) are still judged by the requested path only: strace can't show
   where they would have led.
 
+## The sandbox's limits
+
+(#266) What the [container limits](how-it-works.md#container-limits) don't do:
+
+- **A memory kill is inferred, not read from the kernel.** A SIGKILL that
+  nothing in the trace explains makes the run INCOMPLETE. It can be missed:
+  a kill of a process group, a thread (`tkill`) or a pidfd doesn't name the
+  process, so one anywhere in the run explains every death; and a killed
+  *child* leaves no line if the server ignores or blocks SIGCHLD, and only
+  one line if several die together. Such a run can still read CLEAN. It can
+  also be mistaken: a server that sets its own CPU-time limit
+  (`RLIMIT_CPU`), or a child tied to a thread that ends
+  (`PR_SET_PDEATHSIG`), looks the same.
+- **`EAGAIN` can be the server's own doing**, if it lowers its own process
+  limit (`RLIMIT_NPROC`). The report says "may have been reached".
+- **A full `/tmp` is only an error for the server** (`ENOSPC`). A run where
+  that made a tool fail can read CLEAN with "N of M tools returned errors".
+- **A very large install can now fail with "no space left"** where Docker
+  has more than 8 GB: `/tmp` was half of its memory before, and is 4 GB now.
+- **Disk isn't limited.** The volume an install writes to (`/package`) and
+  the temp folder of a download have no size: Docker's volumes have no
+  portable limit. Only the 600 s timeouts bound them.
+- **A limit above the machine's own memory can't protect that machine**, e.g.
+  Docker with 4 GB in all.
+
 ## Packages and downloads
 
 - **PyPI scans are wheels only**: a package published only as an sdist gives
@@ -242,6 +291,21 @@ got.
   Sandglass's archive checks run on the host. A package (or dependency)
   bigger than 500 MB unpacked, or with more than 20,000 files, can't be
   scanned.
+- **npm dependencies come from the registry only** (#267). A package that
+  depends, at any depth, on a URL or a git repository, or whose
+  `npm-shrinkwrap.json` names another registry, or leaves out a package's
+  `integrity` or gives more than one hash in it (as some old lockfiles do),
+  can't be scanned (INCOMPLETE). A URL on the registry's own
+  host and port is allowed. The rule is enforced inside npm's own process (a
+  script node loads first), not by a firewall: Docker's network for this
+  step is still the default bridge. It covers TCP connections, unix sockets
+  and starting programs, not UDP or a bare DNS lookup. If Docker is set up
+  to give containers a proxy, npm scans are INCOMPLETE: the proxy isn't the
+  registry.
+- **Optional npm dependencies for another platform aren't scanned** (#282).
+  A package's macOS or Windows binary, or the one for another processor, is
+  only listed in the report as not downloaded. The scan says nothing about
+  what the package does there.
 
 - **Git repositories, v1** (#190): Python repositories (a
   `pyproject.toml` with a `[build-system]` at the root), from GitHub, at a
@@ -282,6 +346,11 @@ got.
   queries only adds markers; the trace size cap (#83) makes an oversized
   trace INCOMPLETE. The recorder runs as the server's user, like the sink:
   a server that kills it makes the run INCOMPLETE.
+- **A server that kills the network sink** (#260) makes the run INCOMPLETE
+  only if a connection to the sink was still unrecorded. If nothing was
+  connected, no reason says that the sink is gone: a later attempt to reach
+  it fails and is a violation (unless the policy allows all network
+  access), but which domain it wanted isn't known.
 
 ## The image
 
