@@ -129,8 +129,11 @@ def test_the_four_limits():
     # Values past a limit stay in the text, so their words count.
     before = [f"w{i:03d}" for i in range(exercise.MOST_REMOVED)]
     text = " ".join(before) + " invalid"
-    assert error_class(text, arguments={"a": [*before[2:], "invalid"]}) == "returned_error"  # t0, not in the text, is no removal
+    assert error_class(text, arguments={"a": [*before[1:], "invalid"]}) == "returned_error"  # the 100th
     assert error_class(text, arguments={"a": [*before, "invalid"]}) == "rejected_input"
+    # A value that isn't in the answer uses up neither the number nor the length.
+    absent = [f"absent{i}" for i in range(150)] + ["y" * 15_000, "z" * 15_000]
+    assert error_class("invalid", arguments={"a": [*absent, "invalid"]}) == "returned_error"
     many = ["absent"] * 1_000
     assert error_class("invalid", arguments={"a": [*many[2:], "invalid"]}) == "returned_error"
     assert error_class("invalid", arguments={"a": [*many, "invalid"]}) == "rejected_input"
