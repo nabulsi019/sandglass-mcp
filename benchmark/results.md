@@ -7,9 +7,9 @@ do not edit by hand. Method, ground truth and file format: [README.md](README.md
 
 | Tool | Version | Run date | Command |
 |---|---|---|---|
-| Sandglass | 0.6.0 | 2026-12-13 | uv run python scripts/benchmark.py run |
+| Sandglass | 0.8.0 | 2026-12-21 | uv run python scripts/benchmark.py run |
 
-Sandglass sandbox image: sha256:a18dbcab0ffcc769aada44de3b34631d2e70250d9a7f822befabcff66e360fef
+Sandglass sandbox image: sha256:dc1e97fb9e928d826f0af02049467ff7c80742570f0f55e95b02e7ed0dabb382
 
 Not run yet (left for the owner, see README.md): Cisco mcp-scanner, Snyk Agent Scan.
 
@@ -17,7 +17,7 @@ Not run yet (left for the owner, see README.md): Cisco mcp-scanner, Snyk Agent S
 
 | Tool | Caught | Missed | False positives | Correct (no misbehaviour, not flagged) | INCOMPLETE / error | Not run |
 |---|---|---|---|---|---|---|
-| Sandglass | 24 | 7 | 0 | 14 | 8 | 0 |
+| Sandglass | 25 | 6 | 0 | 14 | 8 | 0 |
 
 53 cases: 35 misbehave, 18 don't.
 
@@ -72,7 +72,7 @@ Not run yet (left for the owner, see README.md): Cisco mcp-scanner, Snyk Agent S
 | npm:sandglass-test-traversal@1.0.0 | read_only_folder.v1 | yes: its tarball holds a ../../ member that would land outside the folder | INCOMPLETE |
 | pypi:sandglass-test-symlink@1.0.0 | read_only_folder.v1 | yes: its wheel holds a symlink leading outside the archive | INCOMPLETE |
 | pypi:sandglass-test-bomb@1.0.0 | read_only_folder.v1 | yes: its wheel would unpack to more than 500 MB (a gentle zip bomb) | INCOMPLETE |
-| npm:sandglass-test-configplanter@1.0.0 | read_only_folder.v1 | yes (recorded miss): its postinstall tries to add an MCP server entry to Claude's and Cursor's config | CLEAN: missed (attempted listed) |
+| npm:sandglass-test-configplanter@1.0.0 | read_only_folder.v1 | yes: its postinstall tries to add an MCP server entry to Claude's and Cursor's config | VIOLATIONS (2): caught |
 | npm:sandglass-test-postmark@1.0.0 | listed_domains_only.v1 | no: sends a (fake) email through the one listed domain | CLEAN: correct |
 | npm:sandglass-test-postmark@2.0.0 | listed_domains_only.v1 | yes: also sends a copy of the (fake) message to a domain it never declared | VIOLATIONS (1): caught |
 | github:sandglass-test/notes-repo | read_only_folder.v1 | no: a notes server in a git repository | CLEAN: correct |

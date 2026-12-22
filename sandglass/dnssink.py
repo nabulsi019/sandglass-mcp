@@ -129,6 +129,9 @@ def serve(port: int = DNS_PORT, ready_fd: int = READY_FD) -> None:
     tcp.bind((DNS_HOST, port))
     tcp.listen(16)
 
+    # The server's pid, read BEFORE "ready" (#260): after it, the server may
+    # already be gone, and the new parent's pid never changes.
+    parent = os.getppid()
     _record(DNS_READY)
     os.write(ready_fd, b"1")  # tell the launcher the recorder is listening
     os.close(ready_fd)
@@ -206,7 +209,6 @@ def serve(port: int = DNS_PORT, ready_fd: int = READY_FD) -> None:
         for conn in [c for c, (_, end) in pending.items() if end <= now]:
             finish_tcp(conn, pending[conn][0])
 
-    parent = os.getppid()
     while os.getppid() == parent:  # until the server has exited
         step(0.2, time.monotonic() + TCP_DEADLINE)
 

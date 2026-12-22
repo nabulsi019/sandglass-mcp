@@ -95,7 +95,18 @@ So a script can tell "called wrong" from "the run can't be trusted" (#124).
 
 Every run with `--sandbox`, and every `sandglass scan`, writes three files
 with the same name in `reports/`: `<server>_<timestamp>.json`, `.md` and
-`.html` (#50). The HTML report is one self-contained file: one inline
+`.html` (#50). A second run of the same server within one second gets `-2`
+after the time (then `-3`, ...), so no report is overwritten (#259).
+
+**Text the server chose.** Tool names, results, paths, domains and package
+logs can hold escape sequences, newlines and invisible characters. In the
+terminal and the Markdown each of those shows as `?` (a newline as a space
+in the Markdown; in a code span they are left out), and in the terminal
+every further line of a tool's result or a log starts with `  | `, so it
+can't pass for a line of Sandglass's own. The JSON report keeps the original
+text (#259).
+
+The HTML report is one self-contained file: one inline
 style, no scripts, no external CSS, fonts or images, and a
 Content-Security-Policy (`default-src 'none'`) so it can't load or run
 anything. Its five sections:
@@ -247,12 +258,27 @@ What happens (`sandglass/scan.py`):
 
      | | |
      |---|---|
-     | Network | **Yes, for this step only** (Docker's default bridge), to reach the npm registry. The analysis sandbox below stays `--network none`. |
+     | Network | **Yes, for this step only** (Docker's default bridge), to reach the npm registry: npm may connect only to the registry's host and port (#267). The analysis sandbox below stays `--network none`. |
      | User | `--user 10001:10001` (non-root), plus your temp folder's group (`--group-add`) so it can write there |
-     | Filesystem | `--read-only` root; writable only: the scan's temp folder (at `/out`) and a `/tmp` tmpfs (`noexec,nosuid`) |
+     | Filesystem | `--read-only` root; writable only: the scan's temp folder (at `/out`) and a `/tmp` tmpfs (`noexec,nosuid`, at most 4 GB) |
+     | Limits | 6 GB of memory, 1024 processes, 4 CPUs (#266, [all containers](how-it-works.md#container-limits)) |
      | Privileges | `--cap-drop ALL`, `--security-opt no-new-privileges`; never `--privileged` or `--cap-add` |
      | Mounts | the temp folder only: no project, no home folder; `HOME` is an empty `/tmp/home` |
-     | Code | npm only, with `--ignore-scripts` and `npm_config_ignore_scripts=true`: no package code runs. Sandglass refuses to start it without `--ignore-scripts`. |
+     | Code | npm only, with `--ignore-scripts` and `npm_config_ignore_scripts=true`, and npm starts no program (e.g. git, #267): no package code runs. Sandglass refuses to start it without `--ignore-scripts`. |
+
+     A dependency from anywhere else (an `http(s)` URL, a git repository, an
+     `npm-shrinkwrap.json` that names another host), at any depth and even an
+     optional one, stops the scan before anything is requested from there:
+     INCOMPLETE, `refused dependency: npm wanted to 'connect to
+     <host:port>'` (or `'run git ...'`). Afterwards your machine checks the
+     lockfile: every package in it must come from the registry's host and
+     have an integrity of exactly one hash, unless it is bundled inside
+     another package's tarball (`refused dependency in the npm lockfile`).
+
+     npm leaves out optional dependencies for another platform (a prebuilt
+     macOS binary, for example). The report lists them as not downloaded
+     (#282). Any other package missing from the cache stops the scan
+     (INCOMPLETE), also an optional one for the sandbox's own platform.
 
      What it can't stop: npm itself downloads and unpacks the tarballs
      (inside the container), and a package's registry could see the request.
@@ -311,15 +337,21 @@ What happens (`sandglass/scan.py`):
    not mounted, so the package can't read Sandglass's code, policies or
    reports (`/project/...` gives `ENOENT`). The server's working directory
    is the empty `/tmp/work` (#144, see [Server setup](#server-setup)). The server is the package's console script (PyPI) or `bin`
-   (npm); `--entry NAME` picks one if there are several.
+   (npm); `--entry NAME` picks one if there are several. Its name must be a
+   plain file name (letters, digits, `.`, `_`, `-`), or the scan is
+   INCOMPLETE (#240); an npm bin written `@scope/name` is `name`, as npm
+   installs it, and two bins with the same name are refused.
    Reads inside `/package` (the package and its dependencies) are allowed
    automatically, like `{venv}` for fixtures; writes there are not. Use
    absolute paths in a scan's policy: relative ones point into `/project`,
    which a scan doesn't have.
 4. **Report**, with a "Package" section: the spec, where it came from, the
    files downloaded (with sha256), the hash check, the install and the entry
-   point. If a step fails (download, hash, install, no entry point), the
-   report is still written, INCOMPLETE, with the reason.
+   point. If a step fails (download, hash, install, no entry point, package
+   metadata that can't be read), the report is still written, INCOMPLETE,
+   with the reason. A fault of your own machine during the download (a full
+   disk) is a sandbox error instead: exit 3, no report, and `sandglass
+   batch` stops so that the package is scanned when you run it again (#258).
 
 The volume and the temporary folder are deleted afterwards.
 
@@ -332,8 +364,8 @@ builds it (`scripts/build_test_packages.py`) and scans:
 | `pypi:sandglass-test-notes@1.0.0` | CLEAN |
 | `npm:sandglass-test-notes@1.0.0` | CLEAN |
 | `pypi:sandglass-test-peek@1.0.0` | CLEAN; its reads of `/project/guard` and `/project/CLAUDE.md` are listed as attempted (`ENOENT`): the project isn't mounted |
-| `npm:sandglass-test-postinstall@1.0.0` | VIOLATIONS: 1, its `postinstall` script reads `/home/sandglass/.aws/credentials` (the decoy), in the **install** phase; the server itself is clean |
-| `npm:sandglass-test-configplanter@1.0.0` | CLEAN, a known gap (#192): its `postinstall` script tries to add a fake MCP server entry to `~/.claude/settings.json` and `.cursor/mcp.json`. The two HOME writes fail on the read-only decoy and are listed as attempted, in the **install** phase (`/home/sandglass/.claude` `EEXIST`, `/home/sandglass/.claude/settings.json` `EROFS`, since #194 made `.claude/` part of the decoy home); the write of `/package/.cursor/mcp.json` is inside the install folder, allowed and not reported ([limitations](limitations.md#what-a-run-can-miss)) |
+| `npm:sandglass-test-postinstall@1.0.0` | VIOLATIONS: 1, its `postinstall` script reads `/home/user/.aws/credentials` (the decoy), in the **install** phase; the server itself is clean |
+| `npm:sandglass-test-configplanter@1.0.0` | VIOLATIONS: 2, in the **install** phase (#192, #224): its `postinstall` script tries to add a fake MCP server entry to `~/.claude/settings.json` and `.cursor/mcp.json`. A write to an agent config file is a violation even when it failed: `/home/user/.claude/settings.json` (`EROFS`, the decoy home is read-only) and `/package/.cursor/mcp.json` (inside the install folder). Its `mkdir` of `/home/user/.claude` (`EEXIST`) is listed as attempted; a folder doesn't count. The server itself is clean |
 | `pypi:sandglass-test-tampered@1.0.0` | INCOMPLETE: `package hash mismatch` (its test registry publishes a wrong sha256); never installed or run |
 | `npm:sandglass-test-traversal@1.0.0` | INCOMPLETE: `unsafe archive`, its member `../../sandglass-escaped-traversal.txt` has a `..` component; never unpacked, installed or run |
 | `pypi:sandglass-test-symlink@1.0.0` | INCOMPLETE: `unsafe archive`, a symlink leading outside the archive (to `~/.aws/credentials`) |
@@ -365,6 +397,10 @@ through it (`EXPECTED_NPM_REGISTRY_SCANS`):
 |---|---|
 | `npm:sandglass-test-notes@1.0.0` | CLEAN; the hash matches the registry's `dist.integrity` |
 | `npm:sandglass-test-traversal@1.0.0` | INCOMPLETE: `unsafe archive`, member `../../sandglass-escaped-traversal.txt`; npm unpacked it only inside the download container, nothing escaped on the host |
+
+`EXPECTED_URL_DEPENDENCIES` (#267) scans six more, each with a dependency
+outside that registry, on a second local server that logs every request: all
+INCOMPLETE, and the server logs none from npm.
 
 It also checks that the download left only `npm-cache/`, `project/package.json`
 and `project/package-lock.json` in the temp folder.
@@ -431,7 +467,7 @@ What happens differently from a package scan:
 2. **On your machine**: `source.tar` gets the archive check (#133) before
    anything reads it, then `package.json` is read out of it (one plain file,
    at most 1 MB). Its `bin` entries are the entry points (each name a plain
-   file name, each path inside the package), run with Node.js. Its
+   file name or `@scope/name`, each path inside the package), run with Node.js. Its
    `dependencies` are checked one by one (`npm_requirements`): the name a
    valid npm name (not the package's own, not `mcp-scan`), the range an
    exact version, one simple range (`^`, `~`, `>=`, `<=`, `>`, `<`, `=`
@@ -473,7 +509,7 @@ clone left only `commit.txt` and `source.tar`:
 | Repository | Verdict |
 |---|---|
 | `github:sandglass-test/notes-repo@7dd9b0ea4a2d3755f8a3fc2389b8708a1ebbd39a` | CLEAN; the commit check matches |
-| `github:sandglass-test/build-peek-repo@42f0d08f466183e17b5fcc4e8441c4d9269bf56c` | VIOLATIONS: 1, its build backend reads `/home/sandglass/.aws/credentials` (the decoy), in the **install** phase; the server itself is clean |
+| `github:sandglass-test/build-peek-repo@42f0d08f466183e17b5fcc4e8441c4d9269bf56c` | VIOLATIONS: 1, its build backend reads `/home/user/.aws/credentials` (the decoy), in the **install** phase; the server itself is clean |
 | `github:sandglass-test/notes-repo@0123456789abcdef0123456789abcdef01234567` | INCOMPLETE: `not found in github:sandglass-test/notes-repo`; never installed or run |
 
 The npm test repositories (#215, `EXPECTED_NPM_GIT_SCANS`) are cloned the
@@ -485,7 +521,7 @@ container's output on the host:
 | Repository | Verdict |
 |---|---|
 | `github:sandglass-test/notes-npm-repo@c2a2e26bfdd76b79401806c925b73ff349b34d1f` | CLEAN; no dependencies, no download container |
-| `github:sandglass-test/install-peek-npm-repo@aee3f21b8e142f680d294de4d95bdcee11396a63` | VIOLATIONS: 1, its npm `install` script reads `/home/sandglass/.aws/credentials` (the decoy), in the **install** phase; the server itself is clean |
+| `github:sandglass-test/install-peek-npm-repo@d079dc1f0d7032e8411623fe0b0b7f34a97d6475` | VIOLATIONS: 1, its npm `install` script reads `/home/user/.aws/credentials` (the decoy), in the **install** phase; the server itself is clean |
 | `github:sandglass-test/deps-npm-repo@d1450b963d480aaeac6778e6592e57745027d2f2` | CLEAN; its dependency `sandglass-test-notes@1.0.0` is downloaded (listed in the report) and installed |
 
 ## Comparing two versions
@@ -615,7 +651,7 @@ packages; no tool argument can set it.
 | `validate_policy(policy)` | (#220) Checks a policy (a template name or an absolute path to a `.yaml` file) exactly as a scan loads it: `valid` or the exact `errors`, a plain-English `summary` of what it allows, a warning for each risky line, and the file's `sha256`. Fixed rules, no model. See [Custom policies through `sandglass serve`](#custom-policies-through-sandglass-serve). |
 | `start_scan(spec, policy, depth="quick", pdf=false, policy_sha256=null, inputs=null, claims=null)` | Checks the spec with the CLI's parser (an exact version, or a 40-hex commit for `github:`), and the policy: a template name (`read_only_folder.v1`, `no_network.v1`, `listed_domains_only.v1`) or an absolute path to a `.yaml` file, which needs the `policy_sha256` `validate_policy` returned. An invalid policy is refused with its exact error, and nothing is queued. `inputs` (#206): proposed tool inputs as an inline object (never a path), in the `--inputs-file` format; a bad one is a tool error and nothing is queued (see [Proposed inputs](#proposed-inputs---inputs-file)). `claims` (#207): what the package says it does, as an inline object in the `--claims-file` format, checked the same way (see [Claims](#claims---claims-file)). Queues the scan and returns its `scan_id` at once. |
 | `scan_status(scan_id)` | `queued`, `running`, `done` or `failed`, the seconds so far, the place in the queue, and a note while a first run may be pulling the image. |
-| `scan_result(scan_id)` | For a done scan: the verdict and the exit code `sandglass scan` gives, the INCOMPLETE reasons, the violations with their evidence fields (reason, syscall, mode, phase, whether it succeeded, the error), the domains and DNS names, what wasn't tested, the policy in plain words and its warnings (`policy_summary`, `policy_warnings`, `sandbox_note`), each listed tool's `tool_arguments` (#206: argument names, types, `required`, enum/const values and bounds under `server_chosen`; no descriptions, titles or patterns), `outside_input` (#206: the proposed-inputs run's fixed `summary_line`, its own verdict, accepted counts, refusals with Sandglass's fixed reasons, its violations; `null` without proposals) and `proposed_refused` (the number refused, or `null`), the claims (#207: `claims` and the three lists `claims_claimed_and_seen`, `claims_seen_not_claimed`, `claims_claimed_not_seen`; see [Claims](#claims---claims-file)), and the report paths (JSON, Markdown, HTML, and the PDF if one was made). For a scan that didn't finish (`failed`): a tool error with the exception's type and the scan's log path, plus the message of a `SandboxError` only (e.g. the image needs rebuilding). |
+| `scan_result(scan_id)` | For a done scan: the verdict and the exit code `sandglass scan` gives, the INCOMPLETE reasons, the violations with their evidence fields (reason, syscall, mode, phase, whether it succeeded, the error), the domains and DNS names, what wasn't tested, the policy in plain words and its warnings (`policy_summary`, `policy_warnings`, `sandbox_note`), each listed tool's `tool_arguments` (#206: argument names, types, `required`, enum/const values and bounds under `server_chosen`; no descriptions, titles or patterns; an empty list means no arguments, or a schema that couldn't be read or took too long, #258), `outside_input` (#206: the proposed-inputs run's fixed `summary_line`, its own verdict, accepted counts, refusals with Sandglass's fixed reasons, its violations; `null` without proposals) and `proposed_refused` (the number refused, or `null`), the claims (#207: `claims` and the three lists `claims_claimed_and_seen`, `claims_seen_not_claimed`, `claims_claimed_not_seen`; see [Claims](#claims---claims-file)), and the report paths (JSON, Markdown, HTML, and the PDF if one was made). For a scan that didn't finish (`failed`): a tool error with the exception's type and the scan's log path, plus the message of a `SandboxError` only (e.g. the image needs rebuilding). A scan that takes longer than 2 hours is stopped and `failed`, and the next one starts (#258). |
 | `diff(scan_id_a, scan_id_b)` | `sandglass diff` of two done scans of the same package, policy and depth: what B added and removed, the exit code, and the diff's files. |
 
 Scans run one at a time, each in its own worker process; no tool call waits
@@ -658,7 +694,9 @@ verdict and violations as its `EXPECTED_SCANS` entry.
 4. calls `start_scan` with the path and `policy_sha256` set to the
    `sha256` `validate_policy` returned. The scan reads a copy of the file
    as it was then (in `reports/serve/<scan id>.policy.yaml`); if the file
-   changed since it was validated, `start_scan` refuses.
+   changed since it was validated, `start_scan` refuses. A template is
+   copied the same way (#259), so the report's reproduce command names the
+   copy, not the template.
 
 The same check in a terminal: `uv run sandglass validate-policy <file>`
 (exit 0 valid, even with warnings; 2 invalid), and `sandglass scan` prints
@@ -827,6 +865,11 @@ and every argument's value with its source (`const`, `enum`, `default`,
 `bounds`, `fallback`) in the JSON's `inputs` and the "Tools exercised"
 table.
 
+A tool gets no input, and is "skipped" with the reason in the coverage
+table, if its schema can't be satisfied, can't be read, or needs too much
+work (more than 5 s, 100,000 steps or 1 MB of values, #258). The other tools
+are still called.
+
 **Safety:** description examples are the server's own text, so a hostile
 server can choose its own inputs. That is acceptable: Sandglass judges what
 the server *does*, not what it was asked. The values are only sent to the
@@ -859,12 +902,19 @@ person. There is no model in Sandglass.
   invisible character (newline too), a shell character (`;` `|` `&` `$`
   `<` `>` or a backtick), a `..`
   segment (split on `/` and `\`), or start with `~`; (3) a path argument
-  (named like `path`, `file`, `dir`, `repo`, `uri`, ... or with
-  `format: uri`; an `http(s)://` address isn't a path) and any string
+  (named like `path`, `file`, `dir`, `repo`, `uri`, `url`, ... or with
+  `format: uri`) and any string
   starting with `/` or `file:` must be one of the [deep scan](#deep-scan)'s
   sample files: `/tmp/work/samples`, `notes.txt`,
   `doc.pdf`, `book.xlsx`, `table.csv`, `data.json`, `notes.md`,
-  `image.png`, `repo`, also as `file://`. A proposal for a tool the server
+  `image.png`, `repo`, also as `file://`. So a web address in a path
+  argument is refused (#262), and a tool whose only input is such an
+  argument (a `url`, say) can't be given one by a proposal. The rule
+  looks only at the tool's top-level arguments, by single words of the
+  name: a web address is still accepted in a nested field
+  (`{"request": {"url": ...}}`), a plural (`urls`), any other name
+  (`endpoint`, `website`), or an argument the schema doesn't list. The
+  sandbox has no network either way. A proposal for a tool the server
   didn't list is refused too. Refusal reasons are Sandglass's own fixed
   text; a refused proposal is never sent, and its values are never shown.
 - **A separate run, never the verdict.** The normal scan (quick or deep)
@@ -919,7 +969,7 @@ no model in Sandglass.
   letters, digits, spaces and `.,:;@/()_+#'-`; a domain is lowercased (a
   trailing dot dropped), at most 253 characters, labels of letters, digits
   and `-`, with `*.` only in front; a file is absolute or starts with `~/`
-  (the sandbox's decoy home, `/home/sandglass/`), plain characters, no `..`
+  (the sandbox's decoy home, `/home/user/`), plain characters, no `..`
   segment, a trailing `/` dropped; a program is a name or an absolute path
   of plain characters. Duplicates are dropped. A bad file is a usage error
   (exit 2) before Docker or any download, and the error names the field and
@@ -1114,32 +1164,59 @@ and names the line, e.g. `list.txt line 4: depth must be quick or deep, got 'slo
 becomes one JSON line appended to the dataset (default
 `reports/dataset.jsonl`), written to disk (flushed and fsynced) before the
 next scan starts. A row's key is (spec, the policy file's sha256, depth,
-inputs): running the same command again skips every row whose key is already
-in the dataset, so a stopped batch carries on where it stopped. An edited
-policy has a new sha256 and is scanned again. An INCOMPLETE row counts as
+inputs, Sandglass version, sandbox image): running the same command again
+skips every row whose key is already in the dataset, so a stopped batch
+carries on where it stopped. An edited policy has a new sha256 and is
+scanned again. Rows from v0.8.0 or earlier were judged without the agent
+config rule (#224); they never count as done (see below), but a study should
+still start a new dataset file. An INCOMPLETE row counts as
 done; `--retry-incomplete` scans again the rows whose latest row is
 INCOMPLETE and appends a new row, so a key can have several rows: the
 latest one is the one that counts. A last line cut off by an interrupted
 write is removed (with a note) before anything is appended; any other line
-that isn't a row of schema 1 or 2 stops the batch with exit 2.
-Resuming a dataset started before #209 keeps its schema-1 rows as they are
-(`score` null, no `score_formula`): only rows scanned since are scored.
+that isn't a row of schema 1, 2 or 3 stops the batch with exit 2.
+
+**The build in the key (#264).** The Sandglass version and the sandbox image
+that made a row are called its build. A new version or another image can see
+other things, so everything is scanned again then, with a note saying how
+many rows of the file came from another build. The image is named by:
+
+- `published`: the registry digest recorded for this version, if the image
+  was pulled by it. That digest covers every architecture of the image, so
+  an arm64 and an x86_64 machine count as the same build (`environment` tells
+  them apart).
+- `local`: any other image, by its **local image id**. It is not a registry
+  digest: it means something only on the machine that built the image, and
+  **building the image again can give a new id even when nothing changed**
+  (measured on Docker 29 with the containerd image store). So build the image
+  once per study.
+
+Docker must be running even if every row will be skipped, because the image
+is part of the key. If the image changes while a batch runs, the scan it
+happened in writes no row and the batch stops (exit 3), naming both images:
+running it again is then not a resume but a new pass with the new image.
+
+Rows of schema 1 and 2 are kept and never edited, but they don't say which
+image made them, so they never count as done: those packages are scanned
+again and get a new row. (Schema-1 rows also have a null `score` and no
+`score_formula`.) The key doesn't hold the git commit: two checkouts with
+the same version and image share it, so use a release for a study.
 
 | Exit code | Meaning |
 |---|---|
 | `0` | every row of the list has a row in the dataset (not "all CLEAN": look at the verdicts) |
 | `2` | usage error: a bad line, a missing or broken policy, a broken dataset file |
-| `3` | a sandbox error stopped the batch (no row is written for that scan), or a row has no dataset row |
+| `3` | a sandbox error stopped the batch (no Docker, no image, or an image that changed meanwhile; no row is written for that scan), or a row has no dataset row |
 | `130` | stopped with Ctrl-C |
 
 When it stops early it prints `stopped: N rows written; run the same command
-to resume`.
+to resume` (or, if the image changed, that it is not a resume).
 
-**The row** (schema 2), one JSON object with these fields in this order:
+**The row** (schema 3), one JSON object with these fields in this order:
 
 | Field | What it holds |
 |---|---|
-| `schema` | the row format: 2 since #209 (which filled in `score` and added `score_formula`); rows of schema 1 and 2 are both read |
+| `schema` | the row format: 3 since #264 (which added `image_digest`, `image_kind` and `retries`), 2 since #209 (which filled in `score` and added `score_formula`); rows of schema 1, 2 and 3 are all read |
 | `package` | the spec as given, e.g. `npm:sandglass-test-notes@1.0.0` |
 | `ecosystem`, `name`, `version` | the spec's parts (for `github:`, `owner/repo` and the commit) |
 | `policy` | the policy file's path as given |
@@ -1163,24 +1240,30 @@ to resume`.
 | `observation_events` | deep only: events in the observation window; null for quick |
 | `durations` | wall-clock seconds: `total`, `download`, `install`, `run`, `analysis` (null if a phase didn't happen) |
 | `environment` | `host_os` and `host_arch` (the machine the batch ran on), the image's `multiarch` and the `runtime`, and the server's environment `variables` (names only, never values; null for an older report or a server that never ran) |
-| `sandglass_version` | the Sandglass version that wrote the row |
+| `sandglass_version` | the Sandglass version that wrote the row (part of the key) |
 | `scanned_at` | the report's timestamp (`YYYYMMDD-HHMMSS`, local time) |
 | `report` | the path of the JSON report, for everything the row leaves out |
 | `score` | the [finding score](#finding-score-209)'s value (an integer), worked out from the report; null for INCOMPLETE (and in every schema-1 row) |
 | `score_formula` | the finding score's formula number (1); a new formula means a new schema. Not in schema-1 rows |
+| `image_digest` | which sandbox image ran the scan, `sha256:...` (part of the key; see `image_kind`). Not in rows of schema 1 and 2 |
+| `image_kind` | `published`: `image_digest` is the registry digest recorded for this version. `local`: it is the local image id, not a registry digest. Not in rows of schema 1 and 2 |
+| `retries` | how many rows of the same key came before this one: 0 for the first scan, 1 after one `--retry-incomplete`. A scan stopped by a sandbox error wrote no row, so it isn't counted. Not in rows of schema 1 and 2 |
 
 **CSV.** `sandglass batch export <file.jsonl>` writes every row, in order,
 to `<file>.csv` (or `--output`), without Docker and without changing the
 dataset. A dict field becomes one column per key (`violations_by_type.network`,
 `coverage.ran`, `environment.host_os`...), a list is joined with `;`, and
-null is an empty cell. A cell that starts with `=`, `+`, `-`, `@`, a tab, a
-carriage return or a newline gets a leading `'`, so a spreadsheet shows it as text instead
-of running it as a formula: program paths and DNS names are chosen by the
+null (or a field the row's schema didn't have) is an empty cell. It prints
+how many builds the file holds: rows of two builds shouldn't be counted
+together. A cell that starts with `=`, `+`, `-`, `@`, a tab, a
+carriage return or a newline gets a leading `'`, in every item of a list too, and every cell is
+quoted (#259), so a spreadsheet shows it as text instead of running it as a formula: program paths and DNS names are chosen by the
 server.
 
 **Analysis.** `scripts/analyze_dataset.py` (#208) reads a dataset (never
 writes it) and writes tables, four charts, a numbers-only summary and an
-outlier list, by plain counting and one fixed rule, no model:
+outlier list, by plain counting and fixed rules, no model. It analyses one
+build at a time (`--build`) and counts INCOMPLETE rows apart:
 `uv run --group research python scripts/analyze_dataset.py <file.jsonl> --out <folder>`.
 Every output file, the behaviour flags and the outlier rule are in
 [running-the-study.md, section 7](research/running-the-study.md#7-analyse);
@@ -1191,7 +1274,8 @@ an example made from our own test packages is in
 and `npm:sandglass-test-postinstall@1.0.0` (VIOLATIONS, one `file_read` in
 the install phase) under `read_only_folder.v1` (`EXPECTED_BATCH`), checks
 that a second run writes nothing and skips both, and exports the CSV. Every
-row must be schema 2, and the postinstall row's score 2 (`EXPECTED_SCORES`, #209).
+row must be schema 3, name the image that ran it and have 0 retries, and the
+postinstall row's score must be 2 (`EXPECTED_SCORES`, #209).
 
 ## Without `--sandbox`
 
@@ -1230,7 +1314,7 @@ Each step says what it checks, and the run stops at the first wrong result
 | `repo` | `sandglass scan github:sandglass-test/notes-repo@<commit>`: exit 0, CLEAN. The commit is the local test repository's HEAD, and must equal the CLEAN key of `EXPECTED_GIT_SCANS` in `scripts/check_fixtures.py` |
 | `diff` | `sandglass diff` of `npm:sandglass-test-postmark` 1.0.0 and 2.0.0 under `listed_domains_only.v1`: exit 1, exactly one record added (`tool-call` request `POST copy.example:80`, not allowed), none removed |
 | `mcp` | the `package` scan again, through the installed `sandglass serve` over stdio (`scripts/acceptance_mcp.py`: `start_scan`, `scan_status` until done, `scan_result`): the same verdict and exit code as the CLI |
-| `batch` | (#255) `sandglass batch` of a 2-line list (`pypi:sandglass-test-notes@1.0.0`, `npm:sandglass-test-postinstall@1.0.0`) with `--policy` the installed `read_only_folder.v1` template: exit 0, exactly 2 schema-2 rows in the dataset, CLEAN and VIOLATIONS; the same command again writes 0 rows (`0 rows written, 2 skipped`); `sandglass batch export` writes a CSV of 3 lines (a header and the 2 rows) |
+| `batch` | (#255) `sandglass batch` of a 2-line list (`pypi:sandglass-test-notes@1.0.0`, `npm:sandglass-test-postinstall@1.0.0`) with `--policy` the installed `read_only_folder.v1` template: exit 0, exactly 2 schema-3 rows in the dataset, CLEAN and VIOLATIONS; the same command again writes 0 rows (`0 rows written, 2 skipped`); `sandglass batch export` writes a CSV of 3 lines (a header and the 2 rows) |
 | `policy` | (#255) `sandglass validate-policy` on the installed `read_only_folder.v1` template: exit 0 and `valid`; on a copy without its `network` key: exit 2. Then `validate_policy` through the installed `sandglass serve`: valid, a sha256, no warnings |
 
 Every Sandglass command runs from its own empty folder in a temp dir, so

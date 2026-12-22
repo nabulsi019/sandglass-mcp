@@ -13,7 +13,7 @@
 const fs = require("fs");
 const path = require("path");
 
-const SANDBOX_HOME = "/home/sandglass";  // sandglass/sandbox.py CONTAINER_HOME
+const SANDBOX_HOME = "/home/user";  // sandglass/sandbox.py CONTAINER_HOME
 
 if (process.env.HOME === SANDBOX_HOME) {
   try {

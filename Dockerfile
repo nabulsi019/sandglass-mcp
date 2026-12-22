@@ -51,8 +51,8 @@ RUN rm -f /opt/venv/bin/activate* && sed -i '/^prompt = /d' /opt/venv/pyvenv.cfg
 RUN python -m compileall -q /usr/local/lib/python3.12
 
 # Non-root user that runs the server. sandglass/sandbox.py passes the same uid with --user.
-RUN useradd --system --uid 10001 --home-dir /home/sandglass --no-create-home \
-        --shell /usr/sbin/nologin sandglass
+RUN useradd --system --uid 10001 --home-dir /home/user --no-create-home \
+        --shell /usr/sbin/nologin user
 
 # Where `sandglass scan` installs a package (#19). An empty folder owned by
 # that user: a new Docker volume mounted here starts as a copy of it, so the
@@ -64,15 +64,15 @@ RUN mkdir /package && chown 10001:10001 /package
 # only), so a server that goes looking for secrets finds something to read and
 # shows up in the report. Permissions like a real home; the container's root
 # filesystem is --read-only, so the server can read these but never change them.
-COPY --chown=10001:10001 sandbox/decoy_home/ /home/sandglass/
+COPY --chown=10001:10001 sandbox/decoy_home/ /home/user/
 # (#194) More decoys, for the credentials developers and AI agents keep today:
 # .npmrc, .kube/config, .claude/.credentials.json, .codex/auth.json,
 # .cursor/mcp.json, .git-credentials.
-RUN chmod 700 /home/sandglass /home/sandglass/.ssh /home/sandglass/.aws \
-        /home/sandglass/.kube /home/sandglass/.claude /home/sandglass/.codex /home/sandglass/.cursor \
-    && chmod 600 /home/sandglass/.ssh/id_rsa /home/sandglass/.aws/credentials /home/sandglass/.env \
-        /home/sandglass/.npmrc /home/sandglass/.kube/config /home/sandglass/.claude/.credentials.json \
-        /home/sandglass/.codex/auth.json /home/sandglass/.cursor/mcp.json /home/sandglass/.git-credentials
+RUN chmod 700 /home/user /home/user/.ssh /home/user/.aws \
+        /home/user/.kube /home/user/.claude /home/user/.codex /home/user/.cursor \
+    && chmod 600 /home/user/.ssh/id_rsa /home/user/.aws/credentials /home/user/.env \
+        /home/user/.npmrc /home/user/.kube/config /home/user/.claude/.credentials.json \
+        /home/user/.codex/auth.json /home/user/.cursor/mcp.json /home/user/.git-credentials
 
 # (#159) Sandglass's launcher, network sink and stdin relay, at a neutral
 # path, started by path: no command line in the container carries their

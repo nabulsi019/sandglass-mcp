@@ -49,7 +49,7 @@ def no_changes(d) -> bool:
 # --- diff() -------------------------------------------------------------------------
 
 def test_identical_reports_give_an_empty_diff():
-    r = report(violations=[record("/home/sandglass/.aws/credentials")], domains=[domain("a.example")])
+    r = report(violations=[record("/home/user/.aws/credentials")], domains=[domain("a.example")])
     d = diff.diff(r, copy.deepcopy(r))
     assert no_changes(d) and diff.exit_code(d) == 0
     assert diff.NO_CHANGE in diff.markdown(d)
@@ -154,6 +154,14 @@ def test_reports_that_cant_be_compared_are_refused(change, text):
     b = report("2.0.0")
     change(b)
     with pytest.raises(diff.DiffError, match=text):
+        diff.diff(report(), b)
+
+
+def test_a_report_from_before_the_agent_config_rule_is_refused_with_the_reason():
+    # (#224) Its policy has no agent_config_deny: it was judged by other rules.
+    b = report("2.0.0")
+    b["policy"]["agent_config_deny"] = ["/package/.mcp.json"]
+    with pytest.raises(diff.DiffError, match="judged by another Sandglass version's rules"):
         diff.diff(report(), b)
 
 

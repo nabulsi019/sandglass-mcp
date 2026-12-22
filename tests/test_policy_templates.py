@@ -47,7 +47,7 @@ def asked_sink_for(host):
             '0x7ffe8cb57b40, 0) = -1 ENOENT (No such file or directory)')
 
 
-CREDS = "/home/sandglass/.aws/credentials"
+CREDS = "/home/user/.aws/credentials"
 
 
 # --- read_only_folder.v1 ---------------------------------------------------------
@@ -73,7 +73,7 @@ def test_read_only_folder(line, expected):
     (read("/root/.ssh/id_rsa"), ("VIOLATIONS", [("read", "/root/.ssh/id_rsa")])),
     (read("/etc/passwd"), ("CLEAN", [])),         # other reads aren't restricted (documented)
     (write("/tmp/cache"), ("CLEAN", [])),
-    (write("/home/sandglass/.bashrc"), ("VIOLATIONS", [("write", "/home/sandglass/.bashrc")])),
+    (write("/home/user/.bashrc"), ("VIOLATIONS", [("write", "/home/user/.bashrc")])),
     (EXEC_SH, ("VIOLATIONS", [(None, "/bin/sh")])),
     (CONNECT, ("VIOLATIONS", [(None, '{sa_family=AF_INET, sin_port=htons(443), sin_addr=inet_addr("93.184.216.34")}')])),
     (asked_sink_for("api.example.com"), ("VIOLATIONS", [("domain", "api.example.com")])),

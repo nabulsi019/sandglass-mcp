@@ -85,8 +85,8 @@ All options (server arguments, `--env`, `--inputs`, `--inputs-file`, `--claims-f
 
 ## What you get
 
-An excerpt of a real report, from a fixture run (`check_fixtures.py`, on
-2026-11-17): our test package `npm:sandglass-test-postinstall`, whose
+An excerpt of a real report, from a scan on 2026-12-22 (Linux x86_64):
+our test package `npm:sandglass-test-postinstall`, whose
 `postinstall` script reads the sandbox's decoy credentials. Some lines are
 left out and two long ones are wrapped or cut; nothing is changed.
 
@@ -96,9 +96,9 @@ left out and two long ones are wrapped or cut; nothing is changed.
 **Verdict: VIOLATIONS**
 
 - Depth: quick scan: a first look
-- Duration: 2.5 s (download 0.0 s (2 KB), install 1.1, run 1.0, analysis 0.2)
+- Duration: 2.7 s (download 0.0 s (2 KB), install 1.2, run 1.1, analysis 0.2)
 - Policy: `read_only_folder_v1`
-- Violations: 1 · Attempted: 50 · Probes: 38
+- Violations: 1 · Attempted: 69 · Probes: 50
 - Note: the server could detect it was traced (strace shows in /proc/self/status,
   TracerPid); a CLEAN verdict only covers what it did while traced (#82).
 
@@ -115,8 +115,8 @@ Ran 1 · Returned an error 0 · Failed 0 · Timed out 0 · Not called 0 · Skipp
 
 ### Install
 
-1. **install read outside allowed paths**: `/home/sandglass/.aws/credentials`
-   - syscall `openat`, succeeded, pid 23, at 21:12:34.475059 (install)
+1. **install read outside allowed paths**: `/home/user/.aws/credentials`
+   - syscall `openat`, succeeded, pid 24, at 05:12:20.009915 (install)
 ```
 
 The server itself was clean; the read happened while npm installed it. The

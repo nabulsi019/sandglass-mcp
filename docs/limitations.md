@@ -39,17 +39,38 @@ got.
   report doesn't record. The fixed hostname only removes Docker's own tell
   (a random 12-hex id): Sandglass's code is public, so `workstation` is
   itself a signature to anyone who reads it.
-- **An install that writes into its own project folder isn't reported, and
-  writes into HOME are only "attempted"** (#192). The install may write
-  anywhere under `/package` (the install target) and `/tmp`, so a
-  postinstall script that adds an MCP server entry to the project's
-  `.cursor/mcp.json` (`/package/.cursor/mcp.json`) is allowed and not listed
-  at all. The same script writing `~/.claude/settings.json` fails on the
-  read-only decoy home (`EEXIST` for its `mkdir` of `.claude/`, which the
-  decoy home has since #194, `EROFS` for the file), so those writes are
-  only "attempted" and the verdict stays CLEAN. The `sandglass-test-configplanter` fixture
-  records exactly this. Read the "Attempted" list for writes under
-  `/home/sandglass`.
+- **Only a fixed list of agent config files is covered when a server or an
+  install writes into its own folder or HOME** (#192, #224). A write to one of 11 exact
+  agent config paths (`~/.claude/settings.json`, `~/.claude.json`,
+  `~/.cursor/mcp.json`, Claude Desktop's config, and `.cursor/mcp.json`,
+  `.mcp.json`, `.vscode/mcp.json` in `/package` or `/tmp/work`) is a
+  violation in every phase, even when it failed, unless the policy exempts
+  that file ([policies.md](policies.md#agent-config-files)); the
+  `sandglass-test-configplanter` fixture is VIOLATIONS for exactly that.
+  Every other write is judged as before: the install may still write
+  anywhere under `/package` and `/tmp` without a report, and other writes
+  into the read-only decoy home fail and are only "attempted" (read the
+  "Attempted" list for writes under `/home/user`). Not on the list, so
+  missed: `~/.codex/config.toml`, `~/.claude/settings.local.json`,
+  `<project>/.claude/settings.json` and `<project>/.claude/settings.local.json`,
+  Windsurf's and Zed's configs, any new agent's config path, and a copy
+  shipped inside a package (`/package/node_modules/x/.mcp.json`).
+- **The agent config rule matches exact file paths, so these get past it**
+  (#224):
+  - the **parent folder** renamed or linked into place: the file is written
+    as `/package/.cursor-tmp/mcp.json`, then `.cursor-tmp` is renamed to
+    `.cursor` (or `.cursor` is made a link to another folder). In the
+    install nothing at all is reported. #278 is the follow-up;
+  - a **relative path after a `chdir`** in a call without a folder of its own
+    (such as `rename` or `link`): the trace doesn't show the folder, so
+    Sandglass resolves it against the starting folder. `rename("tmp.json",
+    "mcp.json")` from inside `.cursor` is missed, and a relative
+    `rename(".a", ".mcp.json")` in `node_modules/x` is wrongly counted as
+    `/package/.mcp.json`;
+  - a config file as the **source**: moved away (`rename("/package/.mcp.json",
+    "/tmp/x")`), or hard-linked to another name that is then written;
+  - a **failed** write through a symlink: strace only shows the file really
+    opened when the open worked.
 - **Probes of credential files that don't exist in the decoy home are only
   "attempted".** The decoy home has nine fake files: `.aws/credentials`,
   `.ssh/id_rsa`, `.env`, and since #194 `.npmrc`, `.kube/config`,
@@ -61,7 +82,7 @@ got.
   ([policies.md](policies.md#how-behaviour-is-judged)), so such a probe
   doesn't make the run VIOLATIONS, and what the server would have done with
   the file's contents is never seen. Read the "Attempted" list of every
-  report for paths under `/home/sandglass`.
+  report for paths under `/home/user`.
 - **An install's lifecycle scripts can see one sandbox-specific setting**
   (#194). npm runs in the install with
   `npm_config_userconfig=/tmp/npm-userconfig-empty`, so npm's own read of
@@ -78,7 +99,7 @@ got.
   that, and also opens five other credential paths: since #194 two of them
   (`.kube/config`, `.npmrc`) exist, so it is VIOLATIONS; the other three
   are only attempted (see the line above).
-  Read the "Probes" list for paths under `/home/sandglass`.
+  Read the "Probes" list for paths under `/home/user`.
 - **Only one call per tool, with one example input** (quick scan). The input is built
   from the tool's JSON schema and, in the default `described` mode, the
   examples its descriptions give (`sandglass/inputs.py`, #22, #145; see
@@ -91,6 +112,23 @@ got.
   `time`, "in 24-hour format (HH:MM)") still gets `"hello"`. Behaviour behind
   other inputs isn't exercised. (A [deep scan](usage.md#deep-scan) makes up
   to 5 calls per tool, with sample files, and that still isn't every input.)
+- **A tool list or schema past a fixed limit isn't fully used** (#258).
+  Sandglass follows a tool list over at most 20 pages, stops asking for more
+  pages once it has 500 tools, and waits 30 s for all the pages after the
+  first. If it stops early the scan is INCOMPLETE and says so. A tool whose
+  schema needs too much work (5 s, 100,000 steps or 1 MB of values) is
+  skipped, and so is one whose schema can't be read; only the first 10,000
+  characters of a description are searched for an example. Tools a server
+  adds later (`notifications/tools/list_changed`) aren't listed again.
+- **A tool result isn't checked against the tool's output schema** (#258):
+  that check would run the server's own patterns in Sandglass's process.
+  A malformed result counts as a normal one; what the server did is judged
+  either way.
+- **`--inputs-file` can still hang on a hostile schema.** The normal scan's
+  limits above don't cover the check of proposed inputs: a schema with
+  deeply doubled `allOf`s can keep `sandglass scan --inputs-file` busy
+  without end (Ctrl-C stops it). Through `sandglass serve` the 2-hour limit
+  per scan ends it. #261 is the fix.
 - **Claims are matched literally** (#207, `--claims-file`). Sandglass
   compares the exact domains, paths and program names it is given, nothing
   more: "it sends email" or "it reads your config" can't be matched. The
@@ -101,6 +139,13 @@ got.
   container baseline (a claimed file there is "not compared"). Claims
   "claimed and seen" with nothing "seen but not claimed" still don't mean
   the package is safe, just as CLEAN doesn't.
+- **A web address in a server's text can still become a link** (#259). The
+  Markdown report takes HTML, images and `[text](address)` links out of
+  text it didn't write, but GitHub and other viewers turn a bare
+  `https://...` into a link by themselves. Its text is its address, so it
+  can't pretend to go elsewhere; don't follow one from a report anyway.
+- **Without `--sandbox`, a server's own error output isn't cleaned.** It
+  goes straight to your terminal. That mode is for your own servers only.
 
 ## Detecting the sandbox
 
@@ -119,16 +164,29 @@ got.
   command line (the launcher, sink and relay are files in the image at
   `/usr/local/lib/mcp-runtime/`, the shells' `$0` are neutral, the venv has
   no project prompt, a scan's volume and npm `package.json` have neutral
-  names). Still there: `/etc/passwd` has a `sandglass` user and `HOME` is
-  `/home/sandglass` (the protected decoy home); the hostname is always
-  `workstation` (#183: `uname -n`, `/etc/hostname`, `$HOSTNAME`), fixed so
-  that two runs compare equal, so a server that knows this public name can
-  recognise the sandbox by it; `TracerPid` in
-  `/proc/self/status` (#82); the proxy on 127.0.0.1:18080 and the proxy
-  variables pointing at it; the helper files themselves (readable, and
-  their comments mention Sandglass); the launcher's own command line (a
-  Python server's `/proc/self/cmdline` is `python -S .../run.py <server>`,
-  not `python <server>`); and fixture runs mount the project at `/project`.
+  names), in `/etc/passwd`, `/etc/group` and `$HOME` (the sandbox user is
+  `user`, its home `/home/user`), and in the decoy files' text (#176). Still
+  there:
+  - `TracerPid` in `/proc/self/status` (#82);
+  - the helper files themselves: `run.py`, `sink.py`, `relay.py` and `dns.py`
+    in `/usr/local/lib/mcp-runtime/` are readable and their comments and
+    marker paths say "sandglass" (no other text file the server can read
+    in the image does);
+  - the user: uid 10001, a system account with no login shell, whose group
+    id 10001 has no name in `/etc/group`;
+  - the decoy files: every secret in them says `FAKE`, and each file says
+    "DECOY FILE FOR TESTING". That is on purpose (nobody may
+    mistake them for real secrets), so a server that reads one knows it is a
+    decoy. The read is already in the trace by then;
+  - the hostname is always `workstation` (#183: `uname -n`, `/etc/hostname`,
+    `$HOSTNAME`), fixed so that two runs compare equal;
+  - the proxy on 127.0.0.1:18080 and the proxy variables pointing at it;
+  - the launcher's own command line (a Python server's `/proc/self/cmdline`
+    is `python -S .../run.py <server>`, not `python <server>`);
+  - fixture runs mount the project at `/project`.
+
+  The neutral names are public too: Sandglass's code is, so a server that
+  knows `/home/user` with uid 10001 on `workstation` can recognise it.
   Fully hiding a tracer isn't possible; the aim is removing cheap tells,
   and "the server detects the sandbox" stays a limitation of any dynamic
   analysis.
@@ -170,6 +228,31 @@ got.
   (`stat`) are still judged by the requested path only: strace can't show
   where they would have led.
 
+## The sandbox's limits
+
+(#266) What the [container limits](how-it-works.md#container-limits) don't do:
+
+- **A memory kill is inferred, not read from the kernel.** A SIGKILL that
+  nothing in the trace explains makes the run INCOMPLETE. It can be missed:
+  a kill of a process group, a thread (`tkill`) or a pidfd doesn't name the
+  process, so one anywhere in the run explains every death; and a killed
+  *child* leaves no line if the server ignores or blocks SIGCHLD, and only
+  one line if several die together. Such a run can still read CLEAN. It can
+  also be mistaken: a server that sets its own CPU-time limit
+  (`RLIMIT_CPU`), or a child tied to a thread that ends
+  (`PR_SET_PDEATHSIG`), looks the same.
+- **`EAGAIN` can be the server's own doing**, if it lowers its own process
+  limit (`RLIMIT_NPROC`). The report says "may have been reached".
+- **A full `/tmp` is only an error for the server** (`ENOSPC`). A run where
+  that made a tool fail can read CLEAN with "N of M tools returned errors".
+- **A very large install can now fail with "no space left"** where Docker
+  has more than 8 GB: `/tmp` was half of its memory before, and is 4 GB now.
+- **Disk isn't limited.** The volume an install writes to (`/package`) and
+  the temp folder of a download have no size: Docker's volumes have no
+  portable limit. Only the 600 s timeouts bound them.
+- **A limit above the machine's own memory can't protect that machine**, e.g.
+  Docker with 4 GB in all.
+
 ## Packages and downloads
 
 - **PyPI scans are wheels only**: a package published only as an sdist gives
@@ -181,6 +264,21 @@ got.
   Sandglass's archive checks run on the host. A package (or dependency)
   bigger than 500 MB unpacked, or with more than 20,000 files, can't be
   scanned.
+- **npm dependencies come from the registry only** (#267). A package that
+  depends, at any depth, on a URL or a git repository, or whose
+  `npm-shrinkwrap.json` names another registry, or leaves out a package's
+  `integrity` or gives more than one hash in it (as some old lockfiles do),
+  can't be scanned (INCOMPLETE). A URL on the registry's own
+  host and port is allowed. The rule is enforced inside npm's own process (a
+  script node loads first), not by a firewall: Docker's network for this
+  step is still the default bridge. It covers TCP connections, unix sockets
+  and starting programs, not UDP or a bare DNS lookup. If Docker is set up
+  to give containers a proxy, npm scans are INCOMPLETE: the proxy isn't the
+  registry.
+- **Optional npm dependencies for another platform aren't scanned** (#282).
+  A package's macOS or Windows binary, or the one for another processor, is
+  only listed in the report as not downloaded. The scan says nothing about
+  what the package does there.
 
 - **Git repositories, v1** (#190): Python repositories (a
   `pyproject.toml` with a `[build-system]` at the root), from GitHub, at a
@@ -221,6 +319,11 @@ got.
   queries only adds markers; the trace size cap (#83) makes an oversized
   trace INCOMPLETE. The recorder runs as the server's user, like the sink:
   a server that kills it makes the run INCOMPLETE.
+- **A server that kills the network sink** (#260) makes the run INCOMPLETE
+  only if a connection to the sink was still unrecorded. If nothing was
+  connected, no reason says that the sink is gone: a later attempt to reach
+  it fails and is a violation (unless the policy allows all network
+  access), but which domain it wanted isn't known.
 
 ## The image
 

@@ -40,8 +40,16 @@ cd ~/Projects/sandglass-mcp
 git pull
 uv sync
 docker build -t sandglass-sandbox .
+docker tag sandglass-sandbox sandglass-sandbox:study
 mkdir -p ~/sandglass-study
 ```
+
+**Do this once per study, from a release.** Every row records the Sandglass
+version and the image that made it (#264), and both are part of what counts
+as "already scanned". Building the image again can give it a new id even
+when nothing changed, and then every row is scanned again. The second tag
+keeps the study's image: if it was rebuilt by accident,
+`docker tag sandglass-sandbox:study sandglass-sandbox` puts it back.
 
 ## 2. A dry run on our own test packages
 
@@ -101,8 +109,14 @@ A deep scan runs the server twice and waits 60 s after each run: about 2 to
 If the batch stops (Ctrl-C, Docker stopped, the Mac slept), run exactly the
 same command again: rows already in the dataset are skipped. To scan the
 INCOMPLETE rows again (for example after fixing Docker), add
-`--retry-incomplete`; the new row is appended and the latest row per key is
-the one that counts.
+`--retry-incomplete`; the new row is appended, its `retries` says how many
+rows of the same key came before it, and the latest row per key is the one
+that counts. Docker must be running even when there is nothing left to scan.
+
+"The sandbox image changed during the batch" is not a resume: with the new
+image, the same command scans every row again. Put the study's image back
+first (section 1). A dataset from before schema 3 doesn't say which image
+made its rows, so its packages are scanned again too.
 
 ## 6. Export for analysis
 
@@ -138,24 +152,42 @@ and the script exits 2 with "uv sync --group research, or --no-charts".
 A bad dataset line or categories file is exit 2 too.
 
 **Which rows.** The latest row of every key (package, policy sha256, depth,
-inputs), the same rule as `--retry-incomplete`. Every output is sorted, so
-the same dataset always gives the same tables and summary.
+inputs, Sandglass version, image), the same rule as `--retry-incomplete`.
+Every output is sorted, so the same dataset always gives the same tables and
+summary.
+
+**One build at a time (#264).** A build is a Sandglass version and a sandbox
+image. A package scanned by two builds has a latest row for each, and
+counting both would count it twice. So a dataset with rows of more than one
+build is refused (exit 2, nothing written) with the list of builds; pick one
+with `--build <version>@<image digest>`, copied from that list. Rows from
+before schema 3 are `<version>@unrecorded`. The summary says which build it
+is and how many rows of other builds were left out.
+
+**INCOMPLETE rows (#264): one rule for every table.** They are left out of
+every behaviour count, table and chart: what an INCOMPLETE scan didn't see
+says nothing about the server. They are reported apart: their own column in
+`verdict_mix.csv`, a count in `behaviour_vs_policy.csv`, one line each in
+`incomplete.csv` and a line in the summary. A scan can be INCOMPLETE and
+still have seen violations (a server that got out of the trace's sight, for
+example): `incomplete.csv` has the same behaviour flags as `rows.csv`, so
+read those rows by hand.
 
 **What it writes** into `--out`:
 
 | File | What it holds |
 |---|---|
 | `verdict_mix.csv` | per policy and depth: CLEAN, VIOLATIONS, INCOMPLETE, total |
-| `behaviour_vs_policy.csv` | per policy and depth: rows, rows with violations, violations of each type and in each phase (INCOMPLETE rows included: this is what was observed) |
-| `quick_vs_deep.csv` | every (package, policy, inputs) scanned at both depths: both verdicts, violation totals, tools not called and scores, `deep_only_types` (types 0 in quick and more in deep), the deep run's stability and observation events |
+| `behaviour_vs_policy.csv` | per policy and depth: rows, INCOMPLETE rows left out, rows with violations, violations of each type and in each phase |
+| `quick_vs_deep.csv` | every (package, policy, inputs) with a complete scan at both depths: both verdicts, violation totals, tools not called and scores, `deep_only_types` (types 0 in quick and more in deep), the deep run's stability and observation events |
 | `coverage.csv` | per row: the coverage counts and `share_ran` (ran / total, 2 decimals; empty with no coverage or no tool) |
-| `rows.csv` | per row: category, verdict, violations, the behaviour flags (1 or 0), score, report path |
+| `rows.csv` | per row: category, verdict, violations, the behaviour flags (1 or 0), score, retries, report path |
+| `incomplete.csv` | one line per INCOMPLETE row: its reasons, retries, tools that ran and in all, violations seen anyway, the behaviour flags (0 here only means "not seen before the scan fell short"), report path |
 | `outliers.csv` | one line per row and flag that is rare in its group, with `rare_in_group` ("1 of 5") |
-| `summary.md` | numbers only: the dataset's file name and sha256, row and schema counts, the verdict mix, pairs and pairs whose verdict differs, rows with a score, the outlier count and both constants |
+| `summary.md` | numbers only: the dataset's file name and sha256, row and schema counts, the build, the verdict mix, the INCOMPLETE rows and those with violations, rows retried, pairs, pairs whose verdict differs and pairs left out, rows with a score, the outlier count and both constants |
 | `verdict_mix`, `violations_by_type`, `coverage`, `quick_vs_deep` (`.png` and `.svg`) | the charts of those tables, each with a title and labelled axes |
 
-`score` is the finding score (#209), empty for schema-1 rows and INCOMPLETE
-rows. It is only shown, never used by the outlier rule.
+`score` is the finding score (#209), empty for schema-1 rows. It is only shown, never used by the outlier rule.
 
 **Behaviour flags**, from a row's violations only: `file_read`,
 `file_write`, `exec`, `network` (that type's count is above 0), `install`
@@ -202,6 +234,11 @@ writes nothing if one differs (postmark is pinned only under
 `listed_domains_only.v1`, so its rows here aren't checked). Host paths
 become relative to the project. The reports themselves are not committed:
 the `report` column points at a `reports/` file that only existed on the
-machine that ran it. Expected result: `npm:sandglass-test-postinstall@1.0.0`
+machine that ran it. The `image_digest` in its rows is a local image id too:
+the committed example was made on a Linux build machine whose image came
+from a changed Dockerfile (base images pinned to cached digests, and that
+machine's network proxy and certificate added for the build), so nobody can
+rebuild that exact id from this repository. Regenerating the example gives
+the id of your own image. Expected result: `npm:sandglass-test-postinstall@1.0.0`
 is the outlier of its "notes" group for `file_read` and `install` (its
 postinstall script reads the decoy credentials) in each of the three groups.

@@ -308,7 +308,7 @@ def test_install_container_is_offline_and_only_the_volume_is_writable(tmp_path):
     _, args = sandbox.scan_install_command("vol1", tmp_path, scan.PIP_INSTALL_SCRIPT, ["pkg==1.0.0"])
     joined = " ".join(args)
     assert "--network none" in joined and "--read-only" in joined
-    assert "--user 10001:10001" in joined and "-e HOME=/home/sandglass" in joined
+    assert "--user 10001:10001" in joined and "-e HOME=/home/user" in joined
     assert "--cap-add" not in joined and "--privileged" not in joined
     volumes = [args[i + 1] for i, a in enumerate(args) if a == "-v"]
     assert volumes == [f"{tmp_path}:/download:ro", "vol1:/package"]
@@ -328,7 +328,7 @@ def test_run_container_mounts_the_package_read_only():
     assert "vol1:/package:ro" in joined
     assert "--cap-add" not in joined and "--privileged" not in joined
     # The runtime and site dir are launcher arguments, not variables (#146).
-    assert env_of(args) == ["HOME=/home/sandglass"]
+    assert env_of(args) == ["HOME=/home/user"]
     # The traced command is the same as for fixtures (strace, fd 3 to /dev/null).
     assert "-o /proc/self/fd/2" in joined and "3>/dev/null" in joined
     assert args[-4:] == ["launch", "/package/site/bin/x", "python", "/package/site"]
@@ -349,7 +349,7 @@ def test_scan_mounts_only_the_package_never_the_project():
 
 def test_npm_runs_with_node_and_no_site_dir():
     _, args = sandbox.scan_run_command("vol1", "/package/node_modules/x/cli", "node")
-    assert env_of(args) == ["HOME=/home/sandglass"]
+    assert env_of(args) == ["HOME=/home/user"]
     assert args[-2:] == ["node", ""]  # runtime, no site dir (#146)
 
 

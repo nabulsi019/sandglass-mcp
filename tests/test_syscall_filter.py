@@ -43,12 +43,36 @@ def evaluate(program, nr: int, arch: int, arg0: int = 0) -> int:
             raise AssertionError(f"unknown instruction {code:#x}")
 
 
-@pytest.mark.parametrize("machine", sorted(launcher.SYSCALLS))
+# (#260) Written out here, not read from the launcher: a name dropped from its
+# list, or a wrong number in its tables, must fail a test. From the kernel's
+# own tables (arch/x86/entry/syscalls/syscall_64.tbl; arm64 uses
+# include/uapi/asm-generic/unistd.h).
+BLOCKED = {"io_uring_setup", "io_uring_enter", "io_uring_register", "ptrace", "process_vm_readv",
+           "process_vm_writev", "pidfd_getfd", "unshare", "setns", "userfaultfd"}
+SYSCALLS = {
+    "x86_64": {"io_uring_setup": 425, "io_uring_enter": 426, "io_uring_register": 427, "ptrace": 101,
+               "process_vm_readv": 310, "process_vm_writev": 311, "pidfd_getfd": 438, "unshare": 272,
+               "setns": 308, "userfaultfd": 323, "clone": 56, "clone3": 435},
+    "aarch64": {"io_uring_setup": 425, "io_uring_enter": 426, "io_uring_register": 427, "ptrace": 117,
+                "process_vm_readv": 270, "process_vm_writev": 271, "pidfd_getfd": 438, "unshare": 97,
+                "setns": 268, "userfaultfd": 282, "clone": 220, "clone3": 435},
+}
+AUDIT_ARCH = {"x86_64": 0xC000003E, "aarch64": 0xC00000B7}
+
+
+def test_the_launchers_lists_are_the_ones_written_out_here():
+    assert set(launcher.BLOCKED) == BLOCKED
+    assert launcher.SYSCALLS == SYSCALLS
+    assert launcher.AUDIT_ARCH == AUDIT_ARCH
+    assert launcher.CLONE_UNTRACED == 0x00800000
+
+
+@pytest.mark.parametrize("machine", sorted(SYSCALLS))
 def test_the_bpf_program_blocks_exactly_what_it_should(machine):
     program = launcher._bpf_program(machine)
-    nr, arch = launcher.SYSCALLS[machine], launcher.AUDIT_ARCH[machine]
+    nr, arch = SYSCALLS[machine], AUDIT_ARCH[machine]
     assert all(0 <= jt < 256 and 0 <= jf < 256 for _, jt, jf, _ in program)
-    for name in launcher.BLOCKED:                                 # io_uring, ptrace, process_vm
+    for name in BLOCKED:                                          # io_uring, ptrace, process_vm
         assert evaluate(program, nr[name], arch) == EPERM, name
     assert evaluate(program, nr["clone3"], arch) == ENOSYS        # flags unreadable: fall back to clone
     untraced = launcher.CLONE_UNTRACED | launcher.SIGCHLD
@@ -66,11 +90,21 @@ def test_the_bpf_program_blocks_exactly_what_it_should(machine):
                     reason="the filter is installed only on Linux x86_64 / aarch64 (inside the sandbox)")
 def test_the_filter_works_in_the_real_kernel():
     # In a child process: the filter can't be removed once installed.
+    # (#260) ptrace is tried by a child on itself (PTRACE_TRACEME, 0), which
+    # works without the filter: the probe shows that first, so the refusal
+    # after it can only be the filter's.
     probe = """
 import ctypes, os, threading, subprocess, sys
 from sandglass import launcher
-launcher.install_syscall_filter()
 libc = ctypes.CDLL(None, use_errno=True)
+def child_ptraces_itself():
+    pid = os.fork()
+    if pid == 0:
+        os._exit(0 if libc.syscall(launcher.SYSCALLS[os.uname().machine]["ptrace"], 0, 0, 0, 0) == 0
+                 else ctypes.get_errno())
+    return os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
+print("ptrace before", child_ptraces_itself())
+launcher.install_syscall_filter()
 nr = launcher.SYSCALLS[os.uname().machine]
 def call(*args):
     result = libc.syscall(*args)
@@ -78,7 +112,7 @@ def call(*args):
 print("io_uring_setup", call(nr["io_uring_setup"], 1, ctypes.create_string_buffer(120)))
 print("untraced", call(nr["clone"], launcher.CLONE_UNTRACED | launcher.SIGCHLD, 0, 0, 0, 0))
 print("clone3", call(nr["clone3"], 0, 0))
-print("ptrace", call(nr["ptrace"], 16, os.getppid(), 0, 0))
+print("ptrace", child_ptraces_itself())
 t = threading.Thread(target=lambda: None); t.start(); t.join()            # threads still work
 print("subprocess", subprocess.run(["true"]).returncode)                  # so do children
 pid = os.fork()
@@ -90,7 +124,8 @@ print("fork", os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))
                          cwd=PROJECT_ROOT, timeout=60)
     assert out.returncode == 0, out.stderr
     assert out.stdout.split("\n")[:-1] == [
-        "io_uring_setup -1", "untraced -1", "clone3 -38", "ptrace -1", "subprocess 0", "fork 7"]
+        "ptrace before 0",  # works without the filter ...
+        "io_uring_setup -1", "untraced -1", "clone3 -38", "ptrace 1", "subprocess 0", "fork 7"]  # ... EPERM with it
 
 
 def test_seccomp_unconfined_never_appears_in_the_product():
