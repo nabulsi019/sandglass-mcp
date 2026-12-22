@@ -13,6 +13,8 @@ Rules (one place, so they're easy to explain):
     succeeded                 -> VIOLATION
     failed with EACCES/EPERM  -> VIOLATION (the file exists; access was blocked)
     failed otherwise          -> "attempted" (listed, does not change the verdict)
+  Calls that never returned (#309, killed inside the call): as strict as
+    "succeeded" everywhere here, but never proof that a program ran.
   Agent config files (#224): a WRITE (open for writing, creat, rename or
   link destination, unlink, truncate...) of one of policy.py's
   AGENT_CONFIG_PATHS, by the requested or the opened path:
