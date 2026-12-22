@@ -130,8 +130,9 @@ Tools (of the `sandglass` server): `doctor`, `validate_policy`, `start_scan`, `s
      shell characters, no `..`, no `~`, no paths except Sandglass's sample
      files (`/tmp/work/samples/notes.txt`, `doc.pdf`, `book.xlsx`,
      `table.csv`, `data.json`, `notes.md`, `image.png`, `repo`, or the
-     folder itself, also as `file://`). Never anything that looks like a
-     real secret.
+     folder itself, also as `file://`), no web addresses in path-like
+     arguments (`path`, `file`, `uri`, `url`, ...: Sandglass refuses them).
+     Never anything that looks like a real secret.
    - Show the proposals to the person and ask them to confirm. Only after
      they do, call `start_scan` again with the same spec, policy and depth
      and the object as `inputs`. Sandglass checks each proposal by fixed

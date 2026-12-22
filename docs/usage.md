@@ -859,12 +859,19 @@ person. There is no model in Sandglass.
   invisible character (newline too), a shell character (`;` `|` `&` `$`
   `<` `>` or a backtick), a `..`
   segment (split on `/` and `\`), or start with `~`; (3) a path argument
-  (named like `path`, `file`, `dir`, `repo`, `uri`, ... or with
-  `format: uri`; an `http(s)://` address isn't a path) and any string
+  (named like `path`, `file`, `dir`, `repo`, `uri`, `url`, ... or with
+  `format: uri`) and any string
   starting with `/` or `file:` must be one of the [deep scan](#deep-scan)'s
   sample files: `/tmp/work/samples`, `notes.txt`,
   `doc.pdf`, `book.xlsx`, `table.csv`, `data.json`, `notes.md`,
-  `image.png`, `repo`, also as `file://`. A proposal for a tool the server
+  `image.png`, `repo`, also as `file://`. So a web address in a path
+  argument is refused (#262), and a tool whose only input is such an
+  argument (a `url`, say) can't be given one by a proposal. The rule
+  looks only at the tool's top-level arguments, by single words of the
+  name: a web address is still accepted in a nested field
+  (`{"request": {"url": ...}}`), a plural (`urls`), any other name
+  (`endpoint`, `website`), or an argument the schema doesn't list. The
+  sandbox has no network either way. A proposal for a tool the server
   didn't list is refused too. Refusal reasons are Sandglass's own fixed
   text; a refused proposal is never sent, and its values are never shown.
 - **A separate run, never the verdict.** The normal scan (quick or deep)
