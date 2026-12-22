@@ -138,7 +138,8 @@ def test_the_four_limits():
     text = "invalid " + "-" * 9_500 + "xw"
     used_up = ["-" * 9_000 + "x", "-" * 9_001 + "x"]
     rest = exercise.REMOVED_CHARS - sum(map(len, used_up))
-    assert error_class(text, arguments={"a": [used_up[0]] * 3 + ["invalid"]}) == "returned_error"  # counted once
+    assert error_class(text, arguments={"a": [used_up[0], used_up[0], "-" * 1_997 + "x", "invalid"]}) == (
+        "returned_error")  # a repeated value counts once
     assert error_class(text, arguments={"a": [*used_up, "-" * (rest - 8) + "x", "invalid"]}) == "returned_error"
     assert error_class(text, arguments={"a": [*used_up, "-" * (rest - 7) + "x", "invalid"]}) == "rejected_input"
 
