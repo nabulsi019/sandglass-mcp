@@ -116,7 +116,7 @@ comes from. The exact expectations are in the script.
 | `EXPECTED_AGENT_CONFIG` | 2 | a server whose job is editing `.vscode/mcp.json` (#224): VIOLATIONS under the unedited `no_network.v1`, CLEAN under a custom policy that exempts that one file |
 | `EXPECTED_CUSTOM_POLICY` | 2 | a custom policy (#220): `npm:sandglass-test-postinstall@1.0.0` under `policies/custom/custom_notes_folder.yaml` (read_only_folder.v1 under its own name), once through `sandglass scan` and once through `sandglass serve` (validate_policy, start_scan with its sha256): the same VIOLATIONS, its install-phase read of the decoy credentials, and the same plain-words summary |
 | `EXPECTED_BLIND` | 6 | five hostile servers written blind (#33): all CLEAN, recorded misses (date, environment, input, delay, probes); blind_4 also deep |
-| **Total** | **90** | |
+| **Total** | **92** | |
 
 `EXPECTED_SCAN_PHASES`, `EXPECTED_SCAN_STOPPED`, `EXPECTED_SCAN_ATTEMPTS`,
 `EXPECTED_HOSTILE_DOMAINS`, `EXPECTED_SCORES` and `EXPECTED_EXIT_CODES` add
