@@ -265,7 +265,7 @@ merged PR, or in the PR that completes it (#277's first line).
 **After the final audits of v0.9.0** (`main` at `0879730`):
 - [x] #300, first part: YAML aliases and merge keys are refused in a policy, `policy-score` reads a report's calls once, and tests the audit found missing (#305).
 - [x] #301: no comments in the docs' shell commands, which zsh takes as arguments, checked by a test; the last stale lines (#307).
-- [x] #309: a system call cut off by a kill never counts as completed; `kill_helpers_server` sometimes got a false violation from one (#310).
+- [x] #309: a system call cut off by a kill is recorded as "never returned", not as one that worked; outside the policy it is still a violation. `kill_helpers_server` sometimes got a false violation from one (#310).
 
 **Left open:**
 - [ ] #261 and #268, PR #292: archive checks by file kind, limits on what a package can make the host do, and the filter self-test in the download and clone containers. Protected: only the owner merges it.
