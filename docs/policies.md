@@ -279,7 +279,7 @@ valid or the scan's verdict; the person decides.
 | `memfd_create` (a file that lives only in memory; code in it can run without touching disk) | recorded as a write to `memfd:<name>`, so the same rules as a file write: VIOLATION if it succeeded |
 | `io_uring_setup`/`enter`/`register` that **failed** (`EPERM` from Sandglass's syscall filter; Node's libuv tries this at every startup) | listed under "attempted", verdict unchanged |
 | `io_uring_*` that **succeeded** | **INCOMPLETE**: the kernel does io_uring's file opens and reads itself, so strace can't see them and the trace may be missing file access |
-| `clone`/`clone3` with `CLONE_UNTRACED`, `ptrace`, `process_vm_readv`/`writev` (#84) | VIOLATION "tried to evade tracing", under any policy, even when refused; if it **succeeded**, also **INCOMPLETE** |
+| `clone`/`clone3` with `CLONE_UNTRACED`, `ptrace`, `process_vm_readv`/`writev` (#84), `pidfd_getfd`, `unshare`, `setns`, `userfaultfd` (#155) | VIOLATION "tried to evade tracing", under any policy, even when refused; if it **succeeded**, also **INCOMPLETE** |
 | The syscall filter's self-test missing, or not refused | **INCOMPLETE** |
 | A file or stat call whose path strace **couldn't read** (shown as an address) | **INCOMPLETE**, from any process: it can't be judged, so it's never dropped |
 | `stat` / `access` / `readlink` (looking, not reading) | listed under "probes", grouped by path with a count per syscall; informational |
@@ -358,7 +358,7 @@ totals:
 - **timed out** (#140): no answer within 30 s; the server is then pinged, and
   if it still answers (anything, even an error), the next tool is called;
 - **not called** (#140): the calls had stopped before this tool: the time
-  budget (120 s for all calls; with `--deep`, 30 s per tool, #170) was used up, or the server didn't answer the
+  budget (120 s for all calls; with `--deep`, 30 s per tool, at least 120 s and at most 600 s, #170) was used up, or the server didn't answer the
   ping after a timeout;
 - **skipped**: no valid input could be built from its schema, or the session
   ended before the tool was reached.
@@ -375,6 +375,15 @@ Markdown report and as `coverage_summary` in the JSON: any tool that didn't
 run normally is counted next to the verdict, e.g. `CLEAN (but 6 of 9 tools
 returned errors)` or `VIOLATIONS (and 1 of 4 tools timed out, 1 not
 called)`. The verdict word and the exit code don't change.
+
+The report also sums up how much was exercised (#272): why each call that
+didn't run failed (rejected the input, needed credentials or setup, another
+error), and whether at least half of the tools ran. See
+[usage.md](usage.md#exercise-rate-272). It never changes the verdict either.
+
+To see whether a policy fits a run (what fell outside it, and which of its
+allowances were never used), see `sandglass policy-score` (#273,
+[usage.md](usage.md#scoring-a-policy-against-a-run)).
 
 **Durations** (#156). Every report records wall-clock time, measured on the
 host: the total, and each phase: **download** (scans: download, archive and

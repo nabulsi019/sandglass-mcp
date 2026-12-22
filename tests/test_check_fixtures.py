@@ -124,7 +124,8 @@ def count_lines(out: str) -> set[str]:
 
 
 # A batch crashes on the fake reports, so its rows never count in these tests.
-BATCH_LINES = {f"EXPECTED_BATCH {spec}: planned 1 run(s), made 0" for spec in check_fixtures.EXPECTED_BATCH}
+BATCHES = ("EXPECTED_BATCH", "EXPECTED_PROPOSED_BATCH")
+BATCH_LINES = {f"{name} {key}: planned 1 run(s), made 0" for name in BATCHES for key in getattr(check_fixtures, name)}
 
 
 def test_every_planned_run_is_made(no_docker, capsys):
@@ -132,6 +133,7 @@ def test_every_planned_run_is_made(no_docker, capsys):
     out = capsys.readouterr().out
     assert count_lines(out) == BATCH_LINES
     assert "\nFAIL batch: " in out  # ... but the batch check was made (and crashed)
+    assert "\nFAIL proposed batch: " in out
     planned = len(check_fixtures.planned_runs())
     assert f"{planned - len(BATCH_LINES)} of {planned} planned runs made" in out
 
@@ -143,7 +145,7 @@ class SkipsOne(dict):
         return list(super().items())[1:]
 
 
-@pytest.mark.parametrize("name", [n for n in check_fixtures.RUN_DICTS if n != "EXPECTED_BATCH"]
+@pytest.mark.parametrize("name", [n for n in check_fixtures.RUN_DICTS if n not in BATCHES]
                          + ["EXPECTED_CUSTOM_POLICY"])
 def test_a_loop_that_skips_an_entry_is_a_fail(no_docker, monkeypatch, capsys, name):
     entries = getattr(check_fixtures, name)
@@ -165,11 +167,12 @@ def test_a_missing_serve_check_or_a_run_made_twice_is_a_fail():
 
 
 def test_no_run_is_planned_twice_and_the_total_is_the_sum_of_its_parts():
-    # One per entry, two per custom policy (the CLI and serve), serve's own scan, and the image's user.
+    # One per entry, two per custom policy (the CLI and serve), serve's own scan, the image's user,
+    # and error_kinds_server (#272), whose expected counts are in a dictionary that isn't one of runs.
     planned = check_fixtures.planned_runs()
     assert len(planned) == len(set(planned)) == (
         sum(len(getattr(check_fixtures, name)) for name in check_fixtures.RUN_DICTS)
-        + 2 * len(check_fixtures.EXPECTED_CUSTOM_POLICY) + 2)
+        + 2 * len(check_fixtures.EXPECTED_CUSTOM_POLICY) + 3)
 
 
 def test_every_expectation_dictionary_is_counted_or_listed_as_not_a_run():

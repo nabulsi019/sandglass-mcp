@@ -8,15 +8,15 @@ it"). The product website (#52) is out of scope (milestone Later).
 
 ## The scan pipeline today
 
-1. Parse an exact spec (`pypi:`/`npm:` + exact version); refuse ranges.
-2. Download on the host (pip wheels only) or in the npm download container; never unpack on the host.
+1. Parse an exact spec (`pypi:`/`npm:` + exact version, or `github:` + a 40-hex commit); refuse ranges, branches and tags.
+2. Download on the host (pip wheels only) or in the npm download container; fetch a git commit in the clone container; never unpack on the host.
 3. Check every archive (members, links, 20,000 files, 500 MB) and the package hash.
 4. Install offline in the sandbox under strace, behind Sandglass's syscall filter (install phase).
-5. Run the server: `--network none`, read-only, uid 10001, decoy HOME, launcher fd swap, DNS recorder, network sink, stdin relay.
+5. Run the server: `--network none`, read-only, uid 10001, no capabilities, process and memory limits, decoy HOME, launcher fd swap, DNS recorder, network sink, stdin relay.
 6. Call every tool (quick: once; deep: up to 5 calls, two runs, 60 s observation window).
 7. Parse the trace into file, process, network and DNS events, each tagged with a phase.
 8. Compare the events with the policy and the baselines: CLEAN, VIOLATIONS or INCOMPLETE.
-9. Write the JSON and Markdown reports (coverage, not tested, evidence for every violation).
+9. Write the JSON, Markdown and HTML reports, and a PDF with `--pdf` (coverage, not tested, evidence for every violation).
 10. Exit code = verdict: 0 CLEAN, 1 VIOLATIONS, 3 INCOMPLETE, 2 usage error.
 
 ## Phases, in order
@@ -35,13 +35,14 @@ Protected, prepared but never merged by the autonomous run (PR left open,
 listed in the Owner queue): anything that would change an item on
 CLAUDE.md's protected list. In run 2 these are #246 (#183, a fixed
 container hostname), #248 (#224, agent config writes as violations) and
-#254 (#176, the neutral user and home). Two run-2 items listed above as
+#254 (#176, the neutral user and home). The owner approved all three for
+run 3, which merged them. Two run-2 items listed above as
 protected were merged as the owner decided: #229 (#194, the larger decoy
 home, approved by the owner for merging) and #239 (#184, the owner's
 option 1: the observation marker kept, only its deprecation warning
 silenced).
 
-**Release status:** v0.8.0 is on `main` once #255 is merged. The last tag
+**Release status:** v0.8.0 is on `main` (PR #256, merged 2026-12-14). The last tag
 is v0.5.1; v0.6.0, v0.7.0 and v0.8.0 wait for the owner (this environment
 can't push tags), and nothing is published until he starts the release
 workflows (docs/release.md).
@@ -63,7 +64,7 @@ Done when:
 - [x] `test_packages/` builds `npm:sandglass-test-postmark@1.0.0` and `@2.0.0` with one `send_email` tool; 2.0.0 also sends a copy of the (fake) message to a second, undeclared domain through the local sink.
 - [x] A fixture policy lists only the first domain; under it 1.0.0 is CLEAN and 2.0.0 is VIOLATIONS, exactly the undeclared domain (new `EXPECTED_*` entries in `scripts/check_fixtures.py`; no existing entry changed).
 - [x] Only fake data reaches the sink (the message text is a fixed fake string), and nothing leaves the sandbox (`--network none` unchanged).
-- [ ] `check_fixtures.py` prints "all N fixtures match expectations" (N = 58 + the new runs).
+- [x] `check_fixtures.py` prints "all N fixtures match expectations" (88 at v0.8.0, 2026-12-14, [Sandbox run 49204174694](https://github.com/nabulsi019/sandglass-mcp/actions/runs/49204174694)).
 
 **#27 `sandglass diff pkg@A pkg@B`.** Done when:
 - [x] `sandglass diff <spec-A> <spec-B> --policy P` scans both (same policy, same depth) and writes `<name>_diff_<A>_<B>.json` and `.md` listing added and removed file, program and network behaviour; `--reports a.json b.json` diffs two existing reports without scanning.
@@ -190,7 +191,7 @@ for a merged PR, or in the PR that completes it (#255's first line).
 - [x] The selection rule is written in `docs/research/selection.md` and run by `scripts/select_servers.py`, whose output is a batch list (#241).
 
 **#209 Finding score.** Done when:
-- [x] Every report has a recomputable finding score (violation entries weighted by type, null for INCOMPLETE), never changing the verdict; dataset rows are schema 2 (#249). The optional AI summary in the issue's title was not built: no model in Sandglass.
+- [x] Every report has a recomputable finding score (violation entries weighted by type, null for INCOMPLETE), never changing the verdict; dataset rows became schema 2 (#249; schema 3 since #264). The optional AI summary in the issue's title was not built: no model in Sandglass.
 
 **#206 Proposed inputs.** Done when:
 - [x] `--inputs-file` and `start_scan(inputs=...)` run inputs proposed outside Sandglass, checked by fixed rules, in a separate run under "Outside input"; never part of the verdict (#250).
@@ -208,9 +209,9 @@ for a merged PR, or in the PR that completes it (#255's first line).
 - [x] Version 0.8.0, `scripts/acceptance.sh` with 10 steps (adding `batch` and `policy`), docs/results.md, this file, README and docs/usage.md, with pytest, the fixtures and the acceptance test green in CI on the PR.
 - [ ] The `v0.8.0` tag: the owner's step.
 
-**Owner decisions** (protected, prepared as PRs and left open; never merged by the run):
+**Owner decisions** (protected, prepared as PRs and left open in run 2; merged in run 3 after he approved them):
 - [x] #246 (#183): a fixed, neutral container hostname, so deep scans don't call a server unstable for reading the hostname. The owner approved merging it in run 3.
-- [ ] #248 (#224): writes to agent config files are violations in every phase (the config planter becomes VIOLATIONS). Reworked in run 3 as the owner decided: on by default, and a policy can lift it with `agent_config_exempt`.
+- [x] #248 (#224): writes to agent config files are violations in every phase (the config planter becomes VIOLATIONS). Reworked in run 3 as the owner decided: on by default, and a policy can lift it with `agent_config_exempt`.
 - [x] #254 (#176): the neutral sandbox user and home (`user`, `/home/user`). The owner approved merging it in run 3 if a fixture comparison shows nothing but the path rename.
 
 Follow-up issues filed in run 2: #240 (check npm bin names in plain npm
@@ -218,6 +219,7 @@ package scans), #245 (`parse_spec` accepts a trailing newline).
 
 ## Research
 
+- The model comparison's runbook, prompts, and an example with hand-written answers: [research/model-comparison-runbook.md](research/model-comparison-runbook.md) (#275).
 - The paper outline: two candidates the owner chooses between, each table with the script that makes it, marked exists or planned: [research/paper-outline.md](research/paper-outline.md) (#247, #274).
 
 ## Owner queue rules

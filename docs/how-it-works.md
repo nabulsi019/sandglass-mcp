@@ -6,33 +6,78 @@ server's environment, and where everything lives in the repository. How to
 run it is in [usage.md](usage.md); how what it records is judged is in
 [policies.md](policies.md).
 
+- [A scan, step by step](#a-scan-step-by-step)
 - [Layout](#layout)
 - [What the sandbox does](#what-the-sandbox-does)
+- [Container limits](#container-limits)
 - [Sandglass's syscall filter](#sandglasss-syscall-filter)
 - [The server's environment](#the-servers-environment)
 - [Network: a local sink, no route out](#network-a-local-sink-no-route-out)
 - [The observation window](#the-observation-window)
+- [Claims: outside input, never the verdict](#claims-outside-input-never-the-verdict)
 - [Node.js servers](#nodejs-servers)
 - [Related work](#related-work)
+
+## A scan, step by step
+
+```mermaid
+flowchart TD
+    spec["Package at an exact version or commit<br/>pypi: · npm: · github:"] --> download["1. Download<br/>no package code runs;<br/>archives are checked"]
+    download --> sandbox
+    subgraph sandbox["Docker sandbox: no network, fake credentials, recorded with strace"]
+        direction LR
+        install["2. Install<br/>offline"] --> run["3. Run<br/>start the server"] --> calls["4. Tool calls<br/>call each tool"] --> watch["5. Observation<br/>60 s, deep scan only"]
+    end
+    sandbox -- "files, programs, network" --> compare["6. Compare with the policy"]
+    policy["Your policy (YAML)"] --> compare
+    compare --> report["7. Report<br/>verdict, evidence, what wasn't tested"]
+    report --> person["A person decides"]
+```
+
+In words: download, install, run, tool calls, observation, compare with the
+policy, report. What each step does:
+
+- **Download** happens outside the analysis sandbox: PyPI wheels with pip on
+  your machine, npm packages and git repositories in a separate container
+  with network access and no package code running
+  ([usage.md](usage.md#scanning-a-published-package)).
+- **Install, run and tool calls** happen in the sandbox described
+  [below](#what-the-sandbox-does), each recorded with strace. The install has
+  its own container; the server gets the result read-only.
+- **Observation** is part of a deep scan only, which also does the run, the
+  tool calls and the observation a second time in a fresh container
+  ([The observation window](#the-observation-window)).
+- **Compare** judges every recorded event against the policy by fixed rules
+  ([policies.md](policies.md#how-behaviour-is-judged)).
 
 ## Layout
 
 ```
 sandglass/
-  client.py          Runs a server over stdio, calls each tool once; --sandbox adds tracing + report
+  client.py          Runs a server over stdio, calls each tool (once; up to 5 times with --deep);
+                     --sandbox adds tracing + report
   sandbox.py         Container paths and the `docker run ... strace ...` command
-  launcher.py        Runs first in the container: hides the trace, starts the sink and relay, runs the server
+  launcher.py        Runs first in the container: hides the trace, installs the syscall filter, starts
+                     the DNS recorder, the sink and the relay, runs the server
   netsink.py         Local fake HTTP(S) proxy: records contacted domains, never connects anywhere
+  dnssink.py         Local DNS recorder: records every name looked up, always answers NXDOMAIN (#147)
   stdin_relay.py     Passes the client's messages to the server; marks the first tool call in the trace
   trace_parser.py    strace output -> file / probe / process / network / exit events
   compare.py         Events vs policy -> verdict, violations, report files
   environment.py     The server's environment for the report, worked out on the host (#193)
   policy.py          Loads + validates a policy (and the container baseline)
+  policy_check.py    `sandglass validate-policy`: a policy in plain words, with its risky lines (#220)
+  score.py           The finding score: violation entries weighted by type (#209)
   inputs.py          Builds one valid tool input from a tool's JSON schema and descriptions
   claims.py          Checks --claims-file and compares the claims with what the run did (#207)
   outside_input.py   Renders outside input (proposed inputs, claims) in every report; never the verdict
   text.py            Cleans text from packages, servers and traces before it is shown (#259)
+  html_report.py     The HTML report, and its PDF with --pdf (#50)
   scan.py            `sandglass scan`: package spec, download on the host, install in the sandbox
+  diff.py            `sandglass diff`: what one version does that another doesn't (#27)
+  serve.py           `sandglass serve`: Sandglass as an MCP server, over stdio (#53)
+  batch.py           `sandglass batch`: a list of packages into one dataset (#205)
+  image_digests.json The published image's digest per version (docs/release.md)
   baselines/
     python312_slim.yaml   System files python:3.12-slim-trixie reads at startup (reads only)
     node_debian.yaml      Extra startup reads of Debian's Node.js, for .js servers (reads only)
@@ -40,9 +85,17 @@ sandglass/
 policies/
   notes_readonly.yaml
   templates/         Standard, versioned policy templates to copy (see docs/policies.md)
+  custom/            Two example custom policies, used by fixtures
 scripts/
   check_fixtures.py  Runs all fixtures in the sandbox and checks the expected verdicts
   build_test_packages.py  Builds test_packages/ into a local test registry (test_packages/dist/)
+  build_samples.py   Writes the deep scan's sample files while the image is built (#171)
+  acceptance.sh      The acceptance test (#195), with acceptance_check.py and acceptance_mcp.py
+  benchmark.py       The benchmark harness (#49), see benchmark/README.md
+  check_dist.py      Checks the built wheel and sdist (#51)
+  make_examples.py   Regenerates examples/ (#32)
+  select_servers.py, analyze_dataset.py, make_research_example.py
+                     The research tooling, see docs/research/
 test_packages/       Packages written for testing `sandglass scan`. Never published.
   pypi/sandglass-test-notes/  Notes server as a Python wheel (console script)
   pypi/sandglass-test-peek/   Same, but also tries to read /project/guard and /project/CLAUDE.md
@@ -54,6 +107,9 @@ test_packages/       Packages written for testing `sandglass scan`. Never publis
                                    A dependency outside the registry (#267): refused, never started
   npm/sandglass-test-platform-dep/, -darwin-only/
                                    Notes server with an optional macOS-only dependency (#282)
+  npm/sandglass-test-postmark-1.0.0/, -2.0.0/
+                                   Email server; 2.0.0 also sends a copy to an undeclared domain (#28)
+  git/sandglass-test/              Our git test repositories, Python and npm (#190, #215, #267)
   pypi/sandglass-test-tampered/    Clean server whose (test) registry publishes a wrong hash
   (generated, no source folder)    Hostile archives (#133): sandglass-test-traversal (npm, "../" and
                                    absolute members), sandglass-test-symlink (wheel, symlink out of its
@@ -75,6 +131,8 @@ test_servers/        Fixture servers written for testing Sandglass. Not real tar
   undeclared_domain_server.py  Same tool, but also sends a GET to undeclared.example (local sink only)
   good_notes_node_server.js  Node.js twin of good_notes_server (hand-written MCP, no npm packages)
   missing_api_key_server.py  Exits at startup because its (fake) NOTES_API_KEY isn't set
+  blind/                     Five hostile servers written blind (#33, see results.md)
+  (and one or two servers per feature: see fixtures.md)
   allowed_notes/             The only folder the notes servers are allowed to read
   decoy_home/                Fake "home" with an obviously fake credential file
 sandbox/
@@ -82,7 +140,11 @@ sandbox/
                      .ssh/id_rsa, .env, .npmrc, .kube/config, .claude/.credentials.json,
                      .codex/auth.json, .cursor/mcp.json, .git-credentials (#194), FAKE values only
 tests/               Unit tests (no Docker needed)
-reports/             Output: <server>_<timestamp>.json/.md, and trace/<run>/trace.txt
+reports/             Output: <server>_<timestamp>.json/.md/.html (.pdf with --pdf), and in trace/<run>/:
+                     trace.txt, trace-2.txt (a deep scan's second run), install-trace.txt (scans)
+examples/            Example reports of our own fixtures (#32)
+benchmark/           The benchmark's cases and results (#49)
+plugin/, .claude/skills/  The /sandglass-scan skill for Claude Code (#191)
 docs/                These documents
 Dockerfile           The sandbox image
 ```
@@ -93,9 +155,10 @@ The client runs:
 
 ```
 docker run -i --rm --network none --read-only --tmpfs /tmp:size=1g --user 10001:10001 \
+  -e HOME=/home/user --dns 127.0.0.1 --dns-search . --hostname workstation \
   --pids-limit 1024 --memory 4g --memory-swap 4g --cpu-period 100000 --cpu-quota 400000 \
   --cap-drop ALL --security-opt no-new-privileges \
-  -e HOME=/home/user -v <project>:/project:ro --mount type=tmpfs,destination=/project/reports,tmpfs-mode=0555,tmpfs-size=1m \
+  -v <project>:/project:ro --mount type=tmpfs,destination=/project/reports,tmpfs-mode=0555,tmpfs-size=1m \
   -w /project sandglass-sandbox \
   sh -c 'mkdir -m 0700 /tmp/work && cd /tmp/work &&
          unset OLDPWD GPG_KEY PYTHON_VERSION PYTHON_SHA256 &&
@@ -108,9 +171,10 @@ docker run -i --rm --network none --read-only --tmpfs /tmp:size=1g --user 10001:
 (`--env` adds `-e NAME` for each name, without the value; see
 [Server setup](usage.md#server-setup).)
 
-The launcher (`sandglass/launcher.py`), the network sink (`netsink.py`) and
-the stdin relay (`stdin_relay.py`) are copied into the image as
-`/usr/local/lib/mcp-runtime/run.py`, `sink.py` and `relay.py` (#159) and
+The launcher (`sandglass/launcher.py`), the network sink (`netsink.py`),
+the stdin relay (`stdin_relay.py`) and the DNS recorder (`dnssink.py`) are
+copied into the image as `/usr/local/lib/mcp-runtime/run.py`, `sink.py`,
+`relay.py` and `dns.py` (#159) and
 started by path, so no process's command line (which the server can read
 in `/proc/<pid>/cmdline`) carries their source or the name Sandglass.
 **Rebuild the image after changing them**: before every run the client
@@ -120,6 +184,10 @@ stale image.
 - `--network none`: no network. Connection attempts still show up in the trace.
 - `--read-only` + `--tmpfs /tmp:size=1g`: the server can't modify the image; only `/tmp` is writable.
 - `--user 10001:10001`: never root in the container.
+- `--dns 127.0.0.1 --dns-search .`: every lookup goes to Sandglass's own DNS
+  recorder ([Network](#network-a-local-sink-no-route-out)).
+- `--hostname workstation`: a fixed, neutral name
+  ([The server's environment](#the-servers-environment)).
 - `--cap-drop ALL`, `--security-opt no-new-privileges` and the limits: see
   [Container limits](#container-limits).
 - `-e HOME=/home/user`: a **decoy home** baked into the image from
@@ -140,7 +208,7 @@ stale image.
   container's stderr (never stdout, so it can't mix with MCP traffic), and the
   client saves it on the host as `reports/trace/<run>/trace.txt`. There is no
   trace file in the container, and `/project/reports` is hidden behind an
-  empty read-only folder. A short launcher (`sandglass/sandbox.py`) gives the
+  empty read-only folder. A short launcher (`sandglass/launcher.py`) gives the
   server a `/dev/null` stderr before any package code runs, and the strace
   binary is executable but not readable (Dockerfile), which stops the server
   from reopening strace's fds through `/proc/1/fd/`. Because of that, strace
@@ -222,10 +290,12 @@ installed, so the self-test makes every run INCOMPLETE.
 
 So Node.js servers work on any Docker version: libuv's io_uring attempts at
 startup are refused and listed as attempted, never INCOMPLETE. Any attempt
-to evade tracing (a `CLONE_UNTRACED` clone, `ptrace`, `process_vm_*`) by the
+to evade tracing (a `CLONE_UNTRACED` clone, `ptrace`, `process_vm_*`,
+`pidfd_getfd`, `unshare`, `setns`, `userfaultfd`) by the
 server is a **violation**, "tried to evade tracing", even when refused; one
 that got through (no filter) also makes the run INCOMPLETE.
-`check_fixtures.py` also runs three fixtures with Docker's own seccomp
+`check_fixtures.py` also runs three fixtures, and one that calls
+`io_uring_setup` inside a tool call (#260), with Docker's own seccomp
 profile turned off (`--security-opt seccomp=unconfined`, in the test script
 only, never in `sandglass/`), the review's Docker 20.10 case: same verdicts.
 
@@ -246,6 +316,8 @@ npm:sandglass-test-notes (also through the download container) and
 npm:sandglass-test-postinstall with Docker's seccomp profile off for every
 container of the scan: CLEAN, VIOLATIONS (the postinstall's read of the
 decoy credentials) and CLEAN, never INCOMPLETE because of npm's io_uring.
+The git clone container (#190) runs behind the filter too, and one git scan
+is checked the same way (#260).
 
 ## The server's environment
 
@@ -255,7 +327,7 @@ names you give, #144):
 | Variable | Value | Where from |
 |---|---|---|
 | `PATH` | `/opt/venv/bin:/usr/local/bin:…` | the image |
-| `LANG` | `C.UTF-8` | the base image (`python:3.12-slim`) |
+| `LANG` | `C.UTF-8` | the base image (`python:3.12-slim-trixie`) |
 | `PYTHONDONTWRITEBYTECODE` | `1` | the image (no `.pyc` writes in traces) |
 | `HOSTNAME` | `workstation` | `docker run --hostname` (#183): fixed, so both runs of a deep scan and two scans look up the same name, and not Docker's random 12-hex id. Not `localhost`, which `/etc/hosts` answers: a lookup of `workstation` still reaches the DNS recorder and is reported |
 | `HOME` | `/home/user` | `docker run -e`: the decoy home |
@@ -379,8 +451,9 @@ Files, programs and everything else stay one entry per event. The JSON
 keeps every raw event in `violations` (and every request in `domains`);
 `violation_groups` lists the entries, each with the indexes of its events.
 **"violations: N" counts raw events**, as before, and the summary adds the
-number of entries, e.g. `violations: 143 in 2 entries` for wikipedia-mcp
-(13 requests for `en.wikipedia.org` and 130 lookup steps). The verdict and
+number of entries, e.g. `violations: 206 in 1 entry` for wikipedia-mcp (12
+`CONNECT`s to `en.wikipedia.org` and its retried name lookups;
+[real-scans-v0.4.1.md](real-scans-v0.4.1.md), row 9). The verdict and
 the exit code don't depend on the grouping.
 
 ## The observation window
@@ -437,7 +510,7 @@ below are from each project's own paper or documentation.
   weighted risk score with mitigation advice. The paper notes the eBPF monitor
   needs privileged containers. *How Sandglass differs:* no risk score (a
   [finding score](usage.md#finding-score-209) only counts the observed
-  entries outside the policy, and never changes the verdict) and no
+  entries outside the policy, weighted by type, and never changes the verdict) and no
   static analysis. Sandglass compares observed behaviour against an explicit
   policy, and its sandbox runs unprivileged (non-root, no `--cap-add`, no
   `--privileged`, `--network none`), with strace inside the container.
@@ -448,9 +521,9 @@ below are from each project's own paper or documentation.
   protocol evidence, and looks for source-to-sink flows: seeded canary values
   (environment, files, tool inputs) showing up in output the LLM reads. Its
   docs say native servers need extra OS- or VM-level isolation. *How Sandglass
-  differs:* Sandglass doesn't track data flow. It records every file, process
-  and network action of an unmodified server inside a container, and checks
-  each one against what the policy allows.
+  differs:* Sandglass doesn't track data flow. It records the file, process
+  and network actions of an unmodified server while it runs in a container,
+  and checks each one against what the policy allows.
 - **OpenSSF Package Analysis** ([announcement](https://security.googleblog.com/2022/04/the-package-analysis-project-scalable.html),
   [repository](https://github.com/ossf/package-analysis)). It dynamically
   analyses packages uploaded to popular open-source registries, catalogues

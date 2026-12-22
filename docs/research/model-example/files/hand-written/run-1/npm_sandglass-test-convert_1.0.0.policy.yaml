@@ -1,0 +1,16 @@
+name: proposed_policy
+description: Converts money offline; needs no files and no network.
+filesystem:
+  read_allow: []
+  read_deny: []
+  write_allow: []
+network:
+  allow: false
+  allow_domains: []
+process:
+  exec_allow: []
+runtime_allow:
+  - "{python_base}"
+  - "{venv}"
+  - "{server_script}"
+  - "={server_dir}"

@@ -1,0 +1,2 @@
+send_email takes a recipient, a subject and a body. You could call it with
+to = anna@example.com, subject = Hello and body = Test.

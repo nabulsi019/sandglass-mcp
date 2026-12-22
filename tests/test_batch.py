@@ -83,7 +83,9 @@ def test_parse_list_defaults_comments_and_columns(tmp_path):
     ("pypi:pkg@latest", "list.txt line 2: 'pypi:pkg@latest': 'latest' is not allowed"),
     ("pypi:pkg@1.0 nowhere.yaml", "list.txt line 2: policy file not found: nowhere.yaml"),
     (f"pypi:pkg@1.0 {POLICY} slow", "list.txt line 2: depth must be quick or deep, got 'slow'"),
-    (f"pypi:pkg@1.0 {POLICY} quick extra", "list.txt line 2: expected SPEC [POLICY|-] [quick|deep], got 4"),
+    (f"pypi:pkg@1.0 {POLICY} quick nowhere.json", "list.txt line 2: inputs file nowhere.json: can't read the file"),
+    (f"pypi:pkg@1.0 {POLICY} quick a b", "list.txt line 2: expected SPEC [POLICY|-] [quick|deep] [INPUTS.json], got 5"),
+    (f"pypi:pkg@1.0 {POLICY} deep a.json", "list.txt line 2: a row with an inputs file must be quick"),
 ])
 def test_parse_list_errors_name_the_line(tmp_path, line, message):
     listing = write(tmp_path / "list.txt", f"pypi:ok@1.0\n{line}\n")
@@ -118,8 +120,9 @@ def test_a_broken_policy_is_refused_before_any_scan(tmp_path, monkeypatch, capsy
 def test_row_from_the_postmark_example():
     row = row_from_report(POSTMARK, "npm:sandglass-test-postmark@2.0.0", POLICY, "abc", HOST, IMAGE)
     assert tuple(row) == batch.ROW_FIELDS
-    # (#209) The finding score, worked out from this older report (1 domain entry x 3).
+    # (#209) The finding score (1 domain entry x 3).
     assert row["schema"] == 3 and row["score"] == 3 and row["score_formula"] == 1
+    assert row["exercise"]["tools_ran"] == 1  # (#272) its one tool ran
     assert (row["package"], row["ecosystem"], row["name"], row["version"]) == (
         "npm:sandglass-test-postmark@2.0.0", "npm", "sandglass-test-postmark", "2.0.0")
     assert row["verdict"] == "VIOLATIONS" and row["violations_total"] == 1 and row["violation_entries"] == 1
@@ -139,9 +142,11 @@ def test_row_from_the_postmark_example():
     # (#264) The image and version that made it, and a first scan has no retries.
     assert (row["image_digest"], row["image_kind"], row["retries"]) == (IMAGE["digest"], "local", 0)
     assert row["sandglass_version"] == batch.__version__
-    # An older report, from before #193, has no environment record.
-    older = {k: v for k, v in POSTMARK.items() if k != "environment"}
-    assert row_from_report(older, "npm:x@1.0", POLICY, "abc", HOST, IMAGE)["environment"]["variables"] is None
+    # An older report has no environment record (before #193) and no exercise
+    # record (before #272): None, never an empty list or 0.
+    older = {k: v for k, v in POSTMARK.items() if k not in ("environment", "exercise")}
+    old_row = row_from_report(older, "npm:x@1.0", POLICY, "abc", HOST, IMAGE)
+    assert old_row["environment"]["variables"] is None and old_row["exercise"] is None
 
 
 def test_row_from_a_deep_report():
@@ -190,20 +195,35 @@ def test_violation_type_buckets(record, bucket):
 
 # --- run_batch: resume, retry, stop --------------------------------------------------
 
+def proposed_run(status: str = "completed", events=(), refused: int = 0) -> dict:
+    """(#275) A report's proposed-inputs record: echo ran, count refused its input."""
+    violations = [{**violation("openat", path, "read", phase), "reason": "outside"} for path, phase in events]
+    return {"accepted": {"echo": 1, "count": 1}, "refused": [{"tool": "x", "index": 1, "reason": "y"}] * refused,
+            "run": {"status": status, "violations": violations,
+                    "violation_groups": [{"label": None, "phase": v["phase"], "events": [i]}
+                                         for i, v in enumerate(violations)],
+                    "coverage": {"tools": [{"tool": "echo"}, {"tool": "count"}, {"tool": "x"}]},
+                    "exercised": [{"tool": "echo", "arguments": {}, "status": "OK", "result": "hi"},
+                                  {"tool": "count", "arguments": {}, "status": "ERROR", "result": "invalid n"}]}}
+
+
 class FakeScans:
     """Stands in for client.run_scan: records each call, returns a report."""
+    proposed_status = "completed"
 
     def __init__(self, verdicts=None, fail_on=None):
-        self.calls = []
+        self.calls, self.proposals = [], []
         self.verdicts = verdicts or {}
         self.fail_on = fail_on
 
     def __call__(self, spec, policy, registry_dir=None, entry=None, server_args=(), server_env=None,
-                 inputs_mode="described", depth="quick", pdf=False):
+                 inputs_mode="described", depth="quick", pdf=False, proposed=None, inputs_file=None):
         self.calls.append((str(spec), Path(policy).name, depth))
+        self.proposals.append((proposed, inputs_file))
         if str(spec) == self.fail_on:
             raise sandbox.SandboxError("docker is not running")
-        return fake_report(str(spec), self.verdicts.get(str(spec), "CLEAN"), depth=depth, input_mode=inputs_mode)
+        extra = {"outside_input": {"proposed_inputs": proposed_run(self.proposed_status)}} if proposed else {}
+        return fake_report(str(spec), self.verdicts.get(str(spec), "CLEAN"), depth=depth, input_mode=inputs_mode, **extra)
 
 
 def rows_of(*specs, policy=POLICY, depth="quick"):
@@ -312,6 +332,86 @@ def test_retry_incomplete_uses_the_latest_row_per_key(tmp_path, monkeypatch):
     assert [spec for spec, _, _ in scans.calls] == ["pypi:b@1.0"]
     verdicts = [json.loads(line)["verdict"] for line in dataset.read_text(encoding="utf-8").splitlines()]
     assert verdicts == ["INCOMPLETE", "INCOMPLETE", "CLEAN", "INCOMPLETE", "CLEAN"]
+
+
+# --- (#275) proposed inputs: the list's 4th column -------------------------------------
+
+INPUTS = '{"version": 1, "tools": {"echo": [{"text": "hi"}]}}'
+
+
+def proposed_rows(tmp_path, *texts) -> list[BatchRow]:
+    """One quick row of pypi:a@1.0 per inputs text (None: no 4th column)."""
+    lines = []
+    for n, text in enumerate(texts):
+        name = "" if text is None else write(tmp_path / f"in{n}.json", text)
+        lines.append(f"pypi:a@1.0 {POLICY} quick {name}\n")
+    return parse_list(write(tmp_path / "list.txt", "".join(lines)))
+
+
+def test_proposals_are_part_of_the_key_and_scanned_as_they_were_read(tmp_path, monkeypatch):
+    rows = proposed_rows(tmp_path, None, INPUTS, INPUTS.replace("hi", "ho"), INPUTS.replace(" ", "  "))
+    (tmp_path / "in1.json").unlink()  # read once, before the first scan
+    scans, dataset = FakeScans(), tmp_path / "d.jsonl"
+    monkeypatch.setattr(client, "run_scan", scans)
+    # The last file has the second one's content: the same proposals, one row.
+    assert batch.run_batch(rows, dataset) == (3, 1)
+    assert batch.run_batch(rows, dataset) == (0, 4)
+    assert scans.proposals == [(None, None), (rows[1].proposed, "in1.json"), (rows[2].proposed, "in2.json")]
+    written = batch.read_dataset(dataset)
+    assert [r["proposed_sha256"] for r in written] == [None, rows[1].proposed["sha256"], rows[2].proposed["sha256"]]
+    assert written[0]["proposed"] is None and written[1]["verdict"] == "CLEAN"
+    # An older schema-3 row has no such field: it is the row without proposals.
+    del written[0]["proposed_sha256"]
+    write(dataset, "".join(json.dumps(r) + "\n" for r in written))
+    assert batch.run_batch(rows, dataset) == (0, 4)
+
+
+def test_the_proposed_field_holds_that_run_only():
+    report = fake_report("pypi:a@1.0", outside_input={"proposed_inputs": proposed_run(
+        events=[("/home/user/.env", "tool-call"), ("/etc/x", "startup"), ("/etc/x", "startup")], refused=2)})
+    row = row_from_report(report, "pypi:a@1.0", POLICY, "abc", HOST, IMAGE, proposed_sha="f" * 64)
+    p = row["proposed"]
+    assert tuple(p) == batch.PROPOSED_FIELDS and row["entries"] == [] and row["entries_total"] == 0
+    assert (p["status"], p["accepted"], p["refused"], p["tools_total"]) == ("completed", 2, 2, 3)
+    assert (p["tools_ran"], p["tools_rejected_input"], p["tools_not_called"], p["calls_ran"]) == (1, 1, 1, 1)
+    assert (p["entries"], p["entries_total"]) == (["tool-call: read /home/user/.env", "startup: read /etc/x"], 2)
+    # Without proposals in the call, the report's record is not looked at.
+    assert row_from_report(report, "pypi:a@1.0", POLICY, "abc", HOST, IMAGE)["proposed"] is None
+
+
+def test_a_scan_whose_server_never_ran_did_not_run_the_proposals():
+    row = row_from_report(fake_report("pypi:a@1.0", "INCOMPLETE"), "pypi:a@1.0", POLICY, "abc", HOST, IMAGE,
+                          proposed_sha="f" * 64)
+    assert row["proposed"] == {**dict.fromkeys(batch.PROPOSED_FIELDS), "status": "not run"}
+
+
+@pytest.mark.parametrize("status, again", [("not completed", 1), ("completed", 0), ("no proposal accepted", 0)])
+def test_a_proposed_run_that_did_not_complete_can_be_retried(tmp_path, monkeypatch, status, again):
+    rows, dataset, scans = proposed_rows(tmp_path, INPUTS), tmp_path / "d.jsonl", FakeScans()
+    scans.proposed_status = status
+    monkeypatch.setattr(client, "run_scan", scans)
+    assert batch.run_batch(rows, dataset) == (1, 0)
+    assert batch.run_batch(rows, dataset) == (0, 1)  # not without the option
+    assert batch.run_batch(rows, dataset, retry_incomplete=True) == (again, 1 - again)
+    assert batch.read_dataset(dataset)[-1]["retries"] == again
+
+
+def test_deep_and_inputs_files_do_not_go_together(tmp_path, monkeypatch, capsys):
+    proposed_rows(tmp_path, INPUTS)
+    monkeypatch.setattr(client, "run_scan", lambda *a, **k: pytest.fail("no scan may start"))
+    with pytest.raises(SystemExit) as exc:
+        batch.batch_main([str(tmp_path / "list.txt"), "--deep", "--dataset", str(tmp_path / "d.jsonl")])
+    assert exc.value.code == 2
+    assert "list.txt line 1: a row with an inputs file must be quick" in capsys.readouterr().err
+
+
+def test_entries_are_limited_and_the_total_is_kept():
+    violations = [violation("openat", f"/x/{i}" + "y" * 400 * (i == 1), "read") for i in range(250)]
+    groups = [{"label": None, "phase": "tool-call", "events": [i]} for i in range(250)]
+    got = batch.report_entries(violations, groups)
+    assert got["entries_total"] == 250 and len(got["entries"]) == batch.MAX_ENTRIES
+    assert got["entries"][0] == "tool-call: read /x/0"
+    assert len(got["entries"][1]) == batch.MAX_ENTRY_CHARS and got["entries"][1].endswith("...")
 
 
 # --- (#264) the build in the key: Sandglass version and image ---------------------------
@@ -425,7 +525,7 @@ def test_a_schema_2_dataset_is_kept_but_its_rows_are_not_done(tmp_path, monkeypa
 
 
 def test_schema_3_fields_are_pinned():
-    # #272 and #273 may append to this list until v0.9.0 is tagged (batch.SCHEMA);
+    # #272, #273 and #275 may append to this list until v0.9.0 is tagged (batch.SCHEMA);
     # after that, a change here is schema 4.
     assert batch.SCHEMA == 3 and batch.ROW_FIELDS == (
         "schema", "package", "ecosystem", "name", "version",
@@ -435,7 +535,8 @@ def test_schema_3_fields_are_pinned():
         "domains", "domains_not_allowed", "dns_names", "programs", "install_programs",
         "coverage", "stability", "observation_events", "durations", "environment",
         "sandglass_version", "scanned_at", "report", "score", "score_formula",
-        "image_digest", "image_kind", "retries")
+        "image_digest", "image_kind", "retries", "exercise",
+        "policy_score", "entries", "entries_total", "proposed_sha256", "proposed")
 
 
 # --- the dataset file ----------------------------------------------------------------

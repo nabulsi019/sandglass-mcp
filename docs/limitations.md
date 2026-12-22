@@ -112,6 +112,33 @@ got.
   `time`, "in 24-hour format (HH:MM)") still gets `"hello"`. Behaviour behind
   other inputs isn't exercised. (A [deep scan](usage.md#deep-scan) makes up
   to 5 calls per tool, with sample files, and that still isn't every input.)
+- **The exercise rate is an upper bound, and its error classes are a guess
+  from the server's own words** (#272, [usage.md](usage.md#exercise-rate-272)).
+  - A tool "ran" when the server answered without an error. A server can do
+    that without doing anything, and some answer "Error: API key missing" as
+    a normal result. Those are counted apart (`tools_say_error`) but still
+    count as ran, so "exercised" can describe a server where nothing worked.
+  - "Needed credentials or setup" is an undercount for Python servers: the
+    MCP Python SDK (2.3.0, the locked version) hides the text of an
+    unexpected exception, so a tool that crashes on a missing key only shows
+    "Error executing tool X" and is "returned an error".
+  - It can also be the sandbox's doing: Sandglass's network sink answers 403
+    to every HTTPS request, and a server may report that as "invalid API
+    key". It then counts as "needed credentials or setup", although no key
+    would have helped.
+  - The phrases are English and fixed. A hostile server can choose its own
+    class among the three kinds of error; it can't change the verdict or,
+    with an error's text, the level.
+- **`sandglass policy-score` describes one run** (#273,
+  [usage.md](usage.md#scoring-a-policy-against-a-run)). An allowance is
+  "unused" only for the tools and inputs that were tried, and what is
+  "outside this policy" can be a policy that is too tight or behaviour nobody
+  wants: it can't tell. A server decides what it touches, so it can make any
+  allowance look used. A probe is recorded with the phase of its first
+  occurrence only, so a path first looked at during startup and again in a
+  tool call doesn't count as "tried". The steps of a name lookup carry no
+  name and credit nothing, so a policy that needs `network.allow: true` only
+  for them shows it as unused.
 - **A tool list or schema past a fixed limit isn't fully used** (#258).
   Sandglass follows a tool list over at most 20 pages, stops asking for more
   pages once it has 500 tools, and waits 30 s for all the pages after the
@@ -124,11 +151,21 @@ got.
   that check would run the server's own patterns in Sandglass's process.
   A malformed result counts as a normal one; what the server did is judged
   either way.
+- **The model comparison compares unlike things** (#275,
+  [runbook](research/model-comparison-runbook.md)). A proposed-inputs run has the
+  sample files and a normal quick scan doesn't; a policy is scored against one
+  run, which may never trigger what a proposed input does; and an entry seen
+  with only one source may be chance (the repeated normal scans show how much a
+  server varies, for `described` only). A README or tool list can steer the
+  model that reads it: the prompts say it is data, and nothing enforces that.
 - **`--inputs-file` can still hang on a hostile schema.** The normal scan's
   limits above don't cover the check of proposed inputs: a schema with
   deeply doubled `allOf`s can keep `sandglass scan --inputs-file` busy
-  without end (Ctrl-C stops it). Through `sandglass serve` the 2-hour limit
-  per scan ends it. #261 is the fix.
+  without end (pressing Ctrl-C twice stops it). In `sandglass batch`, one such row with an
+  inputs file (#275) stops the whole batch, and running it again starts with
+  that row again: take it out of the list
+  ([runbook, step 7](research/model-comparison-runbook.md#7-scan-the-proposed-inputs)).
+  Through `sandglass serve` the 2-hour limit per scan ends it. #261 is the fix.
 - **Claims are matched literally** (#207, `--claims-file`). Sandglass
   compares the exact domains, paths and program names it is given, nothing
   more: "it sends email" or "it reads your config" can't be matched. The
@@ -197,6 +234,19 @@ got.
   program on.** The few lines of the untraced outer `sh` that start strace
   run before it, like in the server's run. The npm download container is
   filtered but not traced: it only downloads, with `--ignore-scripts`.
+- **Nobody reads the filter's self-test in the npm download and git clone
+  containers** (#268). In the install and the server's run, the trace shows
+  whether the filter works, and a failed self-test makes the scan
+  INCOMPLETE. These two containers have no trace, so if the filter failed to
+  install there, the scan wouldn't notice. Docker's own seccomp profile and
+  the containers' other limits still apply.
+- **A path in most calls is read when the call starts** (#269). strace reads
+  a syscall's path argument from the program's memory at entry, and the
+  kernel reads it again for itself. Another thread could change the text in
+  between, so the path in the trace could differ from the one used. This
+  concerns calls such as `rename`, `unlink`, `symlink`, `stat` and `execve`,
+  and opens that fail. A successful open is also judged by the file really
+  opened (next points), so it isn't affected. No fixture tries this.
 - **`/proc/<pid>/mem` is out of the filter's reach.** seccomp can't look at
   the path an `open` is given, so opening another process's memory file
   isn't refused by Sandglass. It is still an ordinary file open in the
@@ -245,6 +295,13 @@ got.
   limit (`RLIMIT_NPROC`). The report says "may have been reached".
 - **A full `/tmp` is only an error for the server** (`ENOSPC`). A run where
   that made a tool fail can read CLEAN with "N of M tools returned errors".
+- **`noexec` on `/tmp` is not a barrier** (#270). The install container's
+  command doesn't ask for it (the download and clone containers' commands
+  do). Docker adds `noexec` to a `--tmpfs` mount by default: with Docker
+  29.10.1, a script in the install's `/tmp` can't be started directly, but
+  `sh /tmp/script` runs it. And `/package`, where the installed files and
+  their install scripts are, has no `noexec`. What an install runs is traced
+  and judged either way.
 - **A very large install can now fail with "no space left"** where Docker
   has more than 8 GB: `/tmp` was half of its memory before, and is 4 GB now.
 - **Disk isn't limited.** The volume an install writes to (`/package`) and
@@ -258,6 +315,11 @@ got.
 - **PyPI scans are wheels only**: a package published only as an sdist gives
   INCOMPLETE, because building an sdist would run the package's own code on
   the host, outside the sandbox.
+- **Dependencies can't be pinned** (#157). Only the package itself has an
+  exact version: pip or npm picks its dependencies' versions on the day of
+  the scan, within the ranges the package allows. A later scan can get other
+  ones, and a package whose newest allowed dependency breaks it doesn't
+  start (INCOMPLETE). The report lists every downloaded file with its sha256.
 - **npm downloads with network access** (#138). The npm download container
   is the one Sandglass container with network, for the download only, and
   npm unpacks the tarballs inside it (never on your machine) before
@@ -327,6 +389,9 @@ got.
 
 ## The image
 
+- **x86_64 and aarch64 only.** The syscall filter knows the syscall numbers
+  of these two processors. On any other its self-test fails and the run is
+  INCOMPLETE, never CLEAN.
 - **Programs in the image** (#148). Besides Python, the image has strace,
   `node`/`npm`/`npx` (Debian's), `sh`/`bash`, `uv` and `git` (added for
   servers like mcp-server-git; it brings perl, about 101 MB). Running any

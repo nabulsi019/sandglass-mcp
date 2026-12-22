@@ -49,9 +49,10 @@ Only the latest commit on `main` is supported. Fixes are not backported to older
   maintainers (see below for how Sandglass handles its own findings).
 - **Bugs in Docker, strace, Python or the base image.** Please report them upstream.
   If our configuration makes one exploitable, that part *is* in scope.
-- **Limitations already documented** in the README's "Known limitations" section
-  (e.g. the whole project is mounted read-only, paths are compared as text, a
-  container is not a VM).
+- **Limitations already documented** in [docs/limitations.md](docs/limitations.md)
+  (e.g. fixture runs mount the whole project read-only, failed opens and probes
+  are judged by the requested path only) and in the README's
+  [Safety rules](README.md#safety-rules) (a container is not a VM).
 - **The fixtures in `test_servers/`.** They misbehave on purpose and only touch
   fake decoy files (e.g. `FAKE_KEY_FOR_TESTING` is not a real key).
 

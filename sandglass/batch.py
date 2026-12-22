@@ -4,14 +4,20 @@
                                 [--registry-dir DIR] [--inputs MODE] [--retry-incomplete]
     uv run sandglass batch export DATASET.jsonl [--output OUT.csv]
 
-The list file has one scan per line, up to 3 columns separated by spaces:
+The list file has one scan per line, up to 4 columns separated by spaces:
 
-    SPEC [POLICY|-] [quick|deep]
+    SPEC [POLICY|-] [quick|deep] [INPUTS.json]
 
 e.g. `npm:sandglass-test-notes@1.0.0 policies/templates/no_network.v1.yaml deep`.
 Blank lines and `#` comments are skipped. A missing policy (or `-`) means
 --policy; a missing depth means quick; --deep makes every row deep. One
 server under two policies is two lines.
+
+INPUTS.json (#275) is a file of tool inputs proposed outside Sandglass, as for
+`sandglass scan --inputs-file`: the scan runs as without it and alone decides
+the verdict, then a separate run makes the proposed calls. That run's numbers
+are the row's `proposed` field, and the proposals' sha256 is part of the key.
+Quick rows only. The file is read once, before the first scan.
 
 Every row is checked before any Docker call (exit 2 with the line number).
 Then the scans run one after another through client.run_scan(), exactly as
@@ -20,12 +26,12 @@ INCOMPLETE) becomes one JSON line appended to the dataset (JSON Lines:
 one JSON object per line). The verdict is the report's, never changed here.
 
 Resume: a row whose key (KEY_FIELDS: spec, policy sha256, depth, inputs,
-Sandglass version, sandbox image) already has a row in the dataset is
+Sandglass version, sandbox image, proposals) already has a row in the dataset is
 skipped, so running the same command again carries on where it stopped. An
 edited policy has a new sha256, so it is scanned again; so is everything
 after a new Sandglass version or a rebuilt image (#264).
-With --retry-incomplete, a row whose LATEST dataset row is INCOMPLETE is
-scanned again and a new row appended (the analysis uses the latest row per
+With --retry-incomplete, a row whose LATEST dataset row is INCOMPLETE, or
+whose proposed-inputs run did not complete, is scanned again and a new row appended (the analysis uses the latest row per
 key); the new row's `retries` says how many rows of its key came before it.
 
 Exit codes: 0 every list row has a dataset row (not "all CLEAN"), 2 usage
@@ -45,23 +51,25 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from sandglass import __version__, client, sandbox, scan, score
-from sandglass.compare import COVERAGE_KEYS, COVERAGE_STATUSES, PHASES
-from sandglass.inputs import DEFAULT_MODE, MODES
+from sandglass import __version__, client, exercise, outside_input, policy_score, sandbox, scan, score
+from sandglass.compare import COVERAGE_KEYS, COVERAGE_STATUSES, PHASES, _call_row
+from sandglass.inputs import DEFAULT_MODE, MODES, ProposalError, load_proposals_file
 from sandglass.policy import PolicyError, check_scan_paths
+from sandglass.text import terminal
 # violation_type, VIOLATION_TYPES and LINK_REASON moved to score.py (#209);
 # imported here so batch.violation_type and the others keep working.
-from sandglass.text import terminal
-from sandglass.score import LINK_REASON, VIOLATION_TYPES, violation_type  # noqa: F401
+from sandglass.score import LINK_REASON, VIOLATION_TYPES, entry_key, violation_type  # noqa: F401
 
 # The dataset's row format. #209 made it 2: `score` is filled in and
 # `score_formula` is a new field (and CSV column). #264 made it 3: which image
-# ran the scan (`image_digest`, `image_kind`) and `retries`. Rows of every
+# ran the scan (`image_digest`, `image_kind`) and `retries`; #272 added
+# `exercise`, #273 `policy_score`, and #275 the proposals and the entries. Rows of every
 # version can be read, so no file has to be migrated: a schema-1 row keeps
 # score null, and a row before schema 3 has no image recorded.
 # A new score formula means a new schema too.
-# Schema 3 is open until v0.9.0 is tagged: #272 and #273 append their fields
-# at the end, and never rename or move one. After the tag, any change is 4.
+# Schema 3 is open until v0.9.0 is tagged: #272, #273 and #275 append their
+# fields at the end, and never rename or move one. After the tag, any change is 4.
+# A schema-3 row without one of those fields reads as "not recorded".
 SCHEMA = 3
 READABLE_SCHEMAS = (1, 2, 3)
 
@@ -74,11 +82,22 @@ ROW_FIELDS = (
     "domains", "domains_not_allowed", "dns_names", "programs", "install_programs",
     "coverage", "stability", "observation_events", "durations", "environment",
     "sandglass_version", "scanned_at", "report", "score", "score_formula",
-    "image_digest", "image_kind", "retries",
+    "image_digest", "image_kind", "retries", "exercise", "policy_score",
+    "entries", "entries_total", "proposed_sha256", "proposed",
 )
-# (#264) What makes two scans the same scan, for resuming: the last two are the
-# "build" that made the row (build_label).
-KEY_FIELDS = ("package", "policy_sha256", "depth", "inputs", "sandglass_version", "image_digest")
+# (#264) What makes two scans the same scan, for resuming. The version and the
+# image are the "build" that made the row (build_label). proposed_sha256 (#275)
+# is null without proposals, and missing (so null too) in an older row.
+KEY_FIELDS = ("package", "policy_sha256", "depth", "inputs", "sandglass_version", "image_digest",
+              "proposed_sha256")
+# (#275) `entries` holds server-chosen text (paths, domains), so it has limits;
+# `entries_total` says how many there were.
+MAX_ENTRIES = 200
+MAX_ENTRY_CHARS = 300
+# The `proposed` field: what the separate proposed-inputs run did, never the
+# scan. NOT_RUN: the server never ran, so the proposals didn't either.
+NOT_RUN = "not run"
+PROPOSED_FIELDS = ("status", "accepted", "refused", "tools_total", *exercise.ROW_NUMBERS, "entries", "entries_total")
 UNRECORDED = "unrecorded"  # a build's missing part (rows before schema 3 have no image)
 # violations_by_type always has VIOLATION_TYPES as keys, 0 when there are none.
 # Fixed sub-keys of the other dict fields, for the CSV columns.
@@ -92,6 +111,9 @@ DICT_FIELDS = {
     "coverage": COVERAGE_FIELDS,
     "durations": DURATION_FIELDS,
     "environment": ENVIRONMENT_FIELDS,
+    "exercise": exercise.ROW_NUMBERS,
+    "policy_score": policy_score.NUMBERS,
+    "proposed": PROPOSED_FIELDS,
 }
 # The CSV's columns: a dict field becomes one column per sub-key ("coverage.ran").
 CSV_COLUMNS = tuple(f"{field}.{key}" if field in DICT_FIELDS else field
@@ -129,11 +151,16 @@ class BatchRow:
     spec: scan.PackageSpec
     policy: Path
     depth: str
+    proposed: dict | None = None    # (#275) load_proposals_file()'s answer: read once, scanned as read
+    inputs_file: str | None = None  # its file name, for the report's reproduce command
 
 
 # ---------------------------------------------------------------------------
 # The list file
 # ---------------------------------------------------------------------------
+
+DEEP_PROPOSED = "a row with an inputs file must be quick: proposed inputs are not run in deep scans"
+
 
 def parse_list(path: Path, default_policy: Path | None = None) -> list[BatchRow]:
     """The list file's rows, or BatchError("list.txt line 4: ...") for the
@@ -147,8 +174,8 @@ def parse_list(path: Path, default_policy: Path | None = None) -> list[BatchRow]
         def bad(message: str) -> BatchError:
             return BatchError(f"{path.name} line {number}: {message}")
 
-        if len(columns) > 3:
-            raise bad(f"expected SPEC [POLICY|-] [quick|deep], got {len(columns)} columns")
+        if len(columns) > 4:
+            raise bad(f"expected SPEC [POLICY|-] [quick|deep] [INPUTS.json], got {len(columns)} columns")
         try:
             spec = scan.parse_spec(columns[0])
         except scan.SpecError as exc:
@@ -168,7 +195,16 @@ def parse_list(path: Path, default_policy: Path | None = None) -> list[BatchRow]
         depth = columns[2] if len(columns) > 2 else client.DEFAULT_DEPTH
         if depth not in client.DEPTHS:
             raise bad(f"depth must be quick or deep, got {depth!r}")
-        rows.append(BatchRow(number, spec, policy, depth))
+        proposed = inputs_file = None
+        if len(columns) > 3:  # (#275)
+            if depth == "deep":
+                raise bad(DEEP_PROPOSED)
+            try:
+                proposed = load_proposals_file(columns[3])
+            except ProposalError as exc:
+                raise bad(terminal(f"inputs file {columns[3]}: {exc}")) from None
+            inputs_file = Path(columns[3]).name
+        rows.append(BatchRow(number, spec, policy, depth, proposed, inputs_file))
     return rows
 
 
@@ -289,12 +325,15 @@ def _programs(report: dict, install: bool) -> list[str]:
 
 
 def row_from_report(report: dict, spec: str, policy_path: Path, policy_sha: str, host: dict,
-                    image: dict, retries: int = 0) -> dict:
+                    image: dict, retries: int = 0, scored: dict | None = None,
+                    proposed_sha: str | None = None) -> dict:
     """One dataset row (ROW_FIELDS, in order) from one scan report.
 
     `image` is sandbox.image_identity()'s answer, `retries` how many rows the
-    key already has. The rest only reads the report: the verdict and every
-    count are the report's own.
+    key already has, `scored` own_policy_score()'s numbers (#273),
+    `proposed_sha` the proposals' sha256 (#275; None without an inputs file).
+    The rest only reads the report: the verdict and every count are the
+    report's own.
     Keys an older report lacks (environment, stability, observation) are null.
     """
     package = report.get("package") or {}
@@ -351,8 +390,63 @@ def row_from_report(report: dict, spec: str, policy_path: Path, policy_sha: str,
         "image_digest": image["digest"],
         "image_kind": image["kind"],
         "retries": retries,
+        # (#272) How many tools and calls ran, needed setup, rejected the input...
+        "exercise": exercise.row_numbers(report),
+        "policy_score": scored,  # (#273) null if it couldn't be scored, e.g. INCOMPLETE
+        **report_entries(violations, report.get("violation_groups", [])),  # (#275)
+        "proposed_sha256": proposed_sha,
+        "proposed": proposed_numbers(report) if proposed_sha else None,
     }
     return {field: row[field] for field in ROW_FIELDS}
+
+
+def report_entries(violations: list[dict], groups: list[dict]) -> dict:
+    """(#275) What a run did outside the policy, as distinct "phase: label"
+    texts, the entries the finding score counts (score.entry_key):
+    {"entries": [...], "entries_total": n}. At most MAX_ENTRIES are kept, each
+    at most MAX_ENTRY_CHARS characters ("..." at the end of a shortened one)."""
+    keys = dict.fromkeys(entry_key(group, violations) for group in groups)
+    texts = [f"{phase}: {label}" for label, phase in keys]
+    short = [t if len(t) <= MAX_ENTRY_CHARS else t[:MAX_ENTRY_CHARS - 3] + "..." for t in texts]
+    return {"entries": list(dict.fromkeys(short))[:MAX_ENTRIES], "entries_total": len(texts)}
+
+
+def proposed_numbers(report: dict) -> dict:
+    """(#275) The row's `proposed` field (PROPOSED_FIELDS), from the report's
+    proposed-inputs run alone. Its tools are classed by #272's own rules."""
+    record = (report.get("outside_input") or {}).get("proposed_inputs")
+    if record is None:  # the server never ran
+        return {**dict.fromkeys(PROPOSED_FIELDS), "status": NOT_RUN}
+    run = record["run"]
+    session = {"tools": [{"name": row["tool"]} for row in run["coverage"]["tools"]], "calls": run["exercised"]}
+    numbers = exercise.row_numbers({"exercise": exercise.exercise(session, lambda c: _call_row(c)["status"])})
+    return {"status": run["status"], "accepted": sum(record["accepted"].values()), "refused": len(record["refused"]),
+            "tools_total": len(session["tools"]), **numbers,
+            **report_entries(run["violations"], run["violation_groups"])}
+
+
+def retry(row: dict) -> bool:
+    """Does --retry-incomplete scan this row again? An INCOMPLETE scan, or
+    (#275) a proposed-inputs run that did not complete."""
+    return (row["verdict"] == "INCOMPLETE"
+            or (row.get("proposed") or {}).get("status") == outside_input.NOT_COMPLETED)
+
+
+def own_policy_score(policy: Path, sha: str, report: dict) -> dict | None:
+    """(#273) The numbers of the row's own policy against its own report
+    (policy_score.NUMBERS), or None. Never stops the batch: the scan is done
+    and its row is written either way."""
+    if report["verdict"] == "INCOMPLETE":
+        return None  # never scored; no note, the row says INCOMPLETE
+    try:
+        line = policy_score.score(policy, client.report_path(report))
+        problem = line["error"] or (None if line["policy_sha256"] == sha else "the policy file changed during the scan")
+    except Exception as exc:  # e.g. the report file is gone
+        problem = type(exc).__name__
+    if problem:
+        print(f"note: no policy score for this row: {terminal(problem)}", file=sys.stderr)
+        return None
+    return line["numbers"]
 
 
 # ---------------------------------------------------------------------------
@@ -386,11 +480,12 @@ def run_batch(rows: list[BatchRow], dataset: Path, registry_dir: Path | None = N
                   f"for this one ({build_label(build)}).", file=sys.stderr)
         for row in rows:
             sha = policy_sha256(row.policy)
+            proposed_sha = row.proposed["sha256"] if row.proposed else None
             key = key_of({"package": str(row.spec), "policy_sha256": sha, "depth": row.depth,
-                          "inputs": inputs_mode, **build})
+                          "inputs": inputs_mode, **build, "proposed_sha256": proposed_sha})
             keys.append(key)
             latest = done.get(key)
-            if latest is not None and not (retry_incomplete and latest["verdict"] == "INCOMPLETE"):
+            if latest is not None and not (retry_incomplete and retry(latest)):
                 print(f"skip {row.spec} ({row.policy.name}, {row.depth}): already in the dataset, "
                       f"{latest['verdict']}")
                 skipped += 1
@@ -398,7 +493,8 @@ def run_batch(rows: list[BatchRow], dataset: Path, registry_dir: Path | None = N
             print(f"\n===== batch: {row.spec} ({row.policy.name}, {row.depth}) =====")
             try:
                 report = client.run_scan(row.spec, row.policy, registry_dir, inputs_mode=inputs_mode,
-                                         **client.depth_argument(row.depth))
+                                         **client.depth_argument(row.depth),
+                                         **client.proposed_argument(row.proposed, Path(row.inputs_file or "")))
             except PolicyError as exc:
                 raise BatchStopped(terminal(f"policy {row.policy}: {exc}"), written, 2) from None
             now = sandbox.image_identity()
@@ -409,7 +505,8 @@ def run_batch(rows: list[BatchRow], dataset: Path, registry_dir: Path | None = N
                     written, client.EXIT_CODES["INCOMPLETE"],
                     hint="this is not a resume: with the new image, the same command scans every row again")
             new = row_from_report(report, str(row.spec), row.policy, sha, host, image,
-                                  retries=latest["retries"] + 1 if latest else 0)
+                                  retries=latest["retries"] + 1 if latest else 0,
+                                  scored=own_policy_score(row.policy, sha, report), proposed_sha=proposed_sha)
             append_row(dataset, new)
             done[key] = new
             written += 1
@@ -495,7 +592,7 @@ def batch_main(argv: list[str]) -> None:
                     "scan to a dataset file (JSON Lines). Running it again skips rows already in "
                     "the dataset. Exit code: 0 every row has a dataset row, 2 usage error, "
                     "3 sandbox error, 130 Ctrl-C. Export: sandglass batch export DATASET.jsonl")
-    parser.add_argument("list", type=Path, help="the list file: SPEC [POLICY|-] [quick|deep] per line")
+    parser.add_argument("list", type=Path, help="the list file: SPEC [POLICY|-] [quick|deep] [INPUTS.json] per line")
     parser.add_argument("--policy", type=Path, help="the policy for rows that name none (or '-')")
     parser.add_argument("--deep", action="store_true", help="make every row a deep scan")
     parser.add_argument("--dataset", type=Path, default=client.REPORTS_DIR / "dataset.jsonl",
@@ -505,7 +602,8 @@ def batch_main(argv: list[str]) -> None:
     parser.add_argument("--inputs", choices=MODES, default=DEFAULT_MODE,
                         help=f"how each tool's input is built, for every row (default: {DEFAULT_MODE})")
     parser.add_argument("--retry-incomplete", action="store_true",
-                        help="scan again the rows whose latest dataset row is INCOMPLETE")
+                        help="scan again the rows whose latest dataset row is INCOMPLETE, or whose "
+                             "proposed-inputs run did not complete")
     args = parser.parse_args(argv)
     if not args.list.is_file():
         parser.error(f"list file not found: {args.list}")
@@ -519,6 +617,9 @@ def batch_main(argv: list[str]) -> None:
     try:
         rows = parse_list(args.list, args.policy)
         if args.deep:
+            for r in rows:
+                if r.proposed:
+                    raise BatchError(f"{args.list.name} line {r.line}: {DEEP_PROPOSED}")
             rows = [BatchRow(r.line, r.spec, r.policy, "deep") for r in rows]
         check_policies(rows)
         load_done(args.dataset)

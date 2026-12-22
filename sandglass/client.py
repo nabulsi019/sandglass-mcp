@@ -56,7 +56,7 @@ from sandglass.compare import (build_report, compare, compare_install, coverage,
                                with_second_run, write_reports)
 from sandglass.inputs import (DEFAULT_MODE, MAX_PROPOSALS_PER_TOOL, MAX_VARIANTS, MODES, TOOL_NOT_LISTED,
                               BuildLimits, InputError, ProposalError, argument_summary, arguments_of,
-                              build_arguments, build_inputs, check_proposal, input_variants,
+                              build_arguments, build_inputs, check_proposal, fit_tools, input_variants,
                               load_proposals_file, new_pattern_budget, proposed_inputs, sample_path)
 from sandglass.policy import (AGENT_CONFIG_PATHS, BASELINE_FILES, Policy, PolicyError, check_scan_paths,
                               load_install_baseline, load_policy)
@@ -91,6 +91,12 @@ REPORTS_DIR = reports_dir()
 TRACE_2_FILENAME = "trace-2.txt"
 # (#206) The proposed-inputs run's trace, next to them.
 PROPOSED_TRACE_FILENAME = "trace-proposed.txt"
+# (#275) The normal run's full tool list (names, descriptions, input schemas),
+# next to its trace, never in the report (#206): the prompts of
+# scripts/model_answers.py are made from it. At most MAX_TOOLS_JSON
+# characters, whatever the server sends (inputs.fit_tools).
+TOOLS_FILENAME = "tools.json"
+MAX_TOOLS_JSON = 1024 * 1024
 # The work dir in every run's path mapping (#144).
 WORKDIR_MAPPING = {str(sandbox.CONTAINER_WORKDIR): "the server's working directory: "
                                                    "an empty folder in the scratch /tmp (in memory)"}
@@ -426,6 +432,8 @@ async def run(params: StdioServerParameters, server_name: str, errlog=sys.stderr
                 session_record["tools"].append({"name": tool.name, "description": tool.description,
                                                 "arguments": summary})
             say()
+            if "tools_file" in session_record:  # (#275) set by _traced_session, for the normal run
+                write_tool_list(session_record["tools_file"], tools)
             if proposed is not None:
                 # (#206) The proposed-inputs run: the quick budget, set above.
                 await _proposed_calls(session, tools, session_record, deadline, proposed)
@@ -751,7 +759,8 @@ def run_sandboxed(server_script: Path, policy_path: Path, server_args: list[str]
     }
     return _trace_and_report(server, timestamp, command, args, policy, runtime, multiarch,
                              path_mapping, durations, setup=setup, server_env=server_env, depth=depth,
-                             pdf=pdf, proposed=proposed, proposed_args=proposed_args, claims=claims)
+                             pdf=pdf, proposed=proposed, proposed_args=proposed_args, claims=claims,
+                             server_path=str(sandbox.to_container_path(server_script)))
 
 
 def _trace_and_report(server: str, timestamp: str, command: str, args: list[str], policy: Policy,
@@ -761,7 +770,7 @@ def _trace_and_report(server: str, timestamp: str, command: str, args: list[str]
                       server_env: dict | None = None, depth: str = DEFAULT_DEPTH,
                       pdf: bool = False, checked_policy: dict | None = None,
                       proposed: dict | None = None, proposed_args: list[str] | None = None,
-                      claims: dict | None = None) -> dict:
+                      claims: dict | None = None, server_path: str | None = None) -> dict:
     """Run the docker command under strace, compare, write and return the report.
 
     Shared by fixture mode (run_sandboxed) and scan mode (run_scan). The
@@ -778,6 +787,8 @@ def _trace_and_report(server: str, timestamp: str, command: str, args: list[str]
     made after the normal run(s) and reported only under "outside_input".
     `claims` (#207): loaded claims, compared with what the run did after the
     verdict is final, reported only under "outside_input".
+    `server_path` (fixture mode, #273): the server's path in the container,
+    for `sandglass policy-score` (a scan has its package's entry point).
     """
     if setup:
         say(f"Server setup: {setup_line(setup)}")
@@ -823,6 +834,8 @@ def _trace_and_report(server: str, timestamp: str, command: str, args: list[str]
         report = build_report(server, timestamp, policy, session, result, trace_file,
                               path_mapping, _baseline(policy, runtime, multiarch), package, setup, depth,
                               environment=env_record, policy_check=checked_policy)
+        if server_path is not None:
+            report["server_path"] = server_path
         if claims is not None:
             # (#207) Only after the verdict is final: claims never change it.
             # Run 2's own result too, for its programs and files.
@@ -880,7 +893,7 @@ def proposed_record(proposed: dict, session: dict, result: dict, trace_file: Pat
     fixed reason, the run's own verdict, violations, calls and coverage, the
     tools it reached that the normal scan didn't run, and the summary line."""
     checked = session.get("proposed")  # None if the session failed before the tools were listed
-    if checked is not None and not session.get("calls") and not checked["accepted"]:
+    if checked is not None and not session.get("error") and not session.get("calls") and not checked["accepted"]:
         status = outside_input.NONE_ACCEPTED
     elif result["verdict"] == "INCOMPLETE" or checked is None:
         status = outside_input.NOT_COMPLETED
@@ -930,6 +943,8 @@ def _traced_session(params: StdioServerParameters, server: str, trace_file: Path
     verdict INCOMPLETE.
     """
     session = new_session_record()  # filled in by run(), kept even if it fails half-way
+    if replay is None and proposed is None:
+        session["tools_file"] = trace_file.with_name(TOOLS_FILENAME)  # (#275) run() writes the tool list there
     with open(trace_file, "w", encoding="utf-8") as trace_out:
         try:
             # run() keeps to the time budget itself (#140); this is only the
@@ -941,8 +956,11 @@ def _traced_session(params: StdioServerParameters, server: str, trace_file: Path
                                              **depth_argument(depth), **extra),
                                          session_limit(depth)))
         except BaseException as exc:  # includes ExceptionGroup from anyio task groups
-            if isinstance(exc, KeyboardInterrupt):
-                raise
+            if isinstance(exc, KeyboardInterrupt) or (
+                    # (#275) Ctrl-C during a slow schema check comes out inside anyio's
+                    # group: it must stop the scan, not count as a failed session.
+                    isinstance(exc, BaseExceptionGroup) and exc.subgroup(KeyboardInterrupt)):
+                raise KeyboardInterrupt from None
             session["error"] = describe_error(exc)
             say_lines(f"Session failed: {session['error']}")
     return session
@@ -972,6 +990,16 @@ def claim_timestamp(server: str) -> str:
 
 def _trace_path(server: str, timestamp: str) -> Path:
     return REPORTS_DIR / "trace" / f"{server}_{timestamp}"
+
+
+def write_tool_list(path: Path, tools: list[Tool]) -> None:
+    """(#275) Write the server's tool list as compact JSON (inputs.fit_tools).
+    Nothing depends on it: if it can't be written, the scan goes on."""
+    try:
+        tools = [{"name": t.name, "description": t.description, "input_schema": t.input_schema} for t in tools]
+        path.write_text(json.dumps(fit_tools(tools, MAX_TOOLS_JSON), separators=(",", ":")) + "\n", encoding="utf-8")
+    except Exception as exc:
+        say(f"Tool list not written: {describe_error(exc)}")
 
 
 def _trace_dir(server: str, timestamp: str) -> Path:
@@ -1483,6 +1511,10 @@ def main() -> None:
     if sys.argv[1:2] == ["validate-policy"]:
         validate_policy_main(sys.argv[2:])  # sandglass validate-policy <file> (#220)
         return
+    if sys.argv[1:2] == ["policy-score"]:
+        from sandglass import policy_score  # imported here: policy_score imports this module
+        policy_score.policy_score_main(sys.argv[2:])  # sandglass policy-score <policy> <report> (#273)
+        return
     if sys.argv[1:2] == ["serve"]:
         from sandglass import serve  # imported here: serve imports this module
         serve.serve_main(sys.argv[2:])  # sandglass serve: an MCP server over stdio (#53)
@@ -1495,6 +1527,7 @@ def main() -> None:
                                                  "(To scan a published package: sandglass scan -h; "
                                                  "to compare two versions: sandglass diff -h; "
                                                  "to check a policy: sandglass validate-policy -h; "
+                                                 "to compare one with a finished run: sandglass policy-score -h; "
                                                  "to run Sandglass as an MCP server: sandglass serve -h; "
                                                  "to scan a list into a dataset: sandglass batch -h) "
                                                  "With --sandbox, exit code: 0 CLEAN, 1 VIOLATIONS, "

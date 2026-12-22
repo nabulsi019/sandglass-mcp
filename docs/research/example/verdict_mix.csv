@@ -1,4 +1,4 @@
-"policy_name","depth","CLEAN","VIOLATIONS","INCOMPLETE","total"
-"no_network_v1","quick","4","2","1","7"
-"read_only_folder_v1","quick","4","2","1","7"
-"read_only_folder_v1","deep","4","2","0","6"
+"policy_name","depth","CLEAN (exercised)","CLEAN (little or nothing exercised)","VIOLATIONS","INCOMPLETE","total"
+"no_network_v1","quick","3","0","3","1","7"
+"read_only_folder_v1","quick","3","0","3","1","7"
+"read_only_folder_v1","deep","3","0","3","0","6"

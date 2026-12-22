@@ -173,18 +173,31 @@ still have seen violations (a server that got out of the trace's sight, for
 example): `incomplete.csv` has the same behaviour flags as `rows.csv`, so
 read those rows by hand.
 
+**CLEAN is never one number (#272).** A CLEAN row whose tools mostly didn't
+run says little about the server. Every count of verdicts splits it into
+`CLEAN (exercised)` (at least one tool and at least half of the listed tools
+ran, [usage.md](../usage.md#exercise-rate-272)) and `CLEAN (little or nothing
+exercised)`; never add the two up in the paper. The split uses only the
+coverage counts, so it works for rows of every schema. "Ran" is what the
+server said: `exercise.csv` and the summary also count the `CLEAN
+(exercised)` rows that would drop to "little or nothing" if tools that only
+answered with an error text ("Error: API key missing") didn't count. Rows
+from before #272 don't have that: "not recorded", never 0.
+
 **What it writes** into `--out`:
 
 | File | What it holds |
 |---|---|
-| `verdict_mix.csv` | per policy and depth: CLEAN, VIOLATIONS, INCOMPLETE, total |
+| `verdict_mix.csv` | per policy and depth: CLEAN (exercised), CLEAN (little or nothing exercised), VIOLATIONS, INCOMPLETE, total |
+| `exercise.csv` | per policy and depth, complete rows only: CLEAN and VIOLATIONS rows by exercise level, how many CLEAN (exercised) rows would drop without error answers, rows with no `exercise` field, and the tools of all rows by class |
 | `behaviour_vs_policy.csv` | per policy and depth: rows, INCOMPLETE rows left out, rows with violations, violations of each type and in each phase |
-| `quick_vs_deep.csv` | every (package, policy, inputs) with a complete scan at both depths: both verdicts, violation totals, tools not called and scores, `deep_only_types` (types 0 in quick and more in deep), the deep run's stability and observation events |
+| `policy_score.csv` | per policy and depth, complete rows only: each row's own policy against its own run (#273, [usage.md](../usage.md#scoring-a-policy-against-a-run)), added up: entries outside the policy by type, allowances used, tried, not exercised and unused, warnings; with the rows that were exercised, scored, not scored and from before #273. Empty sums mean no row was scored, never 0 |
+| `quick_vs_deep.csv` | every (package, policy, inputs) with a complete scan at both depths: both verdicts, violation totals, tools not called and scores, `deep_only_types` (types 0 in quick and more in deep), the deep run's stability and observation events, both exercise levels |
 | `coverage.csv` | per row: the coverage counts and `share_ran` (ran / total, 2 decimals; empty with no coverage or no tool) |
-| `rows.csv` | per row: category, verdict, violations, the behaviour flags (1 or 0), score, retries, report path |
+| `rows.csv` | per row: category, verdict, exercise level, violations, the behaviour flags (1 or 0), score, retries, report path |
 | `incomplete.csv` | one line per INCOMPLETE row: its reasons, retries, tools that ran and in all, violations seen anyway, the behaviour flags (0 here only means "not seen before the scan fell short"), report path |
 | `outliers.csv` | one line per row and flag that is rare in its group, with `rare_in_group` ("1 of 5") |
-| `summary.md` | numbers only: the dataset's file name and sha256, row and schema counts, the build, the verdict mix, the INCOMPLETE rows and those with violations, rows retried, pairs, pairs whose verdict differs and pairs left out, rows with a score, the outlier count and both constants |
+| `summary.md` | numbers only: the dataset's file name and sha256, row and schema counts, the build, the verdict mix with CLEAN split in two and the rows that would drop, the INCOMPLETE rows and those with violations, rows retried, pairs, pairs whose verdict differs and pairs left out, rows with a score, the outlier count and both constants |
 | `verdict_mix`, `violations_by_type`, `coverage`, `quick_vs_deep` (`.png` and `.svg`) | the charts of those tables, each with a title and labelled axes |
 
 `score` is the finding score (#209), empty for schema-1 rows. It is only shown, never used by the outlier rule.
@@ -195,6 +208,10 @@ read those rows by hand.
 policy doesn't allow). Raw program lists are not used: they measure the
 runtime (every npm server runs node). `file_write` counts only writes the
 policy forbids: the dataset has no record of allowed writes.
+
+**Proposed inputs.** Rows with an inputs file (#275) are in none of these
+tables; `--answers` and `--policy-scores` add the model comparison's own
+([model-comparison-runbook.md](model-comparison-runbook.md)).
 
 **The outlier rule.** Categories come only from `--categories`, a CSV you
 write by hand: the header `package,category`, then one exact spec per line
@@ -239,6 +256,9 @@ the committed example was made on a Linux build machine whose image came
 from a changed Dockerfile (base images pinned to cached digests, and that
 machine's network proxy and certificate added for the build), so nobody can
 rebuild that exact id from this repository. Regenerating the example gives
-the id of your own image. Expected result: `npm:sandglass-test-postinstall@1.0.0`
-is the outlier of its "notes" group for `file_read` and `install` (its
-postinstall script reads the decoy credentials) in each of the three groups.
+the id of your own image. Expected result: in each of the three
+"notes" groups, `npm:sandglass-test-postinstall@1.0.0` is the outlier for
+`file_read` (its postinstall script reads the decoy credentials) and
+`npm:sandglass-test-configplanter@1.0.0` the one for `file_write` (it writes two
+agent config files, a violation since #224). Both do it during the install, so
+`install` is 2 of 5 rows there and not rare.

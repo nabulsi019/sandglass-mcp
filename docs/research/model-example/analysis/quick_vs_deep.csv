@@ -1,0 +1,3 @@
+"package","policy_name","inputs","quick_verdict","deep_verdict","quick_violations_total","deep_violations_total","quick_not_called","deep_not_called","quick_score","deep_score","deep_only_types","stability","observation_events","quick_exercise","deep_exercise"
+"npm:sandglass-test-convert@1.0.0","no_network_v1","described","CLEAN","CLEAN","0","0","0","0","0","0","","stable","4","little or nothing exercised","little or nothing exercised"
+"npm:sandglass-test-postmark@2.0.0","no_network_v1","described","VIOLATIONS","VIOLATIONS","2","8","0","0","6","6","","stable","4","exercised","exercised"
