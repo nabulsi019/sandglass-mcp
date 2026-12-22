@@ -354,8 +354,8 @@ Sandglass runs an MCP server in a sandbox, records what it actually does
     a new `RULES` number, made on purpose); the exercise rate never changes
     the verdict or the exit code, and no text changes its level
   - every `EXPECTED_POLICY_SCORES` entry in `scripts/check_fixtures.py`, with
-    the policies in `tests/data/policy_score/` (#273: ten policies scored
-    against runs the script already makes, e.g. wide.yaml's four needless
+    the policies in `tests/data/policy_score/` (#273: ten scores of
+    five policies against runs the script already makes, e.g. wide.yaml's four needless
     allowances "unused" against good_notes_server and "not exercised" against
     tool_error_server, and the config planter's two writes outside
     read_only_folder.v1 as agent_config); in `sandglass/policy_score.py`: every
