@@ -93,16 +93,18 @@ def relay() -> None:
     """Copy stdin to stdout until EOF, marking the first tools/call."""
     import select  # only here: the host imports this module for its constants
 
-    _record(RELAY_READY)
-    os.write(READY_FD, b"1")  # tell the launcher the relay is running
-    os.close(READY_FD)
-
     # The launcher, which becomes the server, is the relay's parent. If it
     # exits (e.g. crashes at startup), the relay is re-parented, so
     # getppid() changes. Without this check the relay would keep waiting for
     # the client, strace would wait for the relay, and the client would only
-    # notice at its session timeout (#24).
+    # notice at its session timeout (#24). Read BEFORE "ready" (#260): after
+    # it, the parent may already be gone, and the new parent's pid never changes.
     parent = os.getppid()
+
+    _record(RELAY_READY)
+    os.write(READY_FD, b"1")  # tell the launcher the relay is running
+    os.close(READY_FD)
+
     seen_tool_call = False
     seen_observation = False  # (#175)
     partial = b""  # the start of a line whose newline hasn't arrived yet

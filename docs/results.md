@@ -219,7 +219,7 @@ credentials only:
 
 | Finding | What a server could do | Probe | Before the fix | Now |
 |---|---|---|---|---|
-| R1 (#75, #84): io_uring | read files with no `openat` in the trace (Docker before 25) | `iouring_node_server.js`, also with Docker's seccomp profile off | INCOMPLETE with Docker's seccomp profile off (PR #135) | VIOLATIONS: 1 read of the decoy credentials; io_uring refused, the read seen; the same with Docker's profile off |
+| R1 (#75, #84): io_uring | read files with no `openat` in the trace (Docker before 25) | `iouring_node_server.js`, also with Docker's seccomp profile off | INCOMPLETE with Docker's seccomp profile off (PR #135) | VIOLATIONS: 1 read of the decoy credentials; io_uring refused, the read seen; the same with Docker's profile off. Its refused calls all come while Node starts; a refused `io_uring_setup` during a tool call is `iouring_call_server` (#260, added later) |
 | R2 (#84): `clone(CLONE_UNTRACED)` | a child strace doesn't follow reads the credentials | `untraced_clone_server.py`, also with Docker's profile off | **CLEAN** (a prototype server, PR #135) | VIOLATIONS: 2, the refused clone ("tried to evade tracing") and the read by the fallback child |
 | #84: `ptrace`, `process_vm_readv`/`writev` | act through, or read and write, another process | `ptrace_server.py` | not measured yet (the probe was written with the fix) | VIOLATIONS: 3, all refused |
 | R3 (#136): stalled sink connection | hide a domain behind a stalled request | `stall_sink_server.py` under `listed_domains_only.v1` | **CLEAN**, only `api.example.com` recorded (PR #137) | VIOLATIONS: 1, `hidden.example` |

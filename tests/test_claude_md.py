@@ -283,3 +283,16 @@ def test_every_claims_fixture_is_protected():
     for target, (claims_file, *_rest) in check_fixtures.EXPECTED_CLAIMS.items():
         assert target.removesuffix(".py").split("@")[0] in PROTECTED
         assert f"`tests/data/claims/{claims_file.name}`" in PROTECTED
+
+
+def test_every_fail_closed_fixture_is_protected():
+    # (#260) the killed helpers, the io_uring call inside a tool call, the
+    # old-Docker git scan, and the run count they are part of.
+    for item in ("`EXPECTED_KILLED_HELPERS`", "`EXPECTED_IOURING_CALL`", "`EXPECTED_OLD_DOCKER_GIT_SCANS`",
+                 "`RUN_DICTS`"):
+        assert item in PROTECTED, f"{item!r} is not in CLAUDE.md's protected items"
+    fixtures = [*check_fixtures.EXPECTED_KILLED_HELPERS, *(f for f, _ in check_fixtures.EXPECTED_IOURING_CALL)]
+    for fixture in fixtures:
+        assert fixture.removesuffix(".py") in PROTECTED
+    for package in check_fixtures.EXPECTED_OLD_DOCKER_GIT_SCANS:
+        assert package.split("@")[0] in PROTECTED

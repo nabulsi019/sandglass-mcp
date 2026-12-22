@@ -221,6 +221,11 @@ got.
   queries only adds markers; the trace size cap (#83) makes an oversized
   trace INCOMPLETE. The recorder runs as the server's user, like the sink:
   a server that kills it makes the run INCOMPLETE.
+- **A server that kills the network sink** (#260) makes the run INCOMPLETE
+  only if a connection to the sink was still unrecorded. If nothing was
+  connected, no reason says that the sink is gone: a later attempt to reach
+  it fails and is a violation (unless the policy allows all network
+  access), but which domain it wanted isn't known.
 
 ## The image
 

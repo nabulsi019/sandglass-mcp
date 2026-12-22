@@ -336,6 +336,69 @@ def test_weasyprint_fetches_nothing(no_engines, monkeypatch, tmp_path):
         seen["url_fetcher"]("http://example.invalid/x.css")
 
 
+@pytest.mark.parametrize("fails", [False, True])
+def test_playwright_loads_only_the_file_with_its_sandbox_on_and_no_javascript(no_engines, monkeypatch, tmp_path, fails):
+    # (#260) A stand-in for playwright.sync_api that records what it is asked.
+    seen = {"closed": 0}
+
+    class FakePage:
+        def route(self, pattern, handler):
+            seen.update(pattern=pattern, handler=handler)
+
+        def goto(self, url):
+            seen["url"] = url
+            if fails:
+                raise RuntimeError("page crashed")
+
+        def pdf(self, path):
+            Path(path).write_bytes(b"%PDF-1.7 fake")
+
+    class FakeBrowser:
+        def new_page(self, **options):
+            seen["page"] = options
+            return FakePage()
+
+        def close(self):
+            seen["closed"] += 1
+
+    class FakePlaywright:
+        def __init__(self):
+            self.chromium = types.SimpleNamespace(launch=self.launch)
+
+        def launch(self, **options):
+            seen["launch"] = options
+            return FakeBrowser()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    monkeypatch.setitem(sys.modules, "playwright", types.ModuleType("playwright"))
+    monkeypatch.setitem(sys.modules, "playwright.sync_api", types.SimpleNamespace(sync_playwright=FakePlaywright))
+    html_path = html_report.write_html(full_report("tok"), tmp_path)
+    pdf, message = html_report.write_pdf(html_path)
+    if fails:
+        assert pdf is None and "Playwright: page crashed" in message
+    else:
+        assert pdf == html_path.with_suffix(".pdf") and message == "PDF made with Playwright"
+    assert seen["launch"] == {"chromium_sandbox": True} and seen["page"] == {"java_script_enabled": False}
+    assert seen["url"] == html_path.resolve().as_uri() and seen["pattern"] == "**/*"
+    assert seen["closed"] == 1
+
+    # What the page's request handler does with each address.
+    def asked_for(url: str) -> list[str]:
+        done = []
+        seen["handler"](types.SimpleNamespace(request=types.SimpleNamespace(url=url),
+                                              continue_=lambda: done.append("loaded"),
+                                              abort=lambda: done.append("aborted")))
+        return done
+    assert asked_for(seen["url"]) == ["loaded"]
+    for url in ("http://example.invalid/x.css", "https://example.invalid/", "ws://example.invalid/", "data:text/css,x"):
+        assert asked_for(url) == ["aborted"]
+
+
 # --- 4. the CLI ------------------------------------------------------------------------
 
 @pytest.mark.parametrize("verdict, code", [("CLEAN", 0), ("VIOLATIONS", 1), ("INCOMPLETE", 3)])
