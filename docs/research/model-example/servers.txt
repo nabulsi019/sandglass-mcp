@@ -1,0 +1,5 @@
+# The model comparison's example (#275): our own test packages only.
+# Made by scripts/make_model_example.py from the local test registry.
+npm:sandglass-test-convert@1.0.0
+npm:sandglass-test-postmark@2.0.0
+pypi:sandglass-test-tampered@1.0.0      # never starts: its hash doesn't match

@@ -1,0 +1,18 @@
+```yaml
+name: proposed_policy
+description: Reads its rates.
+filesystem:
+  read_allow: [data/rates]
+  read_deny: []
+  write_allow: []
+network:
+  allow: false
+  allow_domains: []
+process:
+  exec_allow: []
+runtime_allow:
+  - "{python_base}"
+  - "{venv}"
+  - "{server_script}"
+  - "={server_dir}"
+```

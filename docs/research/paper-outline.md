@@ -64,7 +64,7 @@ Policies: the three versioned templates in `policies/templates/`
 | Batch scans into one dataset (JSON Lines, one row per scan, resumable; CSV export) | `sandglass batch`, row fields in [usage.md](../usage.md#batch-scans-and-the-dataset) (#205) | exists: `sandglass/batch.py` |
 | How the owner runs the study | [running-the-study.md](running-the-study.md) | exists: `docs/research/running-the-study.md` |
 | Finding score in every row (`score`, `score_formula`) | (#209) | exists: `sandglass/score.py` |
-| Proposed tool inputs from outside Sandglass (`--inputs-file`), a separate run, never the verdict | (#206) | exists per scan: `sandglass/inputs.py` (the checks), `sandglass/client.py` (the run); not in the dataset (`sandglass batch` ignores `outside_input`, [usage.md](../usage.md#proposed-inputs---inputs-file)) |
+| Proposed tool inputs from outside Sandglass (`--inputs-file`), a separate run, never the verdict | (#206) | exists per scan: `sandglass/inputs.py` (the checks), `sandglass/client.py` (the run), and in the dataset through the batch list's 4th column (#275, [usage.md](../usage.md#batch-scans-and-the-dataset)) |
 | Claims vs behaviour (`--claims-file`), never the verdict | (#207) | exists per scan: `sandglass/claims.py`; not in the dataset (same) |
 
 The selection's caps and bounds, as [selection.md](selection.md) states
@@ -94,7 +94,7 @@ names its producer.
 | T4 | Outliers within a category (a behaviour flag rare in its group) | `scripts/analyze_dataset.py` → `outliers.csv` (#208), with a `categories.csv` the owner writes by hand | exists: `scripts/analyze_dataset.py`; the categories file: planned (owner) |
 | T5 | Finding score per row (shown, never ranked across policies or depths) | dataset field `score` (#209), in `rows.csv` | exists: `sandglass/score.py`, `scripts/analyze_dataset.py` |
 | T6 | Claims vs behaviour across the study: claimed and seen, seen but not claimed, claimed but not seen | per scan: `--claims-file` (#207). Across a dataset: nothing reads `outside_input` | planned: not built, and no issue open yet |
-| T7 | Proposed-input coverage: tools reached only with proposed inputs | per scan: `--inputs-file` (#206). Across a dataset: nothing reads `outside_input` | planned: not built, and no issue open yet |
+| T7 | Proposed-input coverage: tools reached only with proposed inputs | per scan: `--inputs-file` (#206). Across a dataset: `scripts/analyze_dataset.py --answers` → `input_sources.csv`, `one_source_only.csv` (#275, [model-comparison-runbook.md](model-comparison-runbook.md)) | exists: `scripts/analyze_dataset.py`; the answers: planned (owner) |
 
 The outlier rule's constants, as
 [running-the-study.md](running-the-study.md#7-analyse) states them:

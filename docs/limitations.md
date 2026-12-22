@@ -151,11 +151,21 @@ got.
   that check would run the server's own patterns in Sandglass's process.
   A malformed result counts as a normal one; what the server did is judged
   either way.
+- **The model comparison compares unlike things** (#275,
+  [runbook](research/model-comparison-runbook.md)). A proposed-inputs run has the
+  sample files and a normal quick scan doesn't; a policy is scored against one
+  run, which may never trigger what a proposed input does; and an entry seen
+  with only one source may be chance (the repeated normal scans show how much a
+  server varies, for `described` only). A README or tool list can steer the
+  model that reads it: the prompts say it is data, and nothing enforces that.
 - **`--inputs-file` can still hang on a hostile schema.** The normal scan's
   limits above don't cover the check of proposed inputs: a schema with
   deeply doubled `allOf`s can keep `sandglass scan --inputs-file` busy
-  without end (Ctrl-C stops it). Through `sandglass serve` the 2-hour limit
-  per scan ends it. #261 is the fix.
+  without end (pressing Ctrl-C twice stops it). In `sandglass batch`, one such row with an
+  inputs file (#275) stops the whole batch, and running it again starts with
+  that row again: take it out of the list
+  ([runbook, step 7](research/model-comparison-runbook.md#7-scan-the-proposed-inputs)).
+  Through `sandglass serve` the 2-hour limit per scan ends it. #261 is the fix.
 - **Claims are matched literally** (#207, `--claims-file`). Sandglass
   compares the exact domains, paths and program names it is given, nothing
   more: "it sends email" or "it reads your config" can't be matched. The

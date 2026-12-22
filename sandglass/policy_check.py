@@ -21,11 +21,9 @@ import posixpath
 import tempfile
 from pathlib import Path
 
-import yaml
-
 from sandglass import sandbox
 from sandglass.compare import _is_under
-from sandglass.policy import AGENT_CONFIG_PATHS, Policy, PolicyError, load_policy
+from sandglass.policy import AGENT_CONFIG_PATHS, Policy, PolicyError, _read_yaml, load_policy
 
 # Shown with every summary: the paths in a policy are paths in the sandbox.
 SANDBOX_NOTE = ("This scan ran in Sandglass's sandbox against stand-in files (a decoy home with fake "
@@ -103,9 +101,10 @@ def describe(path: str | Path) -> dict:
 
 
 def _raw(path: str | Path) -> dict:
-    """The YAML as written (load_policy has already checked it's a mapping)."""
-    with open(path, encoding="utf-8") as f:
-        return yaml.safe_load(f)
+    """The YAML as written (load_policy has already checked it's a mapping).
+    Read like load_policy does, so a file that is nested so deeply that only
+    the second read fails is an error message too (#275)."""
+    return _read_yaml(path)
 
 
 # ---------------------------------------------------------------------------

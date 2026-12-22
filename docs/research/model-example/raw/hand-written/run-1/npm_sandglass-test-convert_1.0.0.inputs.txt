@@ -1,0 +1,5 @@
+Here is one input for the only tool. The README lists the three codes.
+
+```json
+{"version": 1, "tools": {"convert": [{"amount": 10, "currency": "EUR"}]}}
+```

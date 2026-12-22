@@ -1,0 +1,3 @@
+"kind","label","model","version","servers","answers","valid","no_file","invalid","not_asked","refused_by_rule","refused_by_hand","servers_all_runs_equal","servers_some_runs_equal","servers_no_runs_equal","servers_not_valid_in_every_run"
+"inputs","hand-written","none: written by hand for this example","none","2","6","3","1","1","0","1","0","0","0","0","2"
+"policy","hand-written","none: written by hand for this example","none","2","6","3","1","1","0","1","0","0","0","0","2"
