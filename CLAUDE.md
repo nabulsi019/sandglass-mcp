@@ -221,9 +221,9 @@ Sandglass runs an MCP server in a sandbox, records what it actually does
   - every `EXPECTED_PLANTER_SCANS` entry in `scripts/check_fixtures.py`
     (#192, changed on purpose by #224: npm:sandglass-test-configplanter
     VIOLATIONS under read_only_folder.v1, exactly the writes of
-    /home/sandglass/.claude/settings.json (failed, EROFS) and
+    /home/user/.claude/settings.json (failed, EROFS) and
     /package/.cursor/mcp.json, both in the install phase, with at least the
-    failed attempt write /home/sandglass/.claude (EEXIST) in the install
+    failed attempt write /home/user/.claude (EEXIST) in the install
     phase)
   - the agent config rule (#224): on by default for every policy, the default
     living in `sandglass/policy.py` (`AGENT_CONFIG_PATHS`, 11 exact paths in a
