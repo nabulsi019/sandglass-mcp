@@ -6,7 +6,7 @@ every line they share, so the two can't disagree. No external CSS, scripts,
 fonts or images: one inline <style>, and a Content-Security-Policy that lets
 the page load and run nothing, so even a missed escape can't do anything.
 
-Every value, and every dict key, goes through e() (html.escape): tool names,
+Every value, and every dict key, goes through e() (text.html_text): tool names,
 results, paths and evidence come from the scanned server and its trace.
 
 The five sections, in order: Summary, Policy applied, What was checked,
@@ -21,7 +21,6 @@ one is kept off the network. None of them is a dependency of Sandglass: if
 none works, the run says so and its verdict and exit code don't change.
 """
 
-import html
 import json
 import shutil
 import subprocess
@@ -33,6 +32,7 @@ from sandglass.compare import (ENVIRONMENT_NOT_RECORDED, INSTALL_ENVIRONMENT_NOT
                                POLICY_WARNINGS_INTRO, TRACING_NOTE, coverage_summary, depth_line,
                                duration_line, group_attempted, group_violations, observation_line,
                                score_line, setup_line, stability_line, verdict_line)
+from sandglass.text import html_text
 
 # The page may load and run nothing; only its own inline <style> applies.
 CSP = "default-src 'none'; style-src 'unsafe-inline'"
@@ -77,9 +77,7 @@ td { word-break: break-word; }
 """
 
 
-def e(x) -> str:
-    """Escape any value for HTML text or an attribute (quotes too)."""
-    return html.escape(str(x), quote=True)
+e = html_text  # escape any value for HTML text or an attribute (text.py)
 
 
 def code(x) -> str:

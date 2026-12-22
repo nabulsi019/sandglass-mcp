@@ -118,6 +118,13 @@ got.
   container baseline (a claimed file there is "not compared"). Claims
   "claimed and seen" with nothing "seen but not claimed" still don't mean
   the package is safe, just as CLEAN doesn't.
+- **A web address in a server's text can still become a link** (#259). The
+  Markdown report takes HTML, images and `[text](address)` links out of
+  text it didn't write, but GitHub and other viewers turn a bare
+  `https://...` into a link by themselves. Its text is its address, so it
+  can't pretend to go elsewhere; don't follow one from a report anyway.
+- **Without `--sandbox`, a server's own error output isn't cleaned.** It
+  goes straight to your terminal. That mode is for your own servers only.
 
 ## Detecting the sandbox
 

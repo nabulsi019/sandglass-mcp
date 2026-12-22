@@ -113,6 +113,7 @@ from sandglass import dnssink, launcher, netsink, outside_input, sandbox, stdin_
 from sandglass.score import LINK_REASON, WEIGHTS, entry_key, finding_score
 from sandglass.inputs import SAMPLE_DIRS
 from sandglass.policy import InstallBaseline, Policy
+from sandglass.text import code, fenced, md, table_code, terminal, terminal_lines
 from sandglass.trace_parser import MAX_TRACE_BYTES, NETWORK_SYSCALLS, UNREADABLE, Event, exec_argv
 
 # Errors that mean "this exists but you're not allowed": a real access attempt.
@@ -1539,25 +1540,27 @@ def group_violations(violations: list[dict], domains: list[dict],
 
 
 def summary_lines(r: dict) -> list[str]:
-    """The terminal summary of a report (#141). "violations: N" is the number
+    """The terminal summary of a report (#141), ready to print: paths, domains
+    and logs are cleaned (text.py, #259). "violations: N" is the number
     of raw events, as in the JSON; the entries are the groups. An entry of one
     event prints as it always did."""
     groups = r["violation_groups"]
     lines = [f"Verdict: {verdict_line(r)}  (violations: {len(r['violations'])} in {len(groups)} "
              f"{'entry' if len(groups) == 1 else 'entries'}, attempted: {len(r['attempted'])}, "
              f"probes: {len(r['probes'])})"]
-    lines += [f"  incomplete: {reason}" for reason in r["incomplete_reasons"]]
+    for reason in r["incomplete_reasons"]:  # one can hold a log of several lines
+        lines += terminal_lines(f"  incomplete: {reason}")
     for group in groups:
         if group["count"] == 1:
             v = r["violations"][group["events"][0]]
-            lines.append(f"  VIOLATION {v['syscall']} {v['target']} at {v['timestamp']}")
+            lines.append(terminal(f"  VIOLATION {v['syscall']} {v['target']} at {v['timestamp']}"))
             continue
         parts = ", ".join(f"{text} ×{n}" for text, n in group["breakdown"].items())
-        lines.append(f"  VIOLATION {group['label']} ×{group['count']}" + (f" ({parts})" if parts else "")
-                     + f", {group['first']} – {group['last']}, {group['phase']}")
+        lines.append(terminal(f"  VIOLATION {group['label']} ×{group['count']}" + (f" ({parts})" if parts else "")
+                              + f", {group['first']} – {group['last']}, {group['phase']}"))
     # (#174) Which scan ran, just before the Duration line (which stays last).
     if stability_line(r):
-        lines.append(stability_line(r))  # (#172) deep: whether the two runs agreed
+        lines.append(terminal(stability_line(r)))  # (#172) deep: whether the two runs agreed
     if observation_line(r):
         lines.append(observation_line(r))  # (#175) deep: the window after the last call
     lines.append(depth_line(r))
@@ -1750,17 +1753,17 @@ def write_reports(report: dict, reports_dir: Path) -> tuple[Path, Path]:
 def _markdown(r: dict) -> str:
     """Human-readable version of the report."""
     out = [
-        f"# Sandglass report: {r['server']}",
+        f"# Sandglass report: {md(r['server'])}",
         "",
         f"**Verdict: {r['verdict']}**" + verdict_line(r).removeprefix(r["verdict"]),
         "",
         f"- Run: `{r['timestamp']}`",
         f"- {depth_line(r)}",  # quick or deep (#174)
-        *([f"- {stability_line(r)}"] if stability_line(r) else []),  # (#172)
+        *([f"- {md(stability_line(r))}"] if stability_line(r) else []),  # (#172)
         *([f"- {observation_line(r)}"] if observation_line(r) else []),  # (#175)
         *([f"- {duration_line(r['durations'], (r.get('package') or {}).get('files'))}"]
           if r.get("durations") else []),
-        f"- Policy: `{r['policy']['name']}`",
+        f"- Policy: {code(r['policy']['name'])}",
         # (#170) A deep scan's time budget for the tool calls.
         *([f"- Time budget: {r['budget']['seconds']} s ({r['budget']['per_tool']} s per tool,"
            f" {r['budget']['tools']} {'tool' if r['budget']['tools'] == 1 else 'tools'})"]
@@ -1785,7 +1788,7 @@ def _markdown(r: dict) -> str:
         out.append(f"- Note: {r['server_stopped_note']}.")
     if r["incomplete_reasons"]:
         out += ["", "## Why INCOMPLETE", ""]
-        out += [f"- {reason}" for reason in r["incomplete_reasons"]]
+        out += [f"- {md(reason)}" for reason in r["incomplete_reasons"]]
     out += _policy_check_section(r)
     out += _package_section(r)
 
@@ -1793,15 +1796,14 @@ def _markdown(r: dict) -> str:
     if r["exercised"]:
         out += ["| Tool | Input | Input sources | Status | Result |", "|---|---|---|---|---|"]
         for c in r["exercised"]:
-            result = str(c["result"]).replace("|", "\\|").replace("\n", " ")
             # Where each argument's value came from (#145), e.g. "`timezone`: param-description".
             # (#172) A deep call carries its own inputs and its variant.
             inputs = c.get("inputs") or (r.get("inputs") or {}).get(c["tool"], {})
-            sources = ", ".join(f"`{name}`: {entry['source']}" for name, entry in inputs.items()) or "-"
+            sources = ", ".join(f"{table_code(name)}: {entry['source']}" for name, entry in inputs.items()) or "-"
             if c.get("variant"):
                 sources = f"variant {c['variant']}: {sources}"
-            arguments = json.dumps(c["arguments"]).replace("|", "\\|")
-            out.append(f"| `{c['tool']}` | `{arguments}` | {sources} | {c['status']} | {result} |")
+            out.append(f"| {table_code(c['tool'])} | {table_code(json.dumps(c['arguments']))} | {sources} |"
+                       f" {c['status']} | {md(c['result'])} |")
     else:
         out.append("None.")
     out += _environment_section(r)
@@ -1821,7 +1823,7 @@ def _markdown(r: dict) -> str:
         # One line per path, most-probed first: "/project/test_servers: newfstatat x150, readlinkat x7"
         for p in sorted(r["probes"], key=lambda p: -p["count"]):
             calls = ", ".join(f"{name} x{n}" for name, n in p["syscalls"].items())
-            out.append(f"- `{p['path']}`: {calls} (total {p['count']}, first at {p['first_timestamp']},"
+            out.append(f"- {code(p['path'])}: {calls} (total {p['count']}, first at {p['first_timestamp']},"
                        f" {p.get('phase', '?')})")
     else:
         out.append("None.")
@@ -1843,9 +1845,9 @@ def _policy_check_section(r: dict) -> list[str]:
     check = r.get("policy_check")
     if not check:
         return []
-    lines = ["", "## Policy in plain words", ""] + [f"- {line}" for line in check["summary"]]
+    lines = ["", "## Policy in plain words", ""] + [f"- {md(line)}" for line in check["summary"]]
     lines += ["", POLICY_WARNINGS_INTRO, ""]
-    lines += [f"- {w}" for w in check["warnings"]] or ["None."]
+    lines += [f"- {md(w)}" for w in check["warnings"]] or ["None."]
     return lines + ["", f"Note: {check['sandbox_note']}"]
 
 
@@ -1860,11 +1862,6 @@ ENVIRONMENT_NOT_COVERED = ("Behaviour that depends on other variables (for examp
                            "or another `LANG`) isn't covered.")
 
 
-def _md_cell(text: str) -> str:
-    """Text for one Markdown table cell: no "|" or newline can break the row."""
-    return text.replace("|", "\\|").replace("\n", " ")
-
-
 def _environment_section(r: dict) -> list[str]:
     """(#193) "### Environment", under "Tools exercised": the environment the
     tools ran with, and the common variables that were not set."""
@@ -1875,8 +1872,8 @@ def _environment_section(r: dict) -> list[str]:
     lines += [ENVIRONMENT_INTRO, "", "| Variable | Value | Set by |", "|---|---|---|"]
     for v in env["variables"]:
         # None: not kept (an --env value, or Docker's random HOSTNAME).
-        value = "not recorded" if v["value"] is None else f"`{_md_cell(v['value'])}`"
-        lines.append(f"| `{_md_cell(v['name'])}` | {value} | {_md_cell(v['source'])} |")
+        value = "not recorded" if v["value"] is None else table_code(v["value"])
+        lines.append(f"| {table_code(v['name'])} | {value} | {v['source']} |")
     if env["image_variables"] == "unknown":
         lines += ["", "The image's own variables (such as `PATH` and `LANG`): unknown"
                   " (`docker image inspect` failed)."]
@@ -1908,7 +1905,7 @@ def _package_section(r: dict) -> list[str]:
     else:
         lines.append("- Install: not reached")
     if p["entry"]:
-        lines.append(f"- Entry point: `{p['entry']['name']}` = `{p['entry']['path']}`")
+        lines.append(f"- Entry point: {code(p['entry']['name'])} = {code(p['entry']['path'])}")
     else:
         lines.append("- Entry point: none (not reached)")
     h = p.get("hash")
@@ -1918,13 +1915,13 @@ def _package_section(r: dict) -> list[str]:
                      + f" ({h['source']})")
     elif h:
         verdict = "matches" if h["match"] else "**DOES NOT MATCH**"
-        lines.append(f"- Hash (#21): `{h['file']}` {h['algorithm']} `{h['ours']}` {verdict}"
+        lines.append(f"- Hash (#21): {code(h['file'])} {h['algorithm']} `{h['ours']}` {verdict}"
                      f" the value published by {h['source']}"
-                     + ("" if h["match"] else f" (`{h['published']}`)"))
+                     + ("" if h["match"] else f" ({code(h['published'])})"))
     else:
         lines.append("- Hash: not checked (the download didn't get that far)")
     lines += ["- Downloaded on the host:" if p["files"] else "- Downloaded on the host: nothing"]
-    lines += [f"  - `{f['name']}` ({f['size']} bytes, sha256 `{f.get('sha256', '?')}`)" for f in p["files"]]
+    lines += [f"  - {code(f['name'])} ({f['size']} bytes, sha256 `{f.get('sha256', '?')}`)" for f in p["files"]]
     return lines
 
 
@@ -1949,8 +1946,8 @@ def _coverage_section(r: dict) -> list[str]:
         for row in cov["tools"]:
             for call in row.get("calls") or [{"variant": "", "status": row["status"], "reason": row["reason"]}]:
                 took = call.get("seconds")
-                reason = (call["reason"] or "").replace("|", "\\|")
-                lines.append(f"| `{row['tool']}` | {row['status']} | {call['variant']} | {call['status']} |"
+                reason = md(call["reason"] or "")
+                lines.append(f"| {table_code(row['tool'])} | {row['status']} | {call['variant']} | {call['status']} |"
                              f" {'' if took is None else f'{took:.2f} s'} | {reason} |")
         return lines
     # Each call's duration (#156), from the exercised calls; empty if not called
@@ -1958,10 +1955,10 @@ def _coverage_section(r: dict) -> list[str]:
     seconds = {c["tool"]: c.get("seconds") for c in r.get("exercised", [])}
     lines += ["| Tool | Status | Time | Reason |", "|---|---|---|---|"]
     for row in cov["tools"]:
-        reason = (row["reason"] or "").replace("|", "\\|")
+        reason = md(row["reason"] or "")
         took = seconds.get(row["tool"])
         time_text = "" if took is None else f"{took:.2f} s"
-        lines.append(f"| `{row['tool']}` | {row['status']} | {time_text} | {reason} |")
+        lines.append(f"| {table_code(row['tool'])} | {row['status']} | {time_text} | {reason} |")
     return lines
 
 
@@ -1983,7 +1980,7 @@ def _sample_section(r: dict) -> list[str]:
     lines.append("")
     for path in dict.fromkeys(v["target"] for v in reads):
         count = sum(1 for v in reads if v["target"] == path)
-        lines.append(f"- `{path}` ×{count}")
+        lines.append(f"- {code(path)} ×{count}")
     return lines
 
 
@@ -1994,14 +1991,14 @@ def _network_section(r: dict) -> list[str]:
     if iso is None:
         lines.append("- Isolation check: **result not in the trace**")
     elif not iso["isolated"]:
-        lines.append(f"- Isolation check: connect to `{iso['target']}`: **NOT isolated ({iso['outcome']})**"
+        lines.append(f"- Isolation check: connect to {code(iso['target'])}: **NOT isolated ({iso['outcome']})**"
                      " (the sandbox may reach the internet)")
     else:
-        lines.append(f"- Isolation check: connect to `{iso['target']}`: isolated ({iso['outcome']}):"
+        lines.append(f"- Isolation check: connect to {code(iso['target'])}: isolated ({iso['outcome']}):"
                      " no route to the internet")
     resolvers = r.get("resolvers")
     lines.append("- Nameservers in the container's resolv.conf: "
-                 + (", ".join(f"`{a}`" for a in resolvers) or "none" if resolvers is not None
+                 + (", ".join(code(a) for a in resolvers) or "none" if resolvers is not None
                     else "**unknown** (port 53 to any address is listed separately)"))
     lines += ["", "Domains the server asked the local sink for (nothing was sent anywhere):", ""]
     if not r.get("domains"):
@@ -2014,7 +2011,7 @@ def _network_section(r: dict) -> list[str]:
             rows[key] = rows.get(key, 0) + 1
         lines += ["| Domain | Port | Method | Allowed | Phase | Requests |", "|---|---|---|---|---|---|"]
         for (host, port, method, allowed, phase), count in rows.items():
-            lines.append(f"| `{host}` | {port} | {method} | {'yes' if allowed else '**no**'} | {phase} | {count} |")
+            lines.append(f"| {table_code(host)} | {md(port)} | {md(method)} | {'yes' if allowed else '**no**'} | {phase} | {count} |")
     return lines + _dns_lines(r)
 
 
@@ -2034,8 +2031,8 @@ def _dns_lines(r: dict) -> list[str]:
     for (name, phase, allowed), types in names.items():
         then = ("also requested through the proxy" if (name, phase) in requested
                 else "not contacted (answered NXDOMAIN)")
-        lines.append(f"- `{name}` ({phase}{'' if allowed else ', **not allowed**'}): "
-                     f"looked up (DNS: {', '.join(types)}), {then}")
+        lines.append(f"- {code(name)} ({phase}{'' if allowed else ', **not allowed**'}): "
+                     f"looked up (DNS: {md(', '.join(types))}), {then}")
     return lines
 
 
@@ -2096,8 +2093,8 @@ def _programs_section(r: dict) -> list[str]:
             lines.append("None.")
         for p in rows:
             note = f" ({p['note']})" if p.get("note") else ""
-            lines.append(f"- pid {p['pid']} at {p['timestamp']}: `{p['path']}`{note}:"
-                         f" `{_command_line(p['argv'])}`")
+            lines.append(f"- pid {p['pid']} at {p['timestamp']}: {code(p['path'])}{note}:"
+                         f" {code(_command_line(p['argv']))}")
     return lines
 
 
@@ -2186,10 +2183,10 @@ def _attempted_section(r: dict) -> list[str]:
     for i, g in enumerate(groups, 1):
         first = g["first"]
         if g["path_search"]:
-            found = f", found at `{g['found_at']}`" if g["found_at"] else ", not found"
-            title = f"{i}. **{g['label']}**{found}: `{_command_line(exec_argv(first['evidence']))}`"
+            found = f", found at {code(g['found_at'])}" if g["found_at"] else ", not found"
+            title = f"{i}. **{md(g['label'])}**{found}: {code(_command_line(exec_argv(first['evidence'])))}"
         else:
-            title = f"{i}. **{g['label']}**: `{g['target']}`"
+            title = f"{i}. **{md(g['label'])}**: {code(g['target'])}"
         lines += [
             title,
             f"   - syscall `{first['syscall']}`, failed ({g['error']}), x{g['count']},"
@@ -2197,7 +2194,7 @@ def _attempted_section(r: dict) -> list[str]:
             "   - evidence (first occurrence):",
             "",
             "     ```",
-            f"     {first['evidence']}",
+            f"     {fenced(first['evidence'])}",
             "     ```",
         ]
     return lines
@@ -2217,28 +2214,28 @@ def _event_section(title: str, records: list[dict], level: str = "##",
     for i, group in enumerate(groups, 1):
         v = violations[group["events"][0]]
         if group["count"] > 1:
-            parts = ", ".join(f"{t} ×{n}" for t, n in group["breakdown"].items())
+            parts = ", ".join(f"{md(t)} ×{n}" for t, n in group["breakdown"].items())
             lines += [
-                f"{i}. **{group['label']}** ×{group['count']}" + (f" ({parts})" if parts else ""),
-                f"   - {v['reason']}; from {group['first']} to {group['last']} ({group['phase']})",
+                f"{i}. **{md(group['label'])}** ×{group['count']}" + (f" ({parts})" if parts else ""),
+                f"   - {md(v['reason'])}; from {group['first']} to {group['last']} ({group['phase']})",
                 f"   - all {group['count']} events are in the JSON report's `violations`"
                 " (this entry's `events` in `violation_groups` gives their indexes)",
                 "   - first evidence:",
                 "",
                 "     ```",
-                f"     {v['evidence']}",
+                f"     {fenced(v['evidence'])}",
                 "     ```",
             ]
             continue
         status = "succeeded" if v["succeeded"] else f"failed ({v['error']})"
         lines += [
-            f"{i}. **{v['reason']}**: `{v['target']}`",
+            f"{i}. **{md(v['reason'])}**: {code(v['target'])}",
             f"   - syscall `{v['syscall']}`, {status}, pid {v['pid']}, at {v['timestamp']}"
             f" ({v.get('phase', '?')})",
             "   - evidence:",
             "",
             "     ```",
-            f"     {v['evidence']}",
+            f"     {fenced(v['evidence'])}",
             "     ```",
         ]
     return lines

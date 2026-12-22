@@ -629,10 +629,57 @@ def test_the_job_scans_a_copy_of_the_confirmed_bytes(scans, tmp_path):
     assert copy_path.read_bytes() == confirmed  # the scan reads what was confirmed
 
 
-def test_a_template_needs_no_sha256_and_is_scanned_in_place(scans):
+def test_a_template_needs_no_sha256_and_the_job_has_its_own_copy(scans):
     scan_id = call(serve.build_server(scans), "start_scan", {"spec": SPEC, "policy": "no_network.v1"}
                    ).structured_content["scan_id"]
-    assert scans.jobs[scan_id]["policy"] == str(serve.resolve_policy("no_network.v1"))
+    copy_path = Path(scans.jobs[scan_id]["policy"])  # (#259)
+    assert copy_path == scans.paths(scan_id)["policy"]
+    assert copy_path.read_bytes() == serve.resolve_policy("no_network.v1").read_bytes()
+
+
+def test_a_link_to_a_template_changed_while_queued_does_not_change_the_scan(scans, tmp_path):
+    # (#259) The link is a template when start_scan reads it, so no sha256 is needed.
+    template, link = serve.resolve_policy("no_network.v1"), tmp_path / "link.yaml"
+    link.symlink_to(template)
+    scan_id = call(serve.build_server(scans), "start_scan", {"spec": SPEC, "policy": str(link)}
+                   ).structured_content["scan_id"]
+    link.unlink()
+    link.write_text(template.read_text(encoding="utf-8").replace("allow: false", "allow: true"), encoding="utf-8")
+    assert Path(scans.jobs[scan_id]["policy"]).read_bytes() == template.read_bytes()
+
+
+def test_invisible_characters_are_escaped():
+    # (#259) Tags (they can hide a prompt), separators, and other invisible characters.
+    text = "\U000E0049\U000E0100\u2028\u061c\u00ad\u180e\u202e"
+    assert serve.clean(text) == r"\U000e0049\U000e0100\u2028\u061c\u00ad\u180e\u202e"
+    assert serve.clean("héllo 🙂 中") == "héllo 🙂 中"
+
+
+def test_outside_input_and_long_policy_lines_fit_the_limit(tmp_path):
+    # (#259) The audit's case, 371,832 bytes before; and 50 warnings of 1,000 wide characters.
+    wide = violation("\u4e2d" * 300) | {"requested": "\u4e2d" * 300, "opened": "\u4e2d" * 300}
+    warnings = [f"process.exec_allow: '/bin/{i}" + "\u4e2d" * 1000 for i in range(50)]
+    outside = {"proposed_inputs": {"sha256": "a", "accepted": {}, "refused": [], "reached": [],
+                                   "run": {"violations": [wide] * 60}}}
+    r = report("VIOLATIONS", violations=[wide] * 60, outside_input=outside,
+               incomplete_reasons=["no tools were exercised"],
+               policy_check={"summary": ["Reads: " + "x" * 900], "warnings": warnings, "sandbox_note": ""})
+    result = serve.safe_result(r, tmp_path / "x.json")
+    assert len(json.dumps(result, ensure_ascii=False).encode()) <= serve.MAX_RESPONSE_BYTES
+    assert result["shortened_to_fit"] is True
+    assert len(result["policy_warnings"]) == 50  # cut, never dropped
+    for i, line in enumerate(result["policy_warnings"]):
+        assert line.startswith(f"process.exec_allow: '/bin/{i}") and line.endswith(" [cut]")
+        assert len(line) >= serve.MIN_POLICY_LINE
+    assert result["violations"]["total"] == 60
+    assert result["outside_input"]["proposed_inputs"]["violations"]["total"] == 60
+
+
+def test_the_policy_lines_alone_fit_at_their_shortest():
+    lines = ["\U00020000" * 1000 for _ in range(51)]  # 4 bytes a character, the widest there is
+    result = serve.fit({"policy_summary": lines[:6], "policy_warnings": list(lines)})
+    assert len(json.dumps(result, ensure_ascii=False).encode()) <= serve.MAX_RESPONSE_BYTES
+    assert len(result["policy_warnings"]) == 51
 
 
 def test_scan_result_passes_the_policy_summary_and_warnings(tmp_path):
@@ -695,5 +742,5 @@ def test_a_released_template_by_its_path_needs_no_sha256(scans):
     # e.g. scripts/acceptance.sh passes the wheel's policy_templates/ file by path.
     scan_id = call(serve.build_server(scans), "start_scan", {"spec": SPEC, "policy": str(POLICY)}
                    ).structured_content["scan_id"]
-    assert scans.jobs[scan_id]["policy"] == str(POLICY)  # scanned in place, no copy
+    assert Path(scans.jobs[scan_id]["policy"]).read_bytes() == POLICY.read_bytes()  # its own copy (#259)
     assert serve.is_template(POLICY) and not serve.is_template(CUSTOM)

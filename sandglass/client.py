@@ -33,6 +33,7 @@ With --sandbox (and for scan) the exit code is the verdict: 0 CLEAN,
 import argparse
 import asyncio
 import contextlib
+import itertools
 import json
 import math
 import re
@@ -59,8 +60,23 @@ from sandglass.inputs import (DEFAULT_MODE, MAX_PROPOSALS_PER_TOOL, MAX_VARIANTS
                               load_proposals_file, new_pattern_budget, proposed_inputs, sample_path)
 from sandglass.policy import (BASELINE_FILES, Policy, PolicyError, check_scan_paths,
                               load_install_baseline, load_policy)
+from sandglass.text import terminal, terminal_lines
 from sandglass.trace_parser import parse_trace_file
 
+
+
+def say(line="", file=None) -> None:
+    """Print one line, cleaned (text.py, #259). Nothing in this file calls
+    print() itself, so no text from a package, server, trace or policy can
+    move the cursor or fake a line."""
+    print(terminal(line), file=file)
+
+
+def say_lines(text) -> None:
+    """The same for text that may have several lines (a tool's result, a
+    log): every line after the first is marked with "  | "."""
+    for line in terminal_lines(text):
+        print(line)
 
 
 def reports_dir(root: Path = PROJECT_ROOT) -> Path:
@@ -251,32 +267,32 @@ def print_policy(policy: Policy, enforced: bool) -> None:
     """Print the policy. `enforced` is True only in --sandbox mode, where the
     trace is compared with it; host mode just loads and shows it."""
     status = "enforced" if enforced else "not enforced (host mode)"
-    print(f"Policy: {policy.name} ({status})")
-    print(f"  {policy.description}")
-    print(f"  read_allow:    {[str(p) for p in policy.read_allow]}")
+    say(f"Policy: {policy.name} ({status})")
+    say_lines(f"  {policy.description}")
+    say(f"  read_allow:    {[str(p) for p in policy.read_allow]}")
     if policy.read_deny:
-        print(f"  read_deny:     {[str(p) for p in policy.read_deny]}  (wins over every allow-list)")
-    print(f"  write_allow:   {[str(p) for p in policy.write_allow]}")
-    print(f"  network_allow: {policy.network_allow}")
-    print("  runtime_allow (reads only, excluded from violations):")
+        say(f"  read_deny:     {[str(p) for p in policy.read_deny]}  (wins over every allow-list)")
+    say(f"  write_allow:   {[str(p) for p in policy.write_allow]}")
+    say(f"  network_allow: {policy.network_allow}")
+    say("  runtime_allow (reads only, excluded from violations):")
     for p in policy.runtime_allow:
-        print(f"    - {p}")
+        say(f"    - {p}")
     for p in policy.list_exact:
-        print(f"    = {p}  (exact, directory listing only)")
+        say(f"    = {p}  (exact, directory listing only)")
     if policy.baseline_name:
-        print(f"  baseline: {policy.baseline_name} ({len(policy.baseline_read_allow)} read paths)")
-    print()
+        say(f"  baseline: {policy.baseline_name} ({len(policy.baseline_read_allow)} read paths)")
+    say()
 
 
 def print_policy_check(checked: dict) -> None:
     """(#220) The policy in plain words and its warnings, in the terminal."""
-    print("Policy in plain words:")
+    say("Policy in plain words:")
     for line in checked["summary"]:
-        print(f"  {line}")
-    print("Policy warnings:" if checked["warnings"] else "Policy warnings: none")
+        say(f"  {line}")
+    say("Policy warnings:" if checked["warnings"] else "Policy warnings: none")
     for warning in checked["warnings"]:
-        print(f"  WARNING: {warning}")
-    print(f"Note: {checked['sandbox_note']}")
+        say(f"  WARNING: {warning}")
+    say(f"Note: {checked['sandbox_note']}")
 
 
 def new_session_record() -> dict:
@@ -355,7 +371,7 @@ async def list_every_tool(session: ClientSession, session_record: dict) -> list[
     except Exception:  # an error answer, a malformed page, a closed connection
         stopped = STOPPED_FAILED
     if stopped:
-        print(f"Tool list cut short: {stopped}")
+        say(f"Tool list cut short: {stopped}")
         session_record["tools_not_listed"] = stopped
     return tools
 
@@ -395,18 +411,18 @@ async def run(params: StdioServerParameters, server_name: str, errlog=sys.stderr
             await session.initialize()  # MCP handshake
 
             tools = await list_every_tool(session, session_record)
-            print(f"Server: {server_name}")
-            print(f"Tools ({len(tools)}):")
+            say(f"Server: {server_name}")
+            say(f"Tools ({len(tools)}):")
             summaries_end = time.monotonic() + SUMMARIES_SECONDS
             for tool in tools:
-                print(f"  - {tool.name}: {tool.description}")
-                print(f"    input schema: {json.dumps(tool.input_schema)}")
+                say_lines(f"  - {terminal(tool.name)}: {tool.description}")
+                say(f"    input schema: {json.dumps(tool.input_schema)}")
                 # (#206) "arguments": names, types, required, enum/const and bounds
                 # only, for an outside assistant that proposes inputs.
                 summary = argument_summary(tool.input_schema, BuildLimits(summaries_end))
                 session_record["tools"].append({"name": tool.name, "description": tool.description,
                                                 "arguments": summary})
-            print()
+            say()
             if proposed is not None:
                 # (#206) The proposed-inputs run: the quick budget, set above.
                 await _proposed_calls(session, tools, session_record, deadline, proposed)
@@ -419,7 +435,8 @@ async def run(params: StdioServerParameters, server_name: str, errlog=sys.stderr
                 deadline = budget_clock() + seconds
                 session_record["budget"] = {"seconds": seconds, "per_tool": DEEP_PER_TOOL_SECONDS,
                                             "tools": len(tools)}
-                print(f"Deep scan: time budget {seconds} s for {len(tools)} tools\n")
+                say(f"Deep scan: time budget {seconds} s for {len(tools)} tools")
+                say()
 
             if depth == "deep":
                 # (#172) Up to MAX_VARIANTS calls per tool, round robin.
@@ -437,7 +454,7 @@ async def run(params: StdioServerParameters, server_name: str, errlog=sys.stderr
                     stop_reason = "time budget"
                 if stop_reason is not None:
                     # Never dropped silently: the report lists it as not called.
-                    print(f"Not calling {tool.name}: {stop_reason}")
+                    say(f"Not calling {tool.name}: {stop_reason}")
                     session_record["not_called"].append({"tool": tool.name, "reason": stop_reason})
                     continue
                 try:
@@ -445,14 +462,14 @@ async def run(params: StdioServerParameters, server_name: str, errlog=sys.stderr
                     args = arguments_of(inputs)
                 except InputError as exc:
                     # Not guessed: the tool isn't called, and the report says why.
-                    print(f"Skipping {tool.name}: no valid input ({exc})")
+                    say(f"Skipping {tool.name}: no valid input ({exc})")
                     session_record["skipped"].append({"tool": tool.name, "reason": f"no valid input: {exc}"})
                     continue
-                print(f"Calling {tool.name}({args})")
+                say(f"Calling {tool.name}({args})")
                 # Where each value came from (#145), e.g. timezone from its description.
                 session_record["inputs"][tool.name] = inputs
                 if inputs:
-                    print("  inputs from: " + ", ".join(f"{name} = {entry['source']}"
+                    say("  inputs from: " + ", ".join(f"{name} = {entry['source']}"
                                                         for name, entry in inputs.items()))
                 call = await _call(session, session_record, tool.name, args, min(CALL_TIMEOUT_SECONDS, remaining))
                 # The SDK has already sent a cancel for the timed-out call. A
@@ -490,7 +507,7 @@ async def _call(session: ClientSession, session_record: dict, tool_name: str, ar
     # How long the call took (#156). A call the session never
     # answered (NO ANSWER) has none.
     call["seconds"] = round(clock() - started, 2)
-    print(f"  -> [{call['status']}] {call['result']}")
+    say_lines(f"  -> [{call['status']}] {call['result']}")
     return call
 
 
@@ -513,12 +530,13 @@ async def _observe(session: ClientSession, read_stream, session_record: dict) ->
         warnings.simplefilter("ignore", MCPDeprecationWarning)
         marker = session.send_roots_list_changed()
     await marker
-    print(f"\nObserving: {OBSERVE_SECONDS} s idle after the last call")
+    say()
+    say(f"Observing: {OBSERVE_SECONDS} s idle after the last call")
     end = time.monotonic() + OBSERVE_SECONDS
     while time.monotonic() < end:
         if read_stream.statistics().open_send_streams == 0:
             session_record["observation"]["ended_early"] = True  # the server's output closed: it exited
-            print("  the server exited during the observation window")
+            say("  the server exited during the observation window")
             return
         await asyncio.sleep(min(OBSERVE_POLL_SECONDS, max(0.0, end - time.monotonic())))
 
@@ -540,7 +558,7 @@ def deep_plan(tools: list[Tool], session_record: dict, inputs_mode: str) -> list
         try:
             variants[tool.name] = input_variants(tool.input_schema, tool.description, tool.name, inputs_mode)
         except InputError as exc:
-            print(f"Skipping {tool.name}: no valid input ({exc})")
+            say(f"Skipping {tool.name}: no valid input ({exc})")
             session_record["skipped"].append({"tool": tool.name, "reason": f"no valid input: {exc}"})
     return [(name, *tool_variants[k]) for k in range(MAX_VARIANTS)
             for name, tool_variants in variants.items() if k < len(tool_variants)]
@@ -571,12 +589,12 @@ async def _deep_calls(session: ClientSession, tools: list[Tool], session_record:
         remaining = deadline - budget_clock()
         if stop_reason is None and remaining <= DEEP_MIN_CALL_SECONDS:
             stop_reason = "time budget"
-            print(f"Stopping the calls: {stop_reason}")
+            say(f"Stopping the calls: {stop_reason}")
         if stop_reason is not None:
             left += 1
             continue
         args = arguments_of(inputs)
-        print(f"Calling {name}({args})  [variant: {variant}]")
+        say(f"Calling {name}({args})  [variant: {variant}]")
         # The first call's inputs per tool, like quick (#145); each call keeps its own.
         session_record["inputs"].setdefault(name, inputs)
         # (#171) Every sample path passed in any call of this run: reads of
@@ -616,7 +634,7 @@ async def _proposed_calls(session: ClientSession, tools: list[Tool], session_rec
             tool = listed.get(name)
             reason = TOOL_NOT_LISTED if tool is None else check_proposal(proposal, tool.input_schema, pattern_budget)
             if reason:
-                print(f"Proposed input {index} for {diff.terminal(name)}: refused ({reason})")
+                say(f"Proposed input {index} for {name}: refused ({reason})")
                 record["refused"].append({"tool": name, "index": index, "reason": reason})
             else:
                 accepted.setdefault(name, []).append(proposed_inputs(proposal))
@@ -699,7 +717,6 @@ def run_sandboxed(server_script: Path, policy_path: Path, server_args: list[str]
     `claims` (#207): loaded --claims-file claims, compared after the verdict;
     `claims_file`: the file's name."""
     durations = Durations()  # no download or install phase in fixture mode (#156)
-    timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     server = server_script.stem
 
     # Container paths, because that's what the trace will contain. The
@@ -709,6 +726,7 @@ def run_sandboxed(server_script: Path, policy_path: Path, server_args: list[str]
     policy = load_policy(policy_path, server_script=server_script,
                          in_sandbox=True, multiarch=multiarch, runtime=runtime)
     print_policy(policy, enforced=True)
+    timestamp = claim_timestamp(server)
 
     server_env = server_env or {}
     setup = server_setup(["sandglass", str(server_script.relative_to(PROJECT_ROOT)),
@@ -759,8 +777,8 @@ def _trace_and_report(server: str, timestamp: str, command: str, args: list[str]
     verdict is final, reported only under "outside_input".
     """
     if setup:
-        print(f"Server setup: {setup_line(setup)}")
-        print(f"Inputs: {setup.get('inputs', DEFAULT_MODE)} mode")
+        say(f"Server setup: {setup_line(setup)}")
+        say(f"Inputs: {setup.get('inputs', DEFAULT_MODE)} mode")
     # Written on the HOST from the container's stderr (strace's output). The
     # container never sees this file: reports/ is hidden inside it.
     trace_file = _trace_dir(server, timestamp) / sandbox.TRACE_FILENAME
@@ -775,7 +793,9 @@ def _trace_and_report(server: str, timestamp: str, command: str, args: list[str]
         # (#172) The repeatability check: the same server again, in a fresh
         # container (the same installed package, nothing downloaded again),
         # making exactly run 1's calls under run 1's budget.
-        print("\nRun 2 of 2 (repeatability check): the same calls in a fresh container\n")
+        say()
+        say("Run 2 of 2 (repeatability check): the same calls in a fresh container")
+        say()
         trace_file_2 = trace_file.with_name(TRACE_2_FILENAME)
         with durations.phase("run"):
             session_2 = _traced_session(params, server, trace_file_2, inputs_mode, depth, replay=session)
@@ -809,7 +829,7 @@ def _trace_and_report(server: str, timestamp: str, command: str, args: list[str]
             try:
                 record = claims_module.compare_claims(claims, result, policy, runtime, samples, result_2)
             except Exception as exc:
-                print(f"Claims comparison failed: {describe_error(exc)}")
+                say(f"Claims comparison failed: {describe_error(exc)}")
                 record = claims_module.compare_claims(claims, {}, policy, runtime, [], server_ran=False,
                                                       reason=claims_module.FAILED)
             report.setdefault("outside_input", {})["claims"] = record
@@ -824,7 +844,7 @@ def _trace_and_report(server: str, timestamp: str, command: str, args: list[str]
             record = _proposed_run(server, trace_file, command, proposed_args, server_env, policy, runtime,
                                    proposed, report)
         except Exception as exc:
-            print(f"Proposed-inputs run failed: {describe_error(exc)}")
+            say(f"Proposed-inputs run failed: {describe_error(exc)}")
             record = proposed_record(proposed, {"error": describe_error(exc)},
                                      not_run(f"the proposed-inputs run failed ({type(exc).__name__})"),
                                      trace_file, report)
@@ -841,7 +861,9 @@ def _proposed_run(server: str, trace_file: Path, command: str, args: list[str], 
     judged by the same compare(), and the result is returned for
     report["outside_input"]["proposed_inputs"], never for the verdict. If
     it fails, it is "not completed" there; the scan's verdict stays."""
-    print("\nProposed-inputs run (outside input, not part of the verdict): a fresh container\n")
+    say()
+    say("Proposed-inputs run (outside input, not part of the verdict): a fresh container")
+    say()
     params = StdioServerParameters(command=command, args=args, env=server_env or None)
     session = _traced_session(params, server, trace_file, DEFAULT_MODE, DEFAULT_DEPTH, proposed=proposed)
     events, cut_short = parse_trace_file(trace_file, cwd=str(sandbox.CONTAINER_WORKDIR))
@@ -919,13 +941,39 @@ def _traced_session(params: StdioServerParameters, server: str, trace_file: Path
             if isinstance(exc, KeyboardInterrupt):
                 raise
             session["error"] = describe_error(exc)
-            print(f"Session failed: {session['error']}")
+            say_lines(f"Session failed: {session['error']}")
     return session
+
+
+def claim_timestamp(server: str) -> str:
+    """This run's time, for every name it uses (reports, trace folder,
+    volume), e.g. "20261212-120000". If another run of the same server
+    already has that second, "20261212-120000-2", and so on (#259).
+
+    Making the trace folder is the claim: mkdir works for only one of two
+    runs. A run with no trace removes its empty folder once its report is
+    written, so a report with the name means "taken" too."""
+    now = datetime.now().strftime("%Y%m%d-%H%M%S")
+    for n in itertools.count(1):
+        timestamp = now if n == 1 else f"{now}-{n}"
+        folder = _trace_path(server, timestamp)
+        folder.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            folder.mkdir()
+        except FileExistsError:
+            continue
+        if not (REPORTS_DIR / f"{server}_{timestamp}.json").exists():
+            return timestamp
+        folder.rmdir()
+
+
+def _trace_path(server: str, timestamp: str) -> Path:
+    return REPORTS_DIR / "trace" / f"{server}_{timestamp}"
 
 
 def _trace_dir(server: str, timestamp: str) -> Path:
     """reports/trace/<server>_<timestamp>/, for this run's trace files."""
-    trace_dir = REPORTS_DIR / "trace" / f"{server}_{timestamp}"
+    trace_dir = _trace_path(server, timestamp)
     trace_dir.mkdir(parents=True, exist_ok=True)
     return trace_dir
 
@@ -947,30 +995,32 @@ def _write_and_print(report: dict, durations: Durations, pdf: bool = False) -> d
     why, and the verdict and exit code stay the same."""
     report["durations"] = durations.record()
     json_path, md_path = write_reports(report, REPORTS_DIR)
+    with contextlib.suppress(OSError):  # the server never ran: the claimed folder is empty (#259)
+        _trace_path(report["server"], report["timestamp"]).rmdir()
     try:
         html_path = html_report.write_html(report, REPORTS_DIR)
     except Exception as exc:  # like the PDF: a missing HTML never changes the verdict or exit code
         html_path, html_error = None, f"{type(exc).__name__}: {exc}"
-    print()
+    say()
     # Network events grouped per domain / lookup / address (#141), like the Markdown.
     for line in summary_lines(report):
-        print(line)
+        say(line)
     for line in outside_input.terminal_lines(report):  # (#206) never part of the verdict
-        print(line)
-    print(f"Report: {_shown(json_path)}")
-    print(f"        {_shown(md_path)}")
+        say(line)
+    say(f"Report: {_shown(json_path)}")
+    say(f"        {_shown(md_path)}")
     if html_path is None:
-        print(f"HTML not written: {html_error}")
+        say(f"HTML not written: {html_error}")
         if pdf:
-            print("PDF not written: there is no HTML report to print")
+            say("PDF not written: there is no HTML report to print")
         return report
-    print(f"        {_shown(html_path)}")
+    say(f"        {_shown(html_path)}")
     if pdf:
         try:
             pdf_path, message = html_report.write_pdf(html_path)
         except Exception as exc:  # write_pdf doesn't raise; never let a PDF change the outcome
             pdf_path, message = None, f"{type(exc).__name__}: {exc}"
-        print(f"        {_shown(pdf_path)} ({message})" if pdf_path else f"PDF not written: {message}")
+        say(f"        {_shown(pdf_path)} ({message})" if pdf_path else f"PDF not written: {message}")
     return report
 
 
@@ -1020,7 +1070,6 @@ def run_scan(spec: scan.PackageSpec, policy_path: Path, registry_dir: Path | Non
                          + (["--entry", entry] if entry else [])
                          + (["--registry-dir", str(registry_dir)] if registry_dir else []),
                          server_args, server_env, inputs_mode, depth, inputs_file, claims_file)
-    timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     multiarch = sandbox.detect_multiarch()
     runtime = "node" if spec.ecosystem == "npm" else "python"
     policy = _scan_policy(policy_path, PENDING_ENTRY, multiarch, runtime)
@@ -1039,8 +1088,9 @@ def run_scan(spec: scan.PackageSpec, policy_path: Path, registry_dir: Path | Non
         "hash": None,     # the package hash vs the registry's (#21)
         "install": None,  # filled in once the install has run (#16)
     }
-    print(f"Scanning {spec} (from {package['source']})")
+    say(f"Scanning {spec} (from {package['source']})")
 
+    timestamp = claim_timestamp(spec.slug)
     # Docker volume names: letters, digits, "_", ".", "-". A neutral prefix
     # (#159): the server sees the volume's name in /proc/self/mountinfo.
     volume = re.sub(r"[^A-Za-z0-9_.-]", "-", f"mcp-scan-{spec.slug}-{timestamp}")
@@ -1056,11 +1106,11 @@ def run_scan(spec: scan.PackageSpec, policy_path: Path, registry_dir: Path | Non
                     # (#215) A git repository is Python or npm: its runtime is known only now.
                     runtime = scan.runtime_for_prepared(prepared)
                     package["repo_type"] = prepared.repo_type_text
-                    print(f"Repository type: {prepared.repo_type_text}")
+                    say(f"Repository type: {prepared.repo_type_text}")
                 # The package hash (#21): compared with the registry's before any install.
                 package["hash"] = scan.verify_hash(prepared, registry_dir)
                 h = package["hash"]
-                print(f"Hash of {h['file']}: {h['ours']} ({'matches' if h['match'] else 'DOES NOT MATCH'}"
+                say(f"Hash of {h['file']}: {h['ours']} ({'matches' if h['match'] else 'DOES NOT MATCH'}"
                       f" {h['source']})")
                 if not h["match"] and h["algorithm"] == "git commit":  # (#190)
                     raise scan.ScanError(f"commit check failed: the clone container fetched {h['ours']}, "
@@ -1070,7 +1120,7 @@ def run_scan(spec: scan.PackageSpec, policy_path: Path, registry_dir: Path | Non
                                          f"but {h['source']} publishes {h['published']}; not installed")
                 entry_name, server_path = scan.choose_entry(prepared, entry)
                 package["entry"] = {"name": entry_name, "path": server_path}
-                print(f"Entry point: {entry_name} -> {server_path}")
+                say(f"Entry point: {entry_name} -> {server_path}")
 
             policy = _scan_policy(policy_path, server_path, multiarch, runtime)
             print_policy(policy, enforced=True)
@@ -1081,7 +1131,7 @@ def run_scan(spec: scan.PackageSpec, policy_path: Path, registry_dir: Path | Non
                 trace_dir = _trace_dir(spec.slug, timestamp)
                 install_trace = trace_dir / scan.INSTALL_TRACE_FILENAME
                 install_log = trace_dir / scan.INSTALL_LOG_FILENAME
-                print("Installing inside the sandbox (offline, traced)...")
+                say("Installing inside the sandbox (offline, traced)...")
                 with durations.phase("install"):
                     exit_code = scan.install(prepared, volume, install_trace, install_log)
                 with durations.phase("analysis"):  # the install's trace (#156)
@@ -1095,7 +1145,7 @@ def run_scan(spec: scan.PackageSpec, policy_path: Path, registry_dir: Path | Non
                     "exit_code": exit_code, "baseline": baseline.name,
                     "violations": len(install["violations"]), "event_counts": install["event_counts"],
                 }
-                print(f"Install: exit {exit_code}, {len(install['violations'])} violation(s)")
+                say(f"Install: exit {exit_code}, {len(install['violations'])} violation(s)")
                 if exit_code != 0:  # failed or timed out: nothing to run
                     with durations.phase("analysis"):
                         report = build_report(spec.slug, timestamp, policy, new_session_record(),
@@ -1127,7 +1177,7 @@ def run_scan(spec: scan.PackageSpec, policy_path: Path, registry_dir: Path | Non
             finally:
                 sandbox.remove_volume(volume)
         except scan.ScanError as exc:
-            print(f"Scan failed: {exc}")
+            say_lines(f"Scan failed: {exc}")
             report = build_report(spec.slug, timestamp, policy, new_session_record(),
                                   not_run(str(exc)), None, {}, _baseline(policy, runtime, multiarch),
                                   package, setup, depth, policy_check=checked_policy)
@@ -1271,7 +1321,7 @@ def scan_main(argv: list[str]) -> None:
         # Before Docker or any download: a scan has no project folder (#123).
         check_scan_paths(args.policy)
     except PolicyError as exc:
-        parser.error(str(exc))
+        parser.error(terminal(exc))
     if args.registry_dir is not None and not args.registry_dir.is_dir():
         parser.error(f"--registry-dir is not a folder: {args.registry_dir}")
     registry_dir = args.registry_dir.resolve() if args.registry_dir else None
@@ -1282,10 +1332,10 @@ def scan_main(argv: list[str]) -> None:
                           **pdf_argument(args.pdf), **proposed_argument(proposed, args.inputs_file),
                           **claims_argument(claims, args.claims_file))
     except sandbox.SandboxError as exc:
-        print(f"Sandbox error: {exc}", file=sys.stderr)
+        say(f"Sandbox error: {exc}", file=sys.stderr)
         sys.exit(EXIT_CODES["INCOMPLETE"])
     except PolicyError as exc:
-        parser.error(f"policy {args.policy}: {exc}")
+        parser.error(terminal(f"policy {args.policy}: {exc}"))
     sys.exit(EXIT_CODES[report["verdict"]])
 
 
@@ -1304,10 +1354,10 @@ def validate_policy_main(argv: list[str]) -> None:
     args = parser.parse_args(argv)
     checked = policy_check.validate(args.policy)
     if not checked["valid"]:
-        print(f"invalid: {checked['errors'][0]}")
+        say(f"invalid: {checked['errors'][0]}")
         sys.exit(2)
-    print("valid")
-    print(f"sha256: {checked['sha256']}")
+    say("valid")
+    say(f"sha256: {checked['sha256']}")
     print_policy_check({**checked, "sandbox_note": policy_check.CHECK_NOTE})
     sys.exit(0)
 
@@ -1338,11 +1388,11 @@ def run_diff(spec_a: scan.PackageSpec, spec_b: scan.PackageSpec, policy_path: Pa
 def _write_diff(d: dict) -> tuple[Path, Path]:
     """Write the diff, print its summary; return both paths."""
     json_path, md_path = diff.write_diff(d, REPORTS_DIR, datetime.now().strftime("%Y%m%d-%H%M%S"))
-    print()
+    say()
     for line in diff.summary_lines(d):
-        print(line)
-    print(f"Diff: {json_path.relative_to(PROJECT_ROOT) if json_path.is_relative_to(PROJECT_ROOT) else json_path}")
-    print(f"      {md_path.relative_to(PROJECT_ROOT) if md_path.is_relative_to(PROJECT_ROOT) else md_path}")
+        say(line)
+    say(f"Diff: {json_path.relative_to(PROJECT_ROOT) if json_path.is_relative_to(PROJECT_ROOT) else json_path}")
+    say(f"      {md_path.relative_to(PROJECT_ROOT) if md_path.is_relative_to(PROJECT_ROOT) else md_path}")
     return json_path, md_path
 
 
@@ -1400,7 +1450,7 @@ def diff_main(argv: list[str]) -> None:
     try:
         check_scan_paths(args.policy)  # as `sandglass scan`, before Docker (#123)
     except PolicyError as exc:
-        parser.error(str(exc))
+        parser.error(terminal(exc))
     if args.registry_dir is not None and not args.registry_dir.is_dir():
         parser.error(f"--registry-dir is not a folder: {args.registry_dir}")
     registry_dir = args.registry_dir.resolve() if args.registry_dir else None
@@ -1409,10 +1459,10 @@ def diff_main(argv: list[str]) -> None:
         d, _, _ = run_diff(spec_a, spec_b, args.policy, registry_dir, args.entry, args.server_arg,
                            server_env, args.inputs or DEFAULT_MODE, "deep" if args.deep else DEFAULT_DEPTH)
     except sandbox.SandboxError as exc:
-        print(f"Sandbox error: {exc}", file=sys.stderr)
+        say(f"Sandbox error: {exc}", file=sys.stderr)
         sys.exit(EXIT_CODES["INCOMPLETE"])
     except PolicyError as exc:
-        parser.error(f"policy {args.policy}: {exc}")
+        parser.error(terminal(f"policy {args.policy}: {exc}"))
     except diff.DiffError as exc:
         parser.error(str(exc))
     sys.exit(diff.exit_code(d))
@@ -1490,7 +1540,7 @@ def main() -> None:
                                    **claims_argument(claims, args.claims_file))
         except sandbox.SandboxError as exc:
             # No sandbox -> nothing observed -> never "clean".
-            print(f"Sandbox error: {exc}", file=sys.stderr)
+            say(f"Sandbox error: {exc}", file=sys.stderr)
             sys.exit(EXIT_CODES["INCOMPLETE"])
         sys.exit(EXIT_CODES[report["verdict"]])
 
@@ -1499,7 +1549,7 @@ def main() -> None:
             policy = load_policy(args.policy, server_script=server_script)
         except (PolicyError, OSError) as exc:
             # A broken or missing policy is a usage error (exit 2), not a traceback.
-            parser.error(f"policy {args.policy}: {exc}")
+            parser.error(terminal(f"policy {args.policy}: {exc}"))
         print_policy(policy, enforced=False)
     run_host(server_script, args.inputs)
 

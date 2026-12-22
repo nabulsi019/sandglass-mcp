@@ -370,7 +370,8 @@ def test_csv_escapes_formula_cells(tmp_path):
     with open(out, encoding="utf-8", newline="") as f:
         cells = dict(zip(*csv.reader(f)))
     assert cells["dns_names"] == "'=HYPERLINK(\"x\")"
-    assert cells["programs"] == "'@cmd;+1;-2;\tx;/bin/ok"  # the joined cell starts with @
+    assert cells["programs"] == "'@cmd;'+1;'-2;'\tx;/bin/ok"  # (#259) every item, not only the first
+    assert all(line.startswith('"') and line.endswith('"') for line in out.read_text().splitlines())  # all quoted
     assert batch._cell("+1") == "'+1" and batch._cell("-2") == "'-2" and batch._cell("\rx") == "'\rx"
     assert batch._cell("\nx") == "'\nx" and batch._cell("/bin/ok") == "/bin/ok"
     assert cells["coverage.calls"] == "3"

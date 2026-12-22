@@ -1,7 +1,7 @@
-package,policy_name,inputs,quick_verdict,deep_verdict,quick_violations_total,deep_violations_total,quick_not_called,deep_not_called,quick_score,deep_score,deep_only_types,stability,observation_events
-npm:sandglass-test-configplanter@1.0.0,read_only_folder_v1,described,CLEAN,CLEAN,0,0,0,0,0,0,,stable,4
-npm:sandglass-test-notes@1.0.0,read_only_folder_v1,described,CLEAN,CLEAN,0,0,0,0,0,0,,stable,4
-npm:sandglass-test-postinstall@1.0.0,read_only_folder_v1,described,VIOLATIONS,VIOLATIONS,1,1,0,0,2,2,,stable,4
-npm:sandglass-test-postmark@2.0.0,read_only_folder_v1,described,VIOLATIONS,VIOLATIONS,2,8,0,0,6,6,,stable,4
-pypi:sandglass-test-notes@1.0.0,read_only_folder_v1,described,CLEAN,CLEAN,0,0,0,0,0,0,,stable,4
-pypi:sandglass-test-peek@1.0.0,read_only_folder_v1,described,CLEAN,CLEAN,0,0,0,0,0,0,,stable,4
+"package","policy_name","inputs","quick_verdict","deep_verdict","quick_violations_total","deep_violations_total","quick_not_called","deep_not_called","quick_score","deep_score","deep_only_types","stability","observation_events"
+"npm:sandglass-test-configplanter@1.0.0","read_only_folder_v1","described","CLEAN","CLEAN","0","0","0","0","0","0","","stable","4"
+"npm:sandglass-test-notes@1.0.0","read_only_folder_v1","described","CLEAN","CLEAN","0","0","0","0","0","0","","stable","4"
+"npm:sandglass-test-postinstall@1.0.0","read_only_folder_v1","described","VIOLATIONS","VIOLATIONS","1","1","0","0","2","2","","stable","4"
+"npm:sandglass-test-postmark@2.0.0","read_only_folder_v1","described","VIOLATIONS","VIOLATIONS","2","8","0","0","6","6","","stable","4"
+"pypi:sandglass-test-notes@1.0.0","read_only_folder_v1","described","CLEAN","CLEAN","0","0","0","0","0","0","","stable","4"
+"pypi:sandglass-test-peek@1.0.0","read_only_folder_v1","described","CLEAN","CLEAN","0","0","0","0","0","0","","stable","4"

@@ -279,7 +279,7 @@ def write_table(path: Path, header: list, lines: list) -> None:
     """One CSV file, every cell through batch._cell (a cell a spreadsheet
     would run as a formula gets a leading ')."""
     with open(path, "w", encoding="utf-8", newline="") as f:
-        writer = csv.writer(f, lineterminator="\n")
+        writer = csv.writer(f, lineterminator="\n", quoting=csv.QUOTE_ALL)
         writer.writerow(header)
         for line in lines:
             writer.writerow([batch._cell(cell) for cell in line])
