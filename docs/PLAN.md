@@ -218,7 +218,7 @@ package scans), #245 (`parse_spec` accepts a trailing newline).
 
 ## Research
 
-- The measurement paper's working outline, with each planned table's producer marked exists or planned: [research/paper-outline.md](research/paper-outline.md) (#247).
+- The paper outline: two candidates the owner chooses between, each table with the script that makes it, marked exists or planned: [research/paper-outline.md](research/paper-outline.md) (#247, #274).
 
 ## Owner queue rules
 
