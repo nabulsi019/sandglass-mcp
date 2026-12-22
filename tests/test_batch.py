@@ -151,7 +151,7 @@ def test_row_from_a_deep_report():
     ], depth="deep",
         stability={"status": "unstable", "verdicts": ["CLEAN", "VIOLATIONS"]},
         observation={"seconds": 60, "ended_early": False, "events": 2},
-        environment={"variables": [{"name": "HOME", "value": "/home/sandglass"}, {"name": "LANG", "value": None}]})
+        environment={"variables": [{"name": "HOME", "value": "/home/user"}, {"name": "LANG", "value": None}]})
     row = row_from_report(report, "pypi:deep@1.0", POLICY, "abc", HOST, IMAGE)
     assert row["depth"] == "deep" and row["stability"] == "unstable" and row["observation_events"] == 2
     assert row["violations_by_type"] == {"file_read": 0, "file_write": 1, "exec": 1, "network": 0, "other": 0}
@@ -170,7 +170,7 @@ def test_row_from_a_report_whose_server_never_ran():
 
 
 @pytest.mark.parametrize("record, bucket", [
-    (violation("openat", "/home/sandglass/.aws/credentials", "read"), "file_read"),
+    (violation("openat", "/home/user/.aws/credentials", "read"), "file_read"),
     (violation("openat", "/home", "list"), "file_read"),
     (violation("openat", "/tmp/x", "write"), "file_write"),
     (violation("execve", "/bin/sh", None), "exec"),
@@ -178,9 +178,9 @@ def test_row_from_a_report_whose_server_never_ran():
     (violation("connect", "1.1.1.1:443", None), "network"),
     (violation("io_uring_setup", "io_uring", None), "other"),  # an evasion record has no mode
     # A new link pointing outside the allowed reads: mode "write", but nothing was written.
-    ({**violation("symlink", "/home/sandglass/.aws/credentials", "write"),
+    ({**violation("symlink", "/home/user/.aws/credentials", "write"),
       "reason": "linked to a path outside allowed reads"}, "file_read"),
-    ({**violation("linkat", "/home/sandglass/.aws/credentials", "write", "install"),
+    ({**violation("linkat", "/home/user/.aws/credentials", "write", "install"),
       "reason": "install linked to a path outside allowed reads"}, "file_read"),
     ({**violation("openat", "/etc/x", "write"), "reason": "wrote outside write_allow"}, "file_write"),
 ])

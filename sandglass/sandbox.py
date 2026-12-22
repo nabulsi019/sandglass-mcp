@@ -5,7 +5,7 @@ strace. Inside the container:
 
     /project          the project folder, mounted READ-ONLY
     /project/reports  hidden behind an empty read-only tmpfs (old reports and traces)
-    /home/sandglass   $HOME: a decoy with fake credentials, baked into the image
+    /home/user        $HOME: a decoy with fake credentials, baked into the image
     /opt/venv         the project's dependencies, baked into the image
     /usr/local        the Python installation from python:3.12-slim
     /tmp/work         the server's working directory (#144): an empty folder in
@@ -64,7 +64,7 @@ TRACE_FILENAME = "trace.txt"
 CONTAINER_USER = "10001:10001"
 # That user's home: a decoy with fake credentials, baked into the image from
 # sandbox/decoy_home/. The host's home is never mounted.
-CONTAINER_HOME = PurePosixPath("/home/sandglass")
+CONTAINER_HOME = PurePosixPath("/home/user")
 # (#183) The hostname of every container that runs package code (the
 # server's and the install's), via `docker run --hostname`. Without it Docker
 # picks a random 12-hex id, so a lookup of it (git does one for its committer

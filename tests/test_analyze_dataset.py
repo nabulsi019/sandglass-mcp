@@ -20,8 +20,11 @@ spec.loader.exec_module(analyze)
 
 EXAMPLE = PROJECT_ROOT / "docs" / "research" / "example"
 TABLES = ("verdict_mix", "behaviour_vs_policy", "quick_vs_deep", "coverage", "rows", "incomplete", "outliers")
-# A host home folder (as in test_examples): /Users/..., /root/..., or /home/... other than the decoy.
-HOST_HOME_RE = re.compile(r"/Users/|/root/|/home/(?!sandglass(?![\w.-]))")
+# A host home folder (as in test_examples): /Users/..., /root/..., or /home/... other than the decoy
+# home /home/user and its own entries (#176).
+HOST_HOME_RE = re.compile(
+    r"/Users/|/root/|/home/(?!user(?![\w./-])"
+    r"|user/\.(?:aws|ssh|env|npmrc|kube|claude|codex|cursor|git-credentials|node_modules|node_libraries)(?![\w.-]))")
 
 
 IMAGE = "sha256:" + "a" * 64

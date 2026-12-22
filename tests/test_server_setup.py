@@ -110,14 +110,14 @@ def test_scan_passes_the_setup_on(monkeypatch):
 def test_env_names_only_and_args_after_the_relay():
     args = sandbox.docker_command(SERVER, ["--note-name", "a b"], ["SETUP_TEST_TOKEN"])[1]
     env = [args[i + 1] for i, a in enumerate(args) if a == "-e"]
-    assert env == ["HOME=/home/sandglass", "SETUP_TEST_TOKEN"]  # no "=value"
+    assert env == ["HOME=/home/user", "SETUP_TEST_TOKEN"]  # no "=value"
     # (#159) The launcher, sink and relay are files in the image, not arguments.
     assert args[-6:] == ["launch", "/project/test_servers/setup_required_server.py",
                          "python", "", "--note-name", "a b"]
     scan_args = sandbox.scan_run_command("v", "/package/x", "node", ["stdio"], ["K"])[1]
     assert scan_args[-5:] == ["launch", "/package/x", "node", "", "stdio"]
     assert [scan_args[i + 1] for i, a in enumerate(scan_args) if a == "-e"] == \
-        ["HOME=/home/sandglass", "K"]
+        ["HOME=/home/user", "K"]
 
 
 def test_without_setup_the_command_only_gains_the_work_folder():
@@ -128,7 +128,7 @@ def test_without_setup_the_command_only_gains_the_work_folder():
     # The hardening flags are unchanged (the docker options, before the image name).
     joined = " ".join(args[:args.index(sandbox.IMAGE)])
     for flag in ("--network none", "--read-only", "--tmpfs /tmp", "--user 10001:10001",
-                 "-e HOME=/home/sandglass"):
+                 "-e HOME=/home/user"):
         assert flag in joined
     assert "--cap-add" not in joined and "seccomp" not in joined
 
