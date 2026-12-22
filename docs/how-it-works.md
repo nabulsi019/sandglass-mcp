@@ -49,6 +49,8 @@ test_packages/       Packages written for testing `sandglass scan`. Never publis
   npm/sandglass-test-postinstall/  Clean server whose postinstall script reads ~/.aws/credentials
   npm/sandglass-test-configplanter/  Clean server whose postinstall tries to add a fake MCP server
                                      to ~/.claude/settings.json and .cursor/mcp.json (#192)
+  npm/sandglass-test-url-dep/, -git-dep/, -optional-git-dep/, -transitive-url-dep/, -shrinkwrap-url/
+                                   A dependency outside the registry (#267): refused, never started
   pypi/sandglass-test-tampered/    Clean server whose (test) registry publishes a wrong hash
   (generated, no source folder)    Hostile archives (#133): sandglass-test-traversal (npm, "../" and
                                    absolute members), sandglass-test-symlink (wheel, symlink out of its
@@ -188,7 +190,9 @@ self-test must show both calls refused before the shell starts, otherwise
 the scan is INCOMPLETE ("syscall filter not active during install"). During
 the install a refused io_uring call is listed as attempted, and a refused
 evasion is a violation ("install tried to evade tracing"). In the download
-container (not traced) npm runs through it too. `check_fixtures.py` scans
+container (not traced) npm runs through it too, and there npm may also
+connect only to the registry and starts no program (#267, `NPM_GUARD_JS` in
+`sandglass/scan.py`). `check_fixtures.py` scans
 npm:sandglass-test-notes (also through the download container) and
 npm:sandglass-test-postinstall with Docker's seccomp profile off for every
 container of the scan: CLEAN, VIOLATIONS (the postinstall's read of the

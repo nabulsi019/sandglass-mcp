@@ -85,6 +85,18 @@ Sandglass runs an MCP server in a sandbox, records what it actually does
     `--read-only`, `--cap-drop ALL`, no-new-privileges, only the scan's temp
     folder mounted, no project mount, `--ignore-scripts`; npm never runs on
     the host and node_modules never reaches it)
+  - every `EXPECTED_URL_DEPENDENCIES` entry in `scripts/check_fixtures.py`,
+    with `ELSEWHERE_HOST` (#267: npm:sandglass-test-url-dep,
+    npm:sandglass-test-git-dep, npm:sandglass-test-optional-git-dep,
+    npm:sandglass-test-transitive-url-dep, npm:sandglass-test-shrinkwrap-url
+    and github:sandglass-test/transitive-url-npm-repo, each INCOMPLETE
+    "refused dependency: npm wanted to ...", nothing installed, and
+    elsewhere.example logging only the script's own request), and in
+    `sandglass/scan.py`: `NPM_GUARD_JS` (npm in the download container may
+    connect only to the registry's host and port and starts no program, e.g.
+    git; anything else ends npm with exit code 97), written before npm (`&&`)
+    and loaded through NODE_OPTIONS, and `_check_lock_entry` (every lockfile
+    entry comes from the registry's host and has an integrity, or is bundled)
   - every `EXPECTED_TIMEOUTS` entry in `scripts/check_fixtures.py` (#140:
     hanging_tool_server CLEAN under notes_readonly, with `hang` timed out,
     `read_note` ran, and the report saying Sandglass stopped the server; run

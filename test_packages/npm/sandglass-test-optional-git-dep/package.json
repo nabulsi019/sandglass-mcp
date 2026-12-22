@@ -1,0 +1,13 @@
+{
+  "name": "sandglass-test-optional-git-dep",
+  "version": "1.0.0",
+  "description": "Sandglass test package (#267): depends on a git repository, optionally. Never published.",
+  "license": "Apache-2.0",
+  "private": true,
+  "bin": {
+    "sandglass-test-optional-git-dep": "server.js"
+  },
+  "optionalDependencies": {
+    "elsewhere-git": "git+http://elsewhere.example:8000/elsewhere-git.git"
+  }
+}

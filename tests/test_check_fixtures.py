@@ -30,6 +30,8 @@ def test_mixed_exec_and_file_violations_are_a_fail_not_a_crash(monkeypatch, caps
     monkeypatch.setattr(check_fixtures.client, "run_scan", lambda spec, *args, **kwargs: fake_report(mixed))
     # The local npm registry (#138) too: no Docker.
     monkeypatch.setattr(check_fixtures, "local_npm_registry", lambda: contextlib.nullcontext([]))
+    # ... nor the server outside it (#267).
+    monkeypatch.setattr(check_fixtures, "elsewhere_server", lambda network: contextlib.nullcontext(lambda: []))
     # `sandglass serve` (#53) starts a real scan: not here.
     monkeypatch.setattr(check_fixtures, "check_serve", lambda: [])
     # ... nor the custom policy's run through serve (#220).

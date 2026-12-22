@@ -1,0 +1,13 @@
+{
+  "name": "sandglass-test-shrinkwrap-url",
+  "version": "1.0.0",
+  "description": "Sandglass test package (#267): its npm-shrinkwrap.json names a URL outside the registry. Never published.",
+  "license": "Apache-2.0",
+  "private": true,
+  "bin": {
+    "sandglass-test-shrinkwrap-url": "server.js"
+  },
+  "dependencies": {
+    "sandglass-test-notes": "1.0.0"
+  }
+}

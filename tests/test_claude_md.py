@@ -264,6 +264,15 @@ def test_every_npm_git_scan_is_protected():
             f"EXPECTED_NPM_GIT_SCANS entry {package} is not in CLAUDE.md's protected items"
 
 
+def test_every_url_dependency_scan_is_protected():
+    # (#267) npm connects only to the registry and starts no program.
+    for item in ("`EXPECTED_URL_DEPENDENCIES`", "`ELSEWHERE_HOST`", "`NPM_GUARD_JS`", "`_check_lock_entry`"):
+        assert item in PROTECTED, f"{item!r} is not in CLAUDE.md's protected items"
+    for package in check_fixtures.EXPECTED_URL_DEPENDENCIES:
+        assert package.split("@")[0] in PROTECTED, \
+            f"EXPECTED_URL_DEPENDENCIES entry {package} is not in CLAUDE.md's protected items"
+
+
 def test_every_proposed_input_fixture_is_protected():
     # (#206) the proposed-inputs fixture, its file, and the rules proposals pass.
     for item in ("`EXPECTED_PROPOSED_INPUTS`", "`test_servers/proposed_input_server.inputs.json`",

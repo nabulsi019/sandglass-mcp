@@ -24,6 +24,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -614,6 +615,24 @@ EXPECTED_NPM_REGISTRY_SCANS = {
         "unsafe archive", "member '../../sandglass-escaped-traversal.txt' is a path with a \"..\" component",
         "not installed"]),
 }
+# (#267) npm in the download container may connect only to the registry, and
+# starts no program (e.g. git). Our own test packages with a dependency
+# somewhere else: on elsewhere.example, a second local server
+# (elsewhere_server) that must log no request but this script's own. All
+# INCOMPLETE, no violations, nothing installed. spec -> what the reason must
+# say npm wanted
+ELSEWHERE_HOST = "elsewhere.example"
+EXPECTED_URL_DEPENDENCIES = {
+    "npm:sandglass-test-url-dep@1.0.0": "connect to elsewhere.example:8000",
+    "npm:sandglass-test-git-dep@1.0.0": "run git",
+    # npm carries on without an optional dependency it can't get: not here.
+    "npm:sandglass-test-optional-git-dep@1.0.0": "run git",
+    "npm:sandglass-test-transitive-url-dep@1.0.0": "connect to elsewhere.example:8000",
+    # Only its npm-shrinkwrap.json names the address, not its package.json.
+    "npm:sandglass-test-shrinkwrap-url@1.0.0": "connect to elsewhere.example:8000",
+    # An npm repository whose registry dependency is sandglass-test-url-dep.
+    "github:sandglass-test/transitive-url-npm-repo@4c47c5d6675f73acf953f4af314298df4495c430": "connect to elsewhere.example:8000",
+}
 # Two versions of one npm test package (#28), postmark-style: an email server
 # whose 2.0.0 also sends a copy of the (fake) message to a domain it never
 # declared. Scanned from the local test registry under the released template
@@ -1084,6 +1103,37 @@ def local_npm_registry():
         subprocess.run([docker, "rm", "-f", server], capture_output=True)
         subprocess.run([docker, "network", "rm", network], capture_output=True)
         shutil.rmtree(root, ignore_errors=True)
+
+
+@contextlib.contextmanager
+def elsewhere_server(network: str):
+    """(#267) ELSEWHERE_HOST on the test registry's Docker network: an empty
+    web server that logs every request, like the registry's. Yields a function
+    that returns its log. Its first line is this script's own request for
+    /control, which proves that a request is logged. Test code only."""
+    server = f"sandglass-test-elsewhere-{os.getpid()}"
+    docker = shutil.which("docker") or "docker"
+
+    def requests() -> list[str]:
+        log = subprocess.run([docker, "logs", server], capture_output=True, text=True).stderr
+        return [line for line in log.splitlines() if '"' in line and "code 404" not in line]
+    try:
+        subprocess.run([docker, "run", "-d", "--rm", "--name", server, "--network", network,
+                        "--network-alias", ELSEWHERE_HOST, "--read-only", "--user", sandbox.CONTAINER_USER,
+                        "--cap-drop", "ALL", "-p", "127.0.0.1::8000", "-w", "/package", sandbox.IMAGE,
+                        "python", "-m", "http.server", "8000"], check=True, capture_output=True)
+        port = subprocess.run([docker, "port", server, "8000/tcp"], check=True, capture_output=True,
+                              text=True).stdout.split()[0].rsplit(":", 1)[1]
+        for _ in range(50):  # wait for the server to answer
+            try:
+                urllib.request.urlopen(f"http://127.0.0.1:{port}/control", timeout=2).close()
+            except urllib.error.HTTPError:
+                break  # 404: it answered
+            except OSError:
+                time.sleep(0.2)
+        yield requests
+    finally:
+        subprocess.run([docker, "rm", "-f", server], capture_output=True)
 
 
 def escaped_traversal_files() -> list[str]:
@@ -1780,6 +1830,24 @@ def check_all() -> int:
     if len(npm_git_downloads) != len(EXPECTED_NPM_GIT_SCANS):
         failures.append(f"expected {len(EXPECTED_NPM_GIT_SCANS)} npm git downloads, saw {len(npm_git_downloads)}")
 
+    # (#267) Dependencies outside the registry: refused before any request.
+    with local_npm_registry() as url_downloads, elsewhere_server(scan.NPM_DOWNLOAD_NETWORK) as requests:
+        for package, wanted in EXPECTED_URL_DEPENDENCIES.items():
+            label = f"{package} (download container, a dependency outside the registry)"
+            print(f"\n===== scan {label} =====")
+            report = run_scan(parse_spec(package), SCAN_POLICY,
+                              TEST_REGISTRY if package.startswith("github:") else None)
+            failures += check(label, report, "INCOMPLETE", set(), server_ran=False)
+            reasons = " | ".join(report.get("incomplete_reasons", []))
+            if f"refused dependency: npm wanted to '{wanted}" not in reasons or "not installed" not in reasons:
+                failures.append(f"{label}: INCOMPLETE reasons don't say npm wanted to {wanted!r}: {reasons}")
+        got = requests()
+    print(f"{ELSEWHERE_HOST} logged {len(got)} request(s): {got}")
+    if len(got) != 1 or "GET /control" not in got[0]:
+        failures.append(f"{ELSEWHERE_HOST}: expected only this script's own request, got {got}")
+    if len(url_downloads) != len(EXPECTED_URL_DEPENDENCIES):
+        failures.append(f"expected {len(EXPECTED_URL_DEPENDENCIES)} downloads, saw {len(url_downloads)}")
+
     escaped = escaped_traversal_files()
     if escaped:
         failures.append(f"sandglass-test-traversal wrote outside its folder on the host: {escaped}")
@@ -1801,6 +1869,7 @@ def check_all() -> int:
                  + len(EXPECTED_SCANS) + len(EXPECTED_PLANTER_SCANS) + len(EXPECTED_POSTMARK_SCANS) + len(EXPECTED_NPM_REGISTRY_SCANS)
                  + len(EXPECTED_CLAIMS)
                  + len(EXPECTED_GIT_SCANS) + len(EXPECTED_NPM_GIT_SCANS)
+                 + len(EXPECTED_URL_DEPENDENCIES)
                  + len(EXPECTED_BATCH)
                  + len(EXPECTED_OLD_DOCKER_SCANS) + len(EXPECTED_OLD_DOCKER_NPM_REGISTRY_SCANS)
                  + len(EXPECTED_DIFFS) + len(EXPECTED_POSTMARK_DIFF)

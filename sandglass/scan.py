@@ -53,6 +53,7 @@ import json
 import os
 import posixpath
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -415,37 +416,86 @@ def _console_scripts(wheel: Path) -> list[str]:
 # (registry.npmjs.org); test code points both at a local test registry.
 NPM_DOWNLOAD_NETWORK = "bridge"
 NPM_DOWNLOAD_REGISTRY: str | None = None
+NPM_DEFAULT_REGISTRY = "https://registry.npmjs.org/"
 NPM_DOWNLOAD_CACHE = sandbox.CONTAINER_OUT / "npm-cache"
 NPM_DOWNLOAD_PROJECT = sandbox.CONTAINER_OUT / "project"
+# (#267) npm may connect only to the registry, and starts no program (e.g.
+# git). Node loads this small script before npm (NODE_OPTIONS=--require). It
+# wraps the two functions every connection (TCP, TLS or a unix socket, before
+# its name is looked up) and every child process go through. Anything else
+# than the registry's own host and port ends npm at once, with its own exit
+# code: npm can't carry on without a refused optional dependency. The allowed
+# address comes from the host (npm_registry_address), never from a package; if
+# it's missing, everything is refused. npm starts no worker threads (there,
+# process.exit would end only the thread).
+NPM_GUARD_PATH = "/tmp/npm-guard.js"
+NPM_REFUSED_EXIT = 97
+NPM_REFUSED_CHARS = 200  # how much of what npm wanted a reason shows
+NPM_GUARD_JS = """
+"use strict";
+const fs = require("fs"), net = require("net"), child = require("child_process");
+const registry = process.env.NPM_GUARD_REGISTRY;
+function refuse(what) {
+  // finally: end npm even if the line can't be written.
+  try { fs.writeSync(2, "\\nREFUSED " + JSON.stringify(what) + "\\n"); } finally { process.exit(%d); }
+}
+const connect = net.Socket.prototype.connect;
+net.Socket.prototype.connect = function (...args) {
+  // connect(options), connect([options, callback]) inside node, or connect(port, host)
+  const first = Array.isArray(args[0]) ? args[0][0] : args[0];
+  const to = first !== null && typeof first === "object" ? first : { port: first, host: args[1] };
+  const address = to.path ? "socket " + to.path : to.host + ":" + to.port;
+  if (address !== registry) refuse("connect to " + address);
+  return connect.apply(this, args);
+};
+child.ChildProcess.prototype.spawn = (options) => refuse("run " + (options.args || [options.file]).join(" "));
+for (const name of ["spawnSync", "execSync", "execFileSync"]) child[name] = (file) => refuse("run " + file);
+""" % NPM_REFUSED_EXIT
 # A fixed script; the npm command only reaches it as "$@" arguments. npm runs
-# in /tmp/project, the container's own tmpfs, so the folder it unpacks
-# (node_modules) never reaches the host; only package.json and the lockfile
-# are copied back, and the cache is written to /out directly. umask 007 and
-# chmod: on a Linux host the files belong to uid 10001; the host user (through
-# the folder's group) must still be able to delete them, other users can't
-# write them.
+# only if the guard above was written (&&), and in /tmp/project, the
+# container's own tmpfs, so the folder it unpacks (node_modules) never
+# reaches the host; only package.json and the lockfile are copied back, and
+# the cache is written to /out directly. umask 007 and chmod: on a Linux host
+# the files belong to uid 10001; the host user (through the folder's group)
+# must still be able to delete them, other users can't write them.
 NPM_DOWNLOAD_SCRIPT = (
     f'umask 007; mkdir -p /tmp/home /tmp/project {NPM_DOWNLOAD_PROJECT} {NPM_DOWNLOAD_CACHE}'
     ' && cd /tmp/project'
     ' && printf \'{"name": "mcp-scan", "version": "0.0.0", "private": true}\\n\' > package.json'
+    f' && printf %s {shlex.quote(NPM_GUARD_JS)} > {NPM_GUARD_PATH}'
     ' && "$@"; status=$?'
     f'; cp package.json package-lock.json {NPM_DOWNLOAD_PROJECT}/'
     f'; chmod -R ug+rwX,o-w {NPM_DOWNLOAD_PROJECT} {NPM_DOWNLOAD_CACHE}'
     '; exit $status'
 )
 # npm's settings in the download container: logs in /tmp, no update check,
-# and install scripts off a second way (on top of --ignore-scripts).
+# install scripts off a second way (on top of --ignore-scripts), and the
+# guard loaded into node before npm (#267).
 NPM_DOWNLOAD_ENV = {
     "npm_config_ignore_scripts": "true",
     "npm_config_logs_dir": "/tmp/npm-logs",
     "npm_config_update_notifier": "false",
+    "NODE_OPTIONS": f"--require={NPM_GUARD_PATH}",
 }
+
+
+def _npm_registry_url() -> urllib.parse.SplitResult:
+    """The registry the download container uses (read at every call: test code
+    points NPM_DOWNLOAD_REGISTRY at a local one)."""
+    return urllib.parse.urlsplit(NPM_DOWNLOAD_REGISTRY or NPM_DEFAULT_REGISTRY)
+
+
+def npm_registry_address() -> str:
+    """(#267) "host:port" of the registry, the one address npm may connect to."""
+    url = _npm_registry_url()
+    return f"{url.hostname}:{url.port or (443 if url.scheme == 'https' else 80)}"
 
 
 def npm_download_command(spec: PackageSpec) -> list[str]:
     """The npm command the download container runs: fills the npm cache with
-    the package and its dependencies. --ignore-scripts: no package code runs
-    (_run_download_container refuses a command without it)."""
+    the package and its dependencies. No package code runs: --ignore-scripts
+    (_run_download_container refuses a command without it), and npm starts no
+    program at all (NPM_GUARD_JS)."""
     return _npm_download_base() + [f"{spec.name}@{spec.version}"]
 
 
@@ -474,7 +524,7 @@ def npm_download_container_command(spec: PackageSpec, folder: Path,
     name = re.sub(r"[^A-Za-z0-9_.-]", "-", f"{folder.name}-{spec.slug}-npm")
     return docker, sandbox.npm_download_container_args(
         folder, folder.stat().st_gid, NPM_DOWNLOAD_SCRIPT, command or npm_download_command(spec),
-        NPM_DOWNLOAD_ENV, NPM_DOWNLOAD_NETWORK, name)
+        {**NPM_DOWNLOAD_ENV, "NPM_GUARD_REGISTRY": npm_registry_address()}, NPM_DOWNLOAD_NETWORK, name)
 
 
 def _run_download_container(docker: str, args: list[str]) -> None:
@@ -494,10 +544,26 @@ def _run_download_container(docker: str, args: list[str]) -> None:
         raise ScanError(f"npm download container took longer than {HOST_TIMEOUT_SECONDS} s") from None
     except OSError as exc:
         raise ScanError(f"could not start the npm download container: {exc}") from None
+    if out.returncode == NPM_REFUSED_EXIT:
+        raise ScanError(f"refused dependency: npm wanted to {_npm_refusal(out.stderr)}, but it may connect only "
+                        f"to the npm registry ({npm_registry_address()}) and starts no program (e.g. git); "
+                        "not installed")
     if out.returncode != 0:
         log = (out.stdout + out.stderr).strip()[-INSTALL_LOG_CHARS:]
         raise ScanError(f"npm install --ignore-scripts (download container) failed "
                         f"(exit {out.returncode}): {log}")
+
+
+def _npm_refusal(stderr: str) -> str:
+    """(#267) What NPM_GUARD_JS refused, from its last "REFUSED" line in npm's
+    whole output. The text holds a package's own words (a URL), so it is
+    shown with repr() and cut."""
+    lines = [line for line in stderr.split("\n") if line.startswith("REFUSED ")]
+    try:
+        what = json.loads(lines[-1].removeprefix("REFUSED "))
+    except (IndexError, ValueError):
+        return "do something else than download from the registry"
+    return repr(str(what)[:NPM_REFUSED_CHARS])
 
 
 def npm_tarball_name(name: str, version: str) -> str:
@@ -597,14 +663,40 @@ def _lock_tarballs(folder: Path) -> tuple[list[Path], dict[Path, str], dict]:
             # A dependency on a local path ("file:../.."): it would point at a
             # folder on this machine, not a downloaded file (#133).
             raise ScanError(f"{key} points at a local path ({info.get('resolved')}); not installed")
+        _check_lock_entry(key, info)
         if "integrity" not in info:
-            continue
+            continue  # part of its parent's tarball (inBundle)
         path = cache_content_path(folder / "npm-cache", info["integrity"])
         if not _plain_file_inside(path, folder):
             raise ScanError(f"{key} is not in the downloaded npm cache (as a plain file)")
         files.append(path)
         labels[path] = f"{key.removeprefix('node_modules/')}@{info.get('version')} (npm cache)"
     return files, labels, packages
+
+
+def _check_lock_entry(key: str, info: dict) -> None:
+    """(#267) Every package in the lockfile comes from the registry, with a hash:
+    that hash is how its file is found, checked and listed. ScanError otherwise.
+
+    Only the host name is compared: an older npm-shrinkwrap.json may say
+    http://registry.npmjs.org/..., which npm fetches from the registry's real
+    address. A bundled package is inside its parent's tarball, never
+    downloaded itself, so it may have neither a URL nor a hash.
+    """
+    resolved, bundled = info.get("resolved"), info.get("inBundle") is True
+    if resolved is None and bundled:
+        return
+    try:
+        url = urllib.parse.urlsplit(resolved if isinstance(resolved, str) else "")
+        from_registry = url.scheme in ("http", "https") and url.hostname == _npm_registry_url().hostname
+    except ValueError:  # not a URL at all, e.g. "http://[x"
+        from_registry = False
+    if not from_registry:
+        raise ScanError(f"refused dependency in the npm lockfile: {key[:NPM_REFUSED_CHARS]!r} comes from "
+                        f"{str(resolved)[:NPM_REFUSED_CHARS]!r}, not from the npm registry; not installed")
+    if "integrity" not in info and not bundled:
+        raise ScanError(f"refused dependency in the npm lockfile: {key[:NPM_REFUSED_CHARS]!r} has no "
+                        "integrity (hash) to check its file with; not installed")
 
 
 def _plain_file_inside(path: Path, folder: Path) -> bool:
